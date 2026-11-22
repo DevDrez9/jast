@@ -1,0 +1,726 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+
+import '../../../core/auth/auth_provider.dart';
+import '../../../core/auth/auth_state.dart';
+import '../../../core/config/app_env.dart';
+import '../../../core/mock/mock_seeds.dart';
+import '../../../core/network/api/live_media_api.dart';
+import '../../../core/network/api/lives_api.dart';
+import '../../../core/network/api_call.dart';
+import '../../../core/network/dto/lives.dart';
+import '../../../core/providers/orders_provider.dart';
+import '../data/mock_live_room.dart';
+import '../data/socket_live_room_client.dart';
+import '../domain/live_room_client.dart';
+import '../domain/live_room_event.dart';
+import '../domain/live_room_state.dart';
+import 'lives_providers.dart';
+import 'live_programming.dart';
+import 'seller_live_mock.dart';
+
+enum LiveModerationAction { mute, unmute, kick }
+
+final liveRoomProvider = StateNotifierProvider.autoDispose
+    .family<LiveRoomController, LiveRoomState, String>((ref, id) {
+      ref.watch(sessionScopeProvider);
+      if (AppEnv.useMock) {
+        ref.watch(authProvider.select((auth) => auth is AuthAuthenticated));
+      }
+      final detail = ref.read(liveDetailProvider(id).future);
+      void Function()? releasePublishing;
+      final controller = LiveRoomController(ref, id, detail, (active) {
+        if (active) {
+          releasePublishing ??= ref.keepAlive().close;
+        } else {
+          releasePublishing?.call();
+          releasePublishing = null;
+        }
+      });
+      if (AppEnv.useMock) {
+        ref.listen(
+          mockLiveStockProvider,
+          (_, stock) => controller.applyMockStock(stock),
+        );
+      }
+      return controller;
+    });
+
+class LiveRoomController extends StateNotifier<LiveRoomState> {
+  LiveRoomController(
+    this._ref,
+    this.liveId,
+    Future<LiveDetailDto> detail,
+    this._keepPublishing,
+  ) : super(initialLiveRoomState) {
+    ready = _open(detail);
+  }
+
+  late final Future<void> ready;
+  final Ref _ref;
+  final String liveId;
+  final void Function(bool) _keepPublishing;
+  bool _starting = false;
+  int _mockPeak = 0;
+  int _mockComments = 0;
+  final _mockViewers = <String>{};
+  LiveRoomClient? _client;
+  StreamSubscription<LiveRoomEvent>? _subscription;
+  LiveSocketAccess? _access;
+  bool _interactionAllowed = false;
+  int _mediaRevision = 0;
+  int _pinRevision = 0;
+  final _shownGiftIds = <String>{};
+  final _recentGifts = <LiveGift>[];
+  List<LiveGift> get recentGifts => List.unmodifiable(_recentGifts);
+
+  LivesApi get _api => _ref.read(livesApiProvider);
+
+  Future<String?> startPublishing() async {
+    if (_starting) return 'El live ya está iniciando';
+    _starting = true;
+    try {
+      return await _startPublishing();
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<String?> _startPublishing() async {
+    await ready;
+    if (!mounted) return 'La sala ya está cerrada';
+    final detail = state.detail;
+    if (detail == null ||
+        state.ended ||
+        state.kicked ||
+        !(AppEnv.useMock
+            ? _ref.read(sellerLiveMockProvider).owns(detail)
+            : detail.isOwner)) {
+      return 'No puedes iniciar este live';
+    }
+    _closeRoom();
+    _keepPublishing(true);
+    _interactionAllowed = true;
+    state = state.copyWith(
+      isOwner: true,
+      canInteract: true,
+      connection: LiveConnection.connecting,
+      media: () => null,
+    );
+    if (AppEnv.useMock) {
+      final live = LiveDetailDto.fromJson({
+        ...detail.toJson(),
+        'status': 'LIVE',
+        'startedAt': (detail.startedAt ?? DateTime.now()).toIso8601String(),
+        'products': [
+          for (final product in detail.products)
+            {
+              ...product.toJson(),
+              'currentPrice': product.livePrice ?? product.currentPrice,
+            },
+        ],
+      });
+      _ref.read(sellerLiveMockProvider).save(live);
+      _applyDetail(live, true);
+      _connect(MockLiveRoom(live, isOwner: true));
+      _ref.invalidate(myLivesProvider);
+      return null;
+    }
+    return apiTry(() async {
+      try {
+        final response = await _api.start(liveId);
+        if (!mounted || state.ended) return;
+        _applyDetail(response.live, true);
+        final access = _rememberAccess(
+          response.publish.wsUrl,
+          response.publish.token,
+        );
+        _connect(
+          SocketLiveRoomClient(access, refreshAccess: _refreshPublisherAccess),
+        );
+        _ref.invalidate(myLivesProvider);
+      } catch (error) {
+        if (mounted) {
+          _ref.read(captureLiveEligibilityProvider)(error);
+          _keepPublishing(false);
+          state = state.copyWith(isOwner: false, canInteract: false);
+          unawaited(_open(Future.value(detail)));
+        }
+        rethrow;
+      }
+    });
+  }
+
+  Future<LiveSocketAccess> _refreshPublisherAccess() async {
+    if (!_canManage || state.detail?.status != 'LIVE') {
+      throw StateError('La transmisión ya terminó');
+    }
+    final response = await _api.start(liveId);
+    if (!mounted || !_canManage) throw StateError('La transmisión ya terminó');
+    final access = _rememberAccess(
+      response.publish.wsUrl,
+      response.publish.token,
+    );
+    state = state.copyWith(media: () => null);
+    return access;
+  }
+
+  Future<void> _open(Future<LiveDetailDto> pendingDetail) async {
+    try {
+      final detail = await pendingDetail;
+      if (!mounted) return;
+      _applyDetail(detail, false);
+      if (state.ended || detail.status != 'LIVE') {
+        state = state.copyWith(connection: LiveConnection.disconnected);
+        return;
+      }
+      if (AppEnv.useMock) {
+        _interactionAllowed = _ref.read(authProvider) is AuthAuthenticated;
+        state = state.copyWith(canInteract: _interactionAllowed);
+        _connect(MockLiveRoom(detail, isOwner: false));
+      } else {
+        final access = await _getAccess();
+        if (mounted && !state.ended) {
+          _connect(SocketLiveRoomClient(access, refreshAccess: _getAccess));
+        }
+      }
+    } catch (error) {
+      if (!mounted) return;
+      state = state.copyWith(
+        connection: LiveConnection.disconnected,
+        error: () => LiveRoomError(
+          state.detail == null ? 'OPEN_FAILED' : 'JOIN_FAILED',
+          apiErrorText(error),
+        ),
+      );
+    }
+  }
+
+  void _applyDetail(LiveDetailDto detail, bool owner) {
+    state = state.copyWith(
+      detail: detail,
+      catalog: AppEnv.useMock
+          ? _withMockStock(detail.products, _ref.read(mockLiveStockProvider))
+          : detail.products,
+      isOwner: owner,
+      viewerCount: detail.viewerCount,
+      likesCount: detail.likesCount,
+      ended: detail.status == 'ENDED' || detail.status == 'CANCELLED',
+      endedReason: detail.endedReason,
+      playbackUrl: detail.playbackUrl,
+    );
+  }
+
+  Future<LiveSocketAccess> _getAccess() async {
+    final response = await _api.join(liveId);
+    if (mounted && !state.ended) {
+      _interactionAllowed = response.canInteract;
+      state = state.copyWith(
+        playbackUrl: response.playbackUrl,
+        canInteract: _interactionAllowed,
+      );
+    }
+    return _rememberAccess(response.wsUrl, response.token);
+  }
+
+  LiveSocketAccess _rememberAccess(String? url, String token) {
+    if (url == null || url.isEmpty || token.isEmpty) {
+      throw StateError('La sala no tiene acceso al socket');
+    }
+    final access = (wsUrl: url, token: token);
+    if (mounted) _access = access;
+    return access;
+  }
+
+  void _connect(LiveRoomClient client) {
+    _client = client;
+    _subscription = client.events.listen(_onEvent);
+    client.connect();
+  }
+
+  void _onEvent(LiveRoomEvent event) {
+    if (!mounted || state.ended || state.kicked) return;
+    switch (event) {
+      case LiveSnapshot():
+        if (event.liveId != liveId) return;
+        final media = event.media;
+        final hasMedia =
+            media != null &&
+            media.url?.isNotEmpty == true &&
+            media.token.isNotEmpty;
+        state = state.copyWith(
+          streamStatus: event.status,
+          viewerCount: event.viewerCount,
+          likesCount: event.likesCount,
+          comments: event.comments,
+          pinnedComment: () => event.pinnedComment,
+          canInteract: _interactionAllowed,
+          error: () => null,
+          media: () => hasMedia ? media : state.media,
+        );
+        final revision = ++_mediaRevision;
+        if (!hasMedia) {
+          final access = _access;
+          if (access != null) unawaited(_loadMedia(access, revision));
+        }
+      case LiveConnectionChanged():
+        state = state.copyWith(connection: event.connection);
+      case LiveCommentAdded():
+        if (AppEnv.useMock && state.isOwner && !event.comment.isSeller) {
+          _mockViewers.add(event.comment.userId);
+        }
+        if (AppEnv.useMock &&
+            state.isOwner &&
+            !state.comments.any((comment) => comment.id == event.comment.id)) {
+          _mockComments++;
+        }
+        final comments = [
+          ...state.comments.where((comment) => comment.id != event.comment.id),
+          event.comment,
+        ];
+        state = state.copyWith(
+          comments: comments.skip(max(0, comments.length - 200)).toList(),
+        );
+      case LiveCommentDeleted():
+        state = state.copyWith(
+          comments: state.comments
+              .where((comment) => comment.id != event.id)
+              .toList(),
+          pinnedComment: state.pinnedComment?.id == event.id
+              ? () => null
+              : null,
+        );
+      case LiveCommentPinned():
+        state = state.copyWith(pinnedComment: () => event.comment);
+      case LiveLikes():
+        state = state.copyWith(likesCount: event.likesCount);
+      case LiveViewers():
+        if (AppEnv.useMock && state.isOwner) {
+          _mockPeak = max(_mockPeak, event.viewerCount);
+        }
+        state = state.copyWith(viewerCount: event.viewerCount);
+      case LiveGiftSent():
+        if (state.isOwner && !_shownGiftIds.contains(event.gift.id)) {
+          if (AppEnv.useMock) {
+            _ref.read(sellerLiveMockProvider).recordGift(liveId, event.gift);
+          }
+          _ref.invalidate(giftSummaryProvider(liveId));
+        }
+        _addGift(event.gift);
+      case LiveCatalogUpdated():
+        _pinRevision++;
+        final currentPin = state.pinnedProduct?.productId;
+        state = state.copyWith(
+          catalog: event.includesPinnedFlags
+              ? event.products
+              : [
+                  for (final product in event.products)
+                    _withPin(product, product.productId == currentPin),
+                ],
+        );
+      case LiveProductPinned():
+        _pinRevision++;
+        _setPinned(event.product);
+      case LiveProductStock():
+        applyProductStock(event);
+      case LiveOrderPurchased():
+        state = state.copyWith(lastPurchase: event);
+      case LiveMuted():
+        state = state.copyWith(muted: event.muted);
+      case LiveKicked():
+        _finish('KICKED', kicked: true);
+      case LiveEnded():
+        _finish(event.reason);
+      case LiveRoomError():
+        if (event.code == 'ROOM_CLOSED' || event.code == 'KICKED') {
+          _finish(event.code, kicked: event.code == 'KICKED');
+          return;
+        }
+        state = state.copyWith(
+          error: () => event,
+          muted: event.code == 'MUTED' ? true : null,
+        );
+    }
+  }
+
+  Future<void> _loadMedia(LiveSocketAccess access, int revision) async {
+    try {
+      final media = await _ref
+          .read(liveMediaApiProvider)
+          .token(wsUrl: access.wsUrl, token: access.token);
+      if (mounted &&
+          revision == _mediaRevision &&
+          !state.ended &&
+          !state.kicked &&
+          media.url?.isNotEmpty == true &&
+          media.token.isNotEmpty) {
+        state = state.copyWith(media: () => media);
+      }
+    } catch (_) {
+      // El widget conserva la portada si el servicio de medios no responde.
+    }
+  }
+
+  static LiveProductDto _withPin(LiveProductDto product, bool pinned) =>
+      product.pinned == pinned
+      ? product
+      : LiveProductDto.fromJson({...product.toJson(), 'pinned': pinned});
+
+  void _setPinned(LiveProductDto? product) {
+    state = state.copyWith(
+      catalog: [
+        for (final item in state.catalog)
+          if (product != null && item.productId == product.productId)
+            LiveProductDto.fromJson({
+              ...product.toJson(),
+              'pinned': true,
+              'sortOrder': item.sortOrder,
+            })
+          else
+            _withPin(item, false),
+        if (product != null &&
+            !state.catalog.any((item) => item.productId == product.productId))
+          _withPin(product, true),
+      ],
+    );
+  }
+
+  static const _denied = (
+    ok: false,
+    id: null,
+    error: LiveCommentError.notAllowed,
+  );
+
+  Future<LiveCommentResult> comment(String text) async {
+    if (state.muted) {
+      return (ok: false, id: null, error: LiveCommentError.muted);
+    }
+    if (!state.canInteract) return _denied;
+    return await _client?.sendComment(text) ?? _denied;
+  }
+
+  void like([int count = 1]) {
+    if (state.canInteract && !state.muted) _client?.sendLikes(count);
+  }
+
+  Future<LiveCommentResult> report(String commentId, String reason) async =>
+      await _client?.report(commentId, reason) ?? _denied;
+
+  Future<LiveCommentResult> pinComment(String commentId) async =>
+      state.isOwner ? await _client?.pinComment(commentId) ?? _denied : _denied;
+
+  Future<LiveCommentResult> deleteComment(String commentId) async =>
+      state.isOwner
+      ? await _client?.deleteComment(commentId) ?? _denied
+      : _denied;
+
+  void _addGift(LiveGift gift) {
+    if (_shownGiftIds.add(gift.id)) {
+      if (state.isOwner) {
+        _recentGifts.insert(0, gift);
+        if (_recentGifts.length > 20) _recentGifts.removeLast();
+      }
+      state = state.copyWith(
+        gifts: [
+          ...state.gifts.skip(
+            state.isOwner ? max(0, state.gifts.length - 11) : 0,
+          ),
+          gift,
+        ],
+      );
+    }
+  }
+
+  void consumeGift(String giftId) {
+    state = state.copyWith(
+      gifts: state.gifts.where((gift) => gift.id != giftId).toList(),
+    );
+  }
+
+  Future<String?> sendGift(
+    String giftTypeId,
+    int quantity, {
+    String? clientRequestId,
+  }) async {
+    if (state.ended || state.kicked || !state.canInteract) {
+      return 'No puedes enviar regalos en este live';
+    }
+    if (quantity < 1 || quantity > 99) {
+      return 'La cantidad debe estar entre 1 y 99';
+    }
+    final id = clientRequestId ?? _uuid();
+    final wallet = _ref.read(coinWalletProvider.notifier);
+    final room = _client;
+    if (room is MockLiveRoom) {
+      final catalog = MockSeeds.liveGifts.data.where(
+        (gift) => gift.id == giftTypeId,
+      );
+      if (catalog.isEmpty) return 'Regalo no disponible';
+      if (_mockGiftIds.contains(id)) return null;
+      final gift = catalog.first;
+      if (!wallet.spendMock(room.live, gift, quantity, id)) {
+        return 'Saldo de monedas insuficiente';
+      }
+      _mockGiftIds.add(id);
+      room.sendGift(gift, quantity, id: id);
+      return null;
+    }
+    if (wallet.isSending) return 'Ya se está enviando un regalo';
+    return apiTry(() async {
+      final gift = _ref
+          .read(giftsCatalogProvider)
+          .value
+          ?.data
+          .where((item) => item.id == giftTypeId)
+          .firstOrNull;
+      final auth = _ref.read(authProvider);
+      await wallet.send(() async {
+        final result = await _api.sendGift(
+          liveId,
+          SendGiftDto(
+            giftTypeId: giftTypeId,
+            quantity: quantity,
+            clientRequestId: id,
+          ),
+        );
+        if (mounted &&
+            !state.ended &&
+            gift != null &&
+            result.giftId.isNotEmpty) {
+          _addGift((
+            id: result.giftId,
+            typeId: gift.id,
+            name: gift.name,
+            imageUrl: gift.imageUrl,
+            animationUrl: gift.animationUrl,
+            quantity: result.quantity,
+            coinsTotal: result.coinsTotal,
+            userId: '',
+            senderName: auth is AuthAuthenticated ? auth.name : 'Tú',
+            avatarUrl: null,
+          ));
+        }
+        return result;
+      });
+      if (mounted) _ref.invalidate(coinHistoryProvider);
+    });
+  }
+
+  final _mockGiftIds = <String>{};
+
+  // UUID v4 con entropía del sistema.
+  static String _uuid() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<String?> pinProduct(String productId) => _pin(productId);
+  Future<String?> unpin() => _pin(null);
+
+  bool get _canManage => state.isOwner && !state.ended && !state.kicked;
+
+  Future<String?> _pin(String? productId) async {
+    if (!_canManage) return 'No puedes administrar este live';
+    if (AppEnv.useMock) {
+      final products = state.catalog.where(
+        (product) => product.productId == productId,
+      );
+      if (productId != null && products.isEmpty) {
+        return 'Producto no disponible';
+      }
+      _setPinned(products.firstOrNull);
+      final detail = state.detail!;
+      _ref
+          .read(sellerLiveMockProvider)
+          .save(
+            LiveDetailDto.fromJson({
+              ...detail.toJson(),
+              'products': state.catalog.map((item) => item.toJson()).toList(),
+            }),
+          );
+      return null;
+    }
+    final revision = ++_pinRevision;
+    return apiTry(() async {
+      final detail = await _api.pin(
+        liveId,
+        PinLiveProductDto(productId: productId),
+      );
+      if (mounted && _canManage && revision == _pinRevision) {
+        final pinned = detail.pinnedProduct;
+        // El socket lleva los cambios de stock mientras se procesa el fijado.
+        final current = state.catalog.where(
+          (product) => product.productId == pinned?.productId,
+        );
+        _setPinned(current.firstOrNull ?? pinned);
+      }
+    });
+  }
+
+  Future<String?> moderate(String userId, LiveModerationAction action) async {
+    if (!_canManage) return 'No puedes administrar este live';
+    final room = _client;
+    if (room is MockLiveRoom) {
+      room.moderate(userId, action.name.toUpperCase());
+      return null;
+    }
+    return apiTry(
+      () => _api.moderate(
+        liveId,
+        ModerateLiveDto(userId: userId, action: action.name.toUpperCase()),
+      ),
+    );
+  }
+
+  Future<String?> end() async {
+    if (!_canManage) return 'No puedes administrar este live';
+    if (AppEnv.useMock) {
+      _finish('MANUAL');
+      return null;
+    }
+    return apiTry(() async {
+      final detail = await _api.end(liveId);
+      if (!mounted || state.kicked) return;
+      state = state.copyWith(detail: detail, playbackUrl: detail.playbackUrl);
+      _finish(detail.endedReason ?? state.endedReason ?? 'MANUAL');
+    });
+  }
+
+  void applyMockCatalog(LiveDetailDto live) {
+    state = state.copyWith(
+      detail: live,
+      catalog: _withMockStock(live.products, _ref.read(mockLiveStockProvider)),
+    );
+  }
+
+  void applyProductStock(LiveProductStock event) {
+    final id = event.liveId;
+    if (id != null && id.isNotEmpty && id != liveId) return;
+    state = state.copyWith(catalog: [
+      for (final product in state.catalog)
+        if (product.productId == event.productId)
+          LiveProductDto.fromJson({
+            ...product.toJson(),
+            'stockAvailable': event.stockAvailable,
+            'stockReserved': event.reserved ?? product.stockReserved,
+            'isReserved': event.stockAvailable == 0 &&
+                (event.reserved != null ? event.reserved! > 0 : product.isReserved || product.stockReserved > 0),
+            'purchasable': event.stockAvailable > 0 &&
+                (product.purchasable || product.stockAvailable == 0),
+          })
+        else product,
+    ]);
+  }
+
+  void applyMockStock(Map<String, int> stock) {
+    state = state.copyWith(catalog: _withMockStock(state.catalog, stock));
+  }
+
+  List<LiveProductDto> _withMockStock(
+    List<LiveProductDto> catalog,
+    Map<String, int> stock,
+  ) => [
+    for (final item in catalog)
+      if (stock[item.productId] case final available?)
+        LiveProductDto.fromJson({
+          ...item.toJson(),
+          'stockAvailable': available,
+          'isReserved': available == 0 && item.stockReserved > 0,
+          'purchasable': available > 0,
+        })
+      else
+        item,
+  ];
+
+  Future<void> _loadFinalDetail() async {
+    for (var attempt = 0; attempt < 3 && mounted; attempt++) {
+      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted) return;
+      try {
+        final detail = await _api.detail(liveId);
+        if (!mounted || state.kicked) return;
+        if (detail.status == 'ENDED' || detail.status == 'CANCELLED') {
+          state = state.copyWith(detail: detail);
+          if (detail.replayUrl?.isNotEmpty == true) return;
+        }
+      } catch (_) {
+        // Se conservan las estadísticas recibidas antes del cierre.
+      }
+    }
+  }
+
+  void _finish(String reason, {bool kicked = false}) {
+    final owner = state.isOwner;
+    final detail = state.detail;
+    if (AppEnv.useMock && owner && detail != null && !state.ended) {
+      final mock = _ref.read(sellerLiveMockProvider);
+      final ended = LiveDetailDto.fromJson({
+        ...detail.toJson(),
+        'status': 'ENDED',
+        'endedAt': DateTime.now().toIso8601String(),
+        'viewerCount': 0,
+        'peakViewers': max(
+          detail.peakViewers,
+          max(_mockPeak, state.viewerCount),
+        ),
+        'totalViewers': max(
+          detail.totalViewers,
+          max(_mockViewers.length, max(_mockPeak, state.viewerCount)),
+        ),
+        'likesCount': state.likesCount,
+        'commentsCount': detail.commentsCount + _mockComments,
+        'giftsCoins': mock.summary(liveId).coins,
+        'endedReason': reason,
+        'products': [
+          for (final product in state.catalog)
+            _withPin(product, false).toJson(),
+        ],
+      });
+      mock.save(ended);
+      state = state.copyWith(detail: ended);
+    }
+    state = state.copyWith(
+      ended: true,
+      endedReason: reason,
+      kicked: kicked,
+      canInteract: false,
+      connection: LiveConnection.disconnected,
+      media: () => null,
+    );
+    _closeRoom();
+    _keepPublishing(false);
+    if (owner) {
+      _ref.invalidate(myLivesProvider);
+      _ref.invalidate(liveDetailProvider(liveId));
+      _ref.invalidate(liveEarningsProvider);
+      _ref.invalidate(giftSummaryProvider(liveId));
+    }
+    if (AppEnv.useApi && !kicked && state.detail?.status != 'ENDED') {
+      unawaited(_loadFinalDetail());
+    }
+  }
+
+  void _closeRoom() {
+    _mediaRevision++;
+    _access = null;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    _client?.dispose();
+    _client = null;
+  }
+
+  @override
+  void dispose() {
+    _closeRoom();
+    super.dispose();
+  }
+}

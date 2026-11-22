@@ -1,0 +1,682 @@
+import '../../features/lives/presentation/widgets/live_discovery_widgets.dart';
+import '../../features/lives/presentation/seller/live_schedule_screen.dart';
+import '../network/dto/live_programming.dart';
+import '../../features/lives/presentation/seller/live_earnings_screen.dart';
+import '../config/app_features.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../auth/auth_provider.dart';
+import '../auth/auth_state.dart';
+import '../constants/app_enums.dart';
+import '../providers/admin_provider.dart';
+import '../utils/status_labels.dart';
+
+import '../../features/splash/splash_screen.dart';
+import '../../features/navigation/main_scaffold.dart';
+import '../../features/catalog/presentation/screens/home_catalog_screen.dart';
+import '../../features/chat/chat_screen.dart';
+import '../../features/chat/conversation_screen.dart';
+import '../../features/account/account_screen.dart';
+
+import '../../features/offers_ranking/presentation/screens/my_offers_screen.dart';
+import '../../features/offers_ranking/presentation/screens/create_offer_screen.dart';
+
+// Catalog Screens
+import '../../features/catalog/presentation/screens/my_products_screen.dart';
+import '../../features/catalog/presentation/screens/bank_details_screen.dart';
+import '../../features/catalog/presentation/screens/store_profile_screen.dart';
+import '../../features/catalog/presentation/screens/category_management_screen.dart';
+import '../../features/catalog/presentation/screens/public_store_profile_screen.dart';
+import '../../features/catalog/presentation/screens/product_detail_screen.dart';
+
+import '../../features/lives/presentation/screens/live_coins_screen.dart';
+import '../../features/lives/presentation/screens/live_feed_screen.dart';
+import '../../features/lives/presentation/seller/my_lives_screen.dart';
+import '../../features/lives/presentation/seller/live_form_screen.dart';
+import '../../features/lives/presentation/seller/live_catalog_screen.dart';
+import '../../features/lives/presentation/seller/live_prepare_screen.dart';
+import '../../features/lives/presentation/seller/live_host_screen.dart';
+import '../../features/lives/presentation/seller/live_summary_screen.dart';
+
+// Cart & Checkout
+import '../../features/cart_checkout/presentation/screens/cart_screen.dart';
+import '../../features/cart_checkout/presentation/screens/my_purchases_screen.dart';
+import '../../features/cart_checkout/presentation/screens/my_sales_screen.dart';
+import '../../features/cart_checkout/presentation/screens/checkout_screen.dart';
+import '../../features/cart_checkout/presentation/screens/payment_screen.dart';
+import '../../features/cart_checkout/presentation/screens/order_success_screen.dart';
+import '../../features/cart_checkout/presentation/screens/order_detail_screen.dart';
+import '../../features/cart_checkout/presentation/screens/pending_handoff_screen.dart';
+import '../../features/saved/presentation/screens/saved_screen.dart';
+
+// Logística v2 (repartidor), encargados, destacados y direcciones
+import '../../features/logistics/presentation/screens/rider_home_screen.dart';
+import '../../features/logistics/presentation/screens/rider_shipments_screen.dart';
+import '../../features/logistics/presentation/screens/rider_shipment_detail_screen.dart';
+import '../../features/store_staff/staff_screen.dart';
+import '../../features/store_staff/my_performance_screen.dart';
+import '../../features/featured/featured_screen.dart';
+import '../../features/account/addresses_screen.dart';
+import '../../features/account/account_data_screen.dart';
+import '../../features/account/change_password_screen.dart';
+import '../../features/account/change_contact_screen.dart';
+import '../../features/cart_checkout/presentation/screens/report_payment_screen.dart';
+
+// Reviews
+import '../../features/reviews/presentation/screens/leave_review_screen.dart';
+import '../../features/reviews/presentation/screens/my_reviews_screen.dart';
+
+// Notifications
+import '../../features/notifications/presentation/screens/notification_history_screen.dart';
+
+// Admin
+import '../../features/admin/presentation/screens/admin_dashboard_screen.dart';
+import '../../features/admin/presentation/screens/lives/admin_broadcasts_screen.dart';
+import '../../features/admin/presentation/screens/lives/admin_coins_screen.dart';
+import '../../features/admin/presentation/screens/lives/admin_gift_payouts_screen.dart';
+import '../../features/admin/presentation/screens/lives/admin_gifts_screen.dart';
+import '../../features/admin/presentation/screens/lives/admin_lives_hub_screen.dart';
+
+
+// Auth Screens
+import '../../features/auth/presentation/screens/register_screen.dart';
+import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/two_fa_verification_screen.dart';
+import '../../features/auth/presentation/screens/forgot_password_screen.dart';
+import '../../features/auth/presentation/screens/reset_password_screen.dart';
+import '../../features/auth/presentation/screens/enable_two_fa_screen.dart';
+import '../../features/auth/presentation/screens/seller_courier_signup_screen.dart';
+import '../../features/auth/presentation/screens/privacy_screen.dart';
+
+// Subscription Screens
+import '../../features/subscriptions/presentation/screens/seller_plans_screen.dart';
+import '../../features/logistics/presentation/screens/tracking_screen.dart';
+import '../../features/logistics/presentation/screens/package_label_screen.dart';
+import '../../features/logistics/presentation/screens/scan_screen.dart';
+import '../../features/logistics/presentation/screens/rider_runs_screen.dart';
+import '../../features/logistics/presentation/screens/rider_earnings_screen.dart';
+import '../../features/warehouse/warehouse_screen.dart';
+import '../../features/identity/identity_screen.dart';
+import '../../features/admin/presentation/screens/admin_shifts_screen.dart';
+import '../../features/admin/presentation/screens/admin_shipments_screen.dart';
+import '../../features/admin/presentation/screens/admin_logistics_v4_screens.dart';
+import '../../features/admin/presentation/screens/admin_identity_v4_screens.dart';
+import '../../features/admin/presentation/screens/admin_subscriptions_screen.dart';
+import '../../features/admin/presentation/screens/admin_orders_screen.dart';
+import '../constants/enum_codec.dart';
+import '../providers/logistics_provider.dart' show currentRiderProvider;
+import '../../features/subscriptions/presentation/screens/my_subscription_screen.dart';
+import '../../features/featured/featured_credits_screen.dart';
+
+// Support Screens
+import '../../features/support/presentation/screens/report_issue_screen.dart';
+import '../../features/support/presentation/screens/support_hub_screen.dart';
+import '../../features/support/presentation/screens/my_tickets_screen.dart';
+import '../../features/support/presentation/screens/admin_tickets_screen.dart';
+import '../../features/support/presentation/screens/admin_ticket_detail_screen.dart';
+import '../../features/support/presentation/screens/support_dashboard_screen.dart';
+import '../../features/cart_checkout/presentation/screens/my_payments_screen.dart';
+import '../../features/cart_checkout/presentation/screens/store_earnings_screen.dart';
+
+
+/// Rutas que se pueden ver sin sesión.
+/// Lo que se puede ver sin cuenta: la portada, los productos y las tiendas
+/// (además del login/registro). Lo demás pide iniciar sesión.
+bool _isPublicLocation(String location) =>
+    location == '/splash' ||
+    location == '/home' ||
+    location == '/lives' ||
+    location.startsWith('/lives/') ||
+    location.startsWith('/product/') ||
+    location.startsWith('/store-profile/') ||
+    location.startsWith('/p/') ||
+    location.startsWith('/t/') ||
+    location.startsWith('/auth') ||
+    location == '/reset-password';
+
+/// `?from=` del login: a dónde volver después de entrar (solo rutas internas).
+/// Las pantallas propias de un rol (repartidor, depósito, admin, tienda,
+/// encargado) no se reabren: si otra cuenta entra después de cerrar sesión
+/// ahí, iría a la pantalla del usuario anterior.
+String? _returnTo(GoRouterState state) {
+  final from = state.uri.queryParameters['from'];
+  if (from == null || !from.startsWith('/') || from.startsWith('/auth') || from == '/splash') return null;
+  const roleScreens = ['/rider', '/warehouse', '/admin', '/support/admin', '/sales', '/store', '/manager'];
+  if (roleScreens.any((p) => from == p || from.startsWith('$p/') || from.startsWith('$p?'))) return null;
+  return from;
+}
+
+/// Tabs del bottom nav: sin transición (se cambian 100+ veces al día,
+/// skill jota-motion §1).
+Page<void> _tab(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
+
+class _RouterRefresh extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
+/// Router de la app. Escucha [authProvider] para redirigir:
+/// sin sesión se navega la portada, productos y tiendas; lo demás → login
+/// (y de vuelta a donde estaba); con sesión en login/registro → su inicio.
+final routerProvider = Provider<GoRouter>((ref) {
+  // Claves por instancia: al reiniciar la app (AppRestart) el router nuevo
+  // no hereda el Navigator del anterior.
+  final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+  final shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
+  final authListenable = ValueNotifier<AuthState>(ref.read(authProvider));
+  // Al cerrar sesión se vuelve a la portada (no al login).
+  var loggedOut = false;
+  ref.listen<AuthState>(authProvider, (prev, next) {
+    if (prev is AuthAuthenticated && next is AuthUnauthenticated) loggedOut = true;
+    authListenable.value = next;
+  });
+  final refresh = _RouterRefresh();
+  authListenable.addListener(refresh.refresh);
+  ref.listen(AppFeatures.deliveryEnabled, (_, _) => refresh.refresh());
+  ref.onDispose(() {
+    authListenable.dispose();
+    refresh.dispose();
+  });
+
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    observers: [UnfocusOnPushObserver()],
+    initialLocation: '/splash',
+    refreshListenable: refresh,
+    redirect: (context, state) {
+      final auth = authListenable.value;
+      final location = state.matchedLocation;
+      final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
+      final blocked = deliveryRedirect(state.uri.path, deliveryEnabled: deliveryEnabled);
+      if (blocked != null) return blocked;
+      if (state.uri.path == '/') return '/home';
+      String roleHome(AppRole role) =>
+          deliveryRedirect(role.home, deliveryEnabled: deliveryEnabled) ?? role.home;
+      if (auth is AuthUnauthenticated && loggedOut) {
+        loggedOut = false;
+        return '/home';
+      }
+      // Sin sesión se navega la portada; lo personal pide entrar y después
+      // vuelve a donde estaba (`?from=`).
+      if ((auth is AuthUnauthenticated || auth is AuthError) && !_isPublicLocation(location)) {
+        return '/auth/login?from=${Uri.encodeComponent(state.uri.toString())}';
+      }
+      if (auth is AuthUnauthenticated && location == '/auth/2fa-verification') {
+        return '/auth/login';
+      }
+      if (auth is AuthTwoFactorRequired && location != '/auth/2fa-verification') {
+        return '/auth/2fa-verification';
+      }
+      if (auth is AuthAuthenticated &&
+          (location == '/auth/login' ||
+              location == '/auth/register' ||
+              location == '/auth/2fa-verification')) {
+        // Registro con `ci`: la cuenta ya es vendedora → onboarding de tienda.
+        final newSeller = location == '/auth/register' &&
+            auth.activeRole == AppRole.seller &&
+            auth.kycStatus == KycStatus.unverified;
+        if (newSeller) return '/store/profile';
+        return _returnTo(state) ?? roleHome(auth.activeRole);
+      }
+      // Cada modo tiene su inicio: el repartidor no ve la portada de compras.
+      if (auth is AuthAuthenticated && location == '/home' && roleHome(auth.activeRole) != '/' && auth.activeRole != AppRole.buyer && auth.activeRole != AppRole.seller) {
+        return roleHome(auth.activeRole);
+      }
+      if ((location == '/store/lives' || location.startsWith('/store/lives/')) &&
+          auth is AuthAuthenticated &&
+          (!auth.isSeller || auth.activeRole != AppRole.seller)) {
+        return roleHome(auth.activeRole);
+      }
+      // Herramientas internas: solo ADMIN (o modo pruebas activo).
+      final internal = location.startsWith('/admin') ||
+          location.startsWith('/support/admin') ||
+          location.startsWith('/store/categories');
+      if (internal && auth is AuthAuthenticated && !auth.isAdmin && !ref.read(testToolsEnabledProvider)) {
+        return '/home';
+      }
+      // Panel del repartidor: rol DELIVERY (o modo pruebas).
+      if (location.startsWith('/rider') && auth is AuthAuthenticated && !auth.isDelivery && !ref.read(testToolsEnabledProvider)) {
+        return '/home';
+      }
+      // v4: el repartidor estándar trabaja por rutas (el inicio de la moto es su turno).
+      if ((location == '/rider' || location == '/rider/shipments') && auth is AuthAuthenticated && (ref.read(currentRiderProvider)?.isStandard ?? false)) {
+        return '/rider/runs';
+      }
+      // Depósito: operador o admin (o modo pruebas).
+      if (location.startsWith('/warehouse') &&
+          auth is AuthAuthenticated &&
+          !auth.isWarehouseOperator &&
+          !auth.isAdmin &&
+          !ref.read(testToolsEnabledProvider)) {
+        return '/home';
+      }
+      // Desempeño del encargado: rol STORE_MANAGER (o modo pruebas).
+      if (location.startsWith('/manager') && auth is AuthAuthenticated && !auth.isStoreManager && !ref.read(testToolsEnabledProvider)) {
+        return '/home';
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/', redirect: (_, _) => '/home'),
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      // Auth Routes
+      GoRoute(
+        path: '/auth/login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/auth/register',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/auth/2fa-verification',
+        builder: (context, state) => const TwoFaVerificationScreen(),
+      ),
+      GoRoute(
+        path: '/auth/forgot-password',
+        builder: (context, state) => ForgotPasswordScreen(email: state.uri.queryParameters['email']),
+      ),
+      GoRoute(
+        path: '/auth/reset-password',
+        builder: (context, state) => ResetPasswordScreen(
+          token: state.uri.queryParameters['token'],
+          email: state.uri.queryParameters['email'],
+        ),
+      ),
+      // Enlaces para compartir (App Links / Universal Links cuando el back
+      // configure el dominio): /p/:id → producto, /t/:id → tienda.
+      GoRoute(path: '/p/:id', redirect: (context, state) => '/product/${state.pathParameters['id']}'),
+      GoRoute(path: '/t/:id', redirect: (context, state) => '/store-profile/${state.pathParameters['id']}'),
+      // Enlace del correo de recuperación: FRONTEND_URL/reset-password?token=…
+      GoRoute(
+        path: '/reset-password',
+        redirect: (context, state) => '/auth/reset-password?${state.uri.query}',
+      ),
+      GoRoute(
+        path: '/auth/enable-2fa',
+        builder: (context, state) => const EnableTwoFaScreen(),
+      ),
+      // v4: el KYC ahora es la verificación de identidad (carnet + selfie).
+      GoRoute(
+        path: '/auth/kyc',
+        builder: (context, state) => const IdentityScreen(purpose: IdentityPurpose.seller),
+      ),
+      GoRoute(
+        path: '/identity',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => IdentityScreen(
+          purpose: enumFromApi(IdentityPurpose.values, state.uri.queryParameters['purpose'], IdentityPurpose.seller),
+        ),
+      ),
+      GoRoute(
+        path: '/tracking/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => TrackingScreen(shipmentId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/orders/:id/label',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => PackageLabelScreen(orderId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/scan',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => ScanScreen(warehouseId: state.uri.queryParameters['warehouseId']),
+      ),
+      GoRoute(
+        path: '/rider/runs/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => RunDetailScreen(runId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/admin/lives',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const AdminLivesHubScreen(),
+        routes: [
+          GoRoute(path: 'broadcasts', builder: (_, _) => const AdminBroadcastsScreen()),
+          GoRoute(path: 'gifts', builder: (_, _) => const AdminGiftsScreen()),
+          GoRoute(path: 'coins', builder: (_, _) => const AdminCoinsScreen()),
+          GoRoute(path: 'gift-payouts', builder: (_, _) => const AdminGiftPayoutsScreen()),
+        ],
+      ),
+      // Admin v4: logística, identidad y planes.
+      GoRoute(path: '/admin/zones', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminZonesScreen()),
+      GoRoute(path: '/admin/warehouses', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminWarehousesScreen()),
+      GoRoute(
+        path: '/admin/runs',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AdminRunsScreen(initialStatus: state.uri.queryParameters['status']),
+      ),
+      GoRoute(
+        path: '/admin/runs/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AdminRunDetailScreen(runId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(path: '/admin/live-map', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminLiveMapScreen()),
+      GoRoute(path: '/admin/identity', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminIdentityScreen()),
+      // 05-11-2026: turnos de reparto (ya no hay solicitudes de repartidor).
+      GoRoute(path: '/admin/shifts', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminShiftsScreen()),
+      // 05-11 noche: avisos «Prioritario sin moto / sin movimiento».
+      GoRoute(
+        path: '/admin/shipments',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AdminShipmentsScreen(
+          status: state.uri.queryParameters['status'],
+          deliveryType: state.uri.queryParameters['deliveryType'],
+        ),
+      ),
+      GoRoute(
+        path: '/admin/shifts/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AdminShiftDetailScreen(shiftId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(path: '/admin/plans', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminSubscriptionsScreen()),
+      // Buscador de órdenes (`GET /admin/orders`).
+      GoRoute(path: '/admin/orders', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminOrdersScreen()),
+      GoRoute(
+        path: '/auth/seller-courier-signup',
+        builder: (context, state) => const SellerCourierSignupScreen(),
+      ),
+      GoRoute(
+        path: '/auth/privacy',
+        builder: (context, state) => const PrivacyScreen(),
+      ),
+      // Subscription Routes (root-level so they push over the bottom nav)
+      GoRoute(
+        path: '/subscriptions/plans',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SellerPlansScreen(),
+      ),
+      GoRoute(
+        path: '/subscriptions/mine',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const MySubscriptionScreen(),
+      ),
+      GoRoute(path: '/subscriptions/qr-payment', redirect: (context, state) => '/subscriptions/mine'),
+      // Support Routes
+      GoRoute(
+        path: '/support/report',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final extra = state.extra;
+          return ReportIssueScreen(
+            orderId: extra is String ? extra : (extra is ReportTarget ? extra.orderId : null),
+            reviewId: extra is ReportTarget ? extra.reviewId : null,
+            // «Otro problema» (GENERAL): `/support/report?kind=general`.
+            general: state.uri.queryParameters['kind'] == 'general',
+          );
+        },
+      ),
+      // «Ayuda y reclamos»: pedido, reseña, otro problema y mis reclamos.
+      GoRoute(
+        path: '/support',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SupportHubScreen(),
+      ),
+      GoRoute(
+        path: '/support/mine',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const MyTicketsScreen(),
+      ),
+      GoRoute(
+        path: '/support/admin/dashboard',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SupportDashboardScreen(),
+      ),
+      GoRoute(
+        path: '/support/admin/tickets',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const AdminTicketsScreen(),
+      ),
+      GoRoute(
+        path: '/support/admin/ticket-detail/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AdminTicketDetailScreen(ticketId: state.pathParameters['id'] ?? ''),
+      ),
+      // Catálogo y compra (flujo principal)
+      GoRoute(
+        path: '/product/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => ProductDetailScreen(
+          productId: state.pathParameters['id'] ?? '',
+          heroPrefix: state.extra as String? ?? 'catalog',
+        ),
+      ),
+      // F3: lives y tiendas
+      GoRoute(path: '/store/lives/schedules', builder: (_, _) => const MyLiveSchedulesScreen()),
+      GoRoute(path: '/store/lives/schedules/new', builder: (_, state) => LiveScheduleFormScreen(title: state.extra as String?)),
+      GoRoute(path: '/store/lives/schedules/edit', builder: (_, state) => state.extra is LiveScheduleDto
+          ? LiveScheduleFormScreen(schedule: state.extra as LiveScheduleDto)
+          : const MyLiveSchedulesScreen()),
+      GoRoute(path: '/account/following', builder: (_, _) => const FollowingStoresScreen()),
+      GoRoute(path: '/lives', builder: (_, _) => const LiveFeedScreen()),
+      GoRoute(path: '/lives/coins', builder: (_, _) => const LiveCoinsScreen()),
+      GoRoute(
+        path: '/lives/:id',
+        builder: (_, state) => LiveFeedScreen(initialId: state.pathParameters['id']),
+      ),
+      // F2: entrega coordinada
+      GoRoute(
+        path: '/chat/:handoffChatId',
+        redirect: (_, state) => '/chat/conversation/${state.pathParameters['handoffChatId']}',
+      ),
+      GoRoute(
+        path: '/pending-handoff',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => PendingHandoffScreen(initialRole: state.uri.queryParameters['role']),
+      ),
+      GoRoute(path: '/cart', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CartScreen()),
+      GoRoute(
+        path: '/checkout',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => CheckoutScreen(buyNow: state.extra is BuyNowRequest ? state.extra as BuyNowRequest : null),
+      ),
+      GoRoute(
+        path: '/checkout/payment',
+        parentNavigatorKey: rootNavigatorKey,
+        // Reabrir un pago: `extra: PaymentArgs` o `?intent=<paymentIntentId>`
+        // (desde Mis compras o una notificación).
+        builder: (context, state) => PaymentScreen(
+          args: state.extra is PaymentArgs
+              ? state.extra as PaymentArgs
+              : state.uri.queryParameters['intent'] == null
+                  ? null
+                  : PaymentArgs(intentId: state.uri.queryParameters['intent']!),
+        ),
+      ),
+      GoRoute(
+        path: '/checkout/success',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => OrderSuccessScreen(
+          intentId: state.extra as String? ?? '',
+          returnToLive: state.uri.queryParameters['returnToLive'] == '1',
+        ),
+      ),
+      GoRoute(
+        path: '/payments/report',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ReportPaymentScreen(),
+      ),
+      GoRoute(path: '/account/data', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AccountDataScreen()),
+      GoRoute(path: '/account/password', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const ChangePasswordScreen()),
+      // Cambiar correo o celular (`?type=email|phone`).
+      GoRoute(
+        path: '/account/contact',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => ChangeContactScreen(phone: state.uri.queryParameters['type'] == 'phone'),
+      ),
+      GoRoute(
+        path: '/account/addresses',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => AddressesScreen(
+          selectMode: state.uri.queryParameters['select'] == '1',
+          selectedId: state.uri.queryParameters['selected'],
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) {
+          final viewer = switch (state.uri.queryParameters['as']) {
+            'store' || 'seller' || 'manager' => OrderViewer.store,
+            'rider' => OrderViewer.rider,
+            'admin' => OrderViewer.admin,
+            _ => OrderViewer.buyer,
+          };
+          return OrderDetailScreen(orderId: state.pathParameters['id'] ?? '', viewer: viewer);
+        },
+      ),
+      GoRoute(
+        path: '/rider/shipment/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => RiderShipmentDetailScreen(shipmentId: state.pathParameters['id'] ?? ''),
+      ),
+      // Tienda del vendedor
+      GoRoute(
+        path: '/store/lives',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const MyLivesScreen(),
+        routes: [
+          GoRoute(path: 'earnings', builder: (_, _) => const LiveEarningsScreen()),
+          GoRoute(path: 'new', builder: (_, _) => const LiveFormScreen()),
+          GoRoute(path: ':id/catalog', builder: (_, s) => LiveCatalogScreen(id: s.pathParameters['id']!)),
+          GoRoute(path: ':id/prepare', builder: (_, s) => LivePrepareScreen(id: s.pathParameters['id']!)),
+          GoRoute(path: ':id/host', builder: (_, s) => LiveHostScreen(id: s.pathParameters['id']!)),
+          GoRoute(path: ':id/summary', builder: (_, s) => LiveSummaryScreen(id: s.pathParameters['id']!)),
+        ],
+      ),
+      GoRoute(path: '/store/products', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyProductsScreen()),
+      GoRoute(path: '/store/payments', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyPaymentsScreen()),
+      // Ingresos y ganancia (`GET /stores/me/earnings`, solo el dueño).
+      GoRoute(path: '/store/earnings', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreEarningsScreen()),
+      GoRoute(path: '/store/staff', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StaffScreen()),
+      GoRoute(path: '/store/featured', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const FeaturedScreen()),
+      GoRoute(path: '/store/featured-credits', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const FeaturedCreditsScreen()),
+      GoRoute(path: '/store/bank-details', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const BankDetailsScreen()),
+      GoRoute(path: '/store/profile', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreProfileScreen()),
+      GoRoute(path: '/store/categories', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CategoryManagementScreen()),
+      GoRoute(
+        path: '/store-profile/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => PublicStoreProfileScreen(
+          sellerId: state.pathParameters['id'] ?? '',
+          initialTab: state.uri.queryParameters['tab'] == 'reviews' ? 1 : 0,
+        ),
+      ),
+      GoRoute(path: '/notifications', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const NotificationHistoryScreen()),
+      GoRoute(path: '/reviews/leave/:orderId', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => LeaveReviewScreen(orderId: state.pathParameters['orderId'] ?? '')),
+      GoRoute(path: '/reviews/my-reviews', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyReviewsScreen()),
+      GoRoute(
+        path: '/offers',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const MyOffersScreen(),
+        routes: [
+          GoRoute(
+            path: 'create',
+            parentNavigatorKey: rootNavigatorKey,
+            builder: (context, state) => CreateOfferScreen(initialProductId: state.extra as String?),
+          ),
+        ],
+      ),
+      GoRoute(path: '/admin', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminDashboardScreen()),
+
+      GoRoute(
+        path: '/purchases',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const MyPurchasesScreen(),
+      ),
+      ShellRoute(
+        navigatorKey: shellNavigatorKey,
+        observers: [UnfocusOnPushObserver()],
+        builder: (context, state, child) {
+          return MainScaffold(child: child);
+        },
+        routes: [
+          GoRoute(
+            path: '/home',
+            pageBuilder: (context, state) => _tab(state, const HomeCatalogScreen()),
+          ),
+          GoRoute(
+            path: '/chat',
+            pageBuilder: (context, state) => _tab(state, const ChatScreen()),
+            routes: [
+              GoRoute(
+                path: 'conversation/:id',
+                parentNavigatorKey: rootNavigatorKey,
+                builder: (context, state) {
+                  final id = state.pathParameters['id'] ?? '';
+                  final shopName = state.extra as String? ?? 'Tienda';
+                  return ConversationScreen(chatId: id, shopName: shopName);
+                },
+              ),
+            ],
+          ),
+          // Buyer specific routes
+
+          GoRoute(
+            path: '/saved',
+            pageBuilder: (context, state) => _tab(state, const SavedScreen()),
+          ),
+          GoRoute(
+            path: '/profile',
+            pageBuilder: (context, state) => _tab(state, const AccountScreen()),
+          ),
+          // Seller specific routes
+          GoRoute(
+            path: '/sales',
+            pageBuilder: (context, state) => _tab(state, const MySalesScreen()),
+          ),
+          GoRoute(
+            path: '/store',
+            pageBuilder: (context, state) => _tab(state, const MyProductsScreen()),
+          ),
+          // Repartidor
+          GoRoute(
+            path: '/rider',
+            pageBuilder: (context, state) => _tab(state, const RiderHomeScreen()),
+          ),
+          GoRoute(
+            path: '/rider/shipments',
+            pageBuilder: (context, state) => _tab(state, const RiderShipmentsScreen()),
+          ),
+          // v4: repartidor estándar (rutas) y operador del depósito.
+          GoRoute(
+            path: '/rider/runs',
+            pageBuilder: (context, state) => _tab(state, const RiderRunsScreen()),
+          ),
+          // Ganancias del repartidor (`GET /delivery/me/earnings`).
+          GoRoute(
+            path: '/rider/earnings',
+            pageBuilder: (context, state) => _tab(state, const RiderEarningsScreen()),
+          ),
+          GoRoute(
+            path: '/warehouse',
+            pageBuilder: (context, state) => _tab(state, const WarehouseScreen()),
+          ),
+          // Encargado
+          GoRoute(
+            path: '/manager/performance',
+            pageBuilder: (context, state) => _tab(state, const MyPerformanceScreen()),
+          ),
+        ],
+      ),
+    ],
+  );
+});
+
+
+/// Al abrir otra pantalla se suelta el foco del campo de texto. Si no, al
+/// volver Flutter lo restaura y el teclado se abre solo (buscador de la
+/// portada al volver de un producto, nombre de la dirección al volver del
+/// mapa; prueba 29-10).
+class UnfocusOnPushObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
+  }
+}

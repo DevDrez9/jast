@@ -1,0 +1,57 @@
+name: jota_store
+description: "Jast: compra y vende en Bolivia."
+publish_to: 'none'
+version: 0.3.0+3
+
+environment:
+  sdk: ^3.9.2
+
+dependencies:
+  dio: ^5.11.1
+  flutter:
+    sdk: flutter
+  # Textos del sistema en español (tooltips «Atrás», «Abrir menú», fechas).
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^3.3.2
+  # Formato de números en lives (la versión la fija flutter_localizations).
+  intl: any
+  flutter_secure_storage: ^10.3.4
+  go_router: ^17.2.3
+  google_fonts: ^8.1.0
+  image_picker: ^1.1.2
+  shared_preferences: ^2.5.5
+  # Tiempo real (chat, pagos y envíos) con el backend: 04-tiempo-real.md.
+  socket_io_client: ^3.0.0
+  # Flutter 3.35 fija meta en 1.16.0. LiveKit 2.6.5 ya exige 1.17.0.
+  livekit_client: 2.6.4
+  # v4: mapas (OSM o Mapbox), QR, cámara, GPS del repartidor y etiquetas.
+  flutter_map: ^8.1.1
+  latlong2: ^0.9.1
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.0.1
+  geolocator: ^14.0.2
+  pdf: ^3.11.3
+  printing: ^5.14.2
+  # Repartidor: «Cómo llegar» (Google Maps) y «Llamar».
+  url_launcher: ^6.3.1
+  # Comprador: guardar el QR de pago en la galería para pagar desde la app
+  # del banco en el mismo celular.
+  gal: ^2.3.0
+  # Push (FCM). Inactivo hasta poner android/app/google-services.json e
+  # ios/Runner/GoogleService-Info.plist (ver lib/core/push/push_service.dart).
+  firebase_core: ^4.1.0
+  firebase_messaging: ^16.0.0
+
+# `image` (lo usan pdf/printing) llama a ZLibDecoder.decodeLazy, que no
+# existe en archive 4.0.9: se fuerza una versión de archive que lo tiene.
+dependency_overrides:
+  archive: ^4.0.10
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,596 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import '../../features/chat/domain/models/chat_session_model.dart';
+import '../../features/catalog/presentation/models/catalog_mock_data.dart';
+import '../auth/auth_provider.dart';
+import '../auth/auth_state.dart';
+import '../config/app_env.dart';
+import '../mock/fixtures/handoff_fixtures.dart';
+import '../constants/app_enums.dart';
+import '../mock/mock_seeds.dart';
+import '../network/api/chat_api.dart';
+import '../network/api_call.dart';
+import '../network/dto/dto.dart';
+import '../network/mappers/social_dto_mappers.dart';
+import '../realtime/realtime_events.dart';
+import '../realtime/socket_service.dart';
+import '../utils/formatters.dart';
+import 'admin_provider.dart';
+import 'catalog_provider.dart';
+import 'logistics_provider.dart';
+import 'orders_provider.dart';
+import 'store_provider.dart';
+
+/// Filtro de seguridad del chat (backend): enlaces, insultos o 8+ dígitos
+/// (también separados o escritos en palabras) → el mensaje se guarda
+/// censurado y el remitente suma un strike. Con 3 strikes se banea.
+class ChatFilter {
+  static const hiddenPrefix = '[MENSAJE OCULTO';
+  static const maxStrikes = 3;
+
+  static final _link = RegExp(r'(https?://|www\.|\b[\w-]+\.(com|bo|net|org|me|ly)\b|wa\.me|t\.me)', caseSensitive: false);
+  static final _digits = RegExp(r'(\d[\s.\-()]*){8,}');
+  static const _numberWords = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+  static const _insults = ['idiota', 'estupido', 'estúpido', 'imbecil', 'imbécil', 'pendejo', 'cojudo', 'mierda'];
+
+  /// Devuelve el motivo si el mensaje debe ocultarse, o null.
+  static String? reason(String text) {
+    final lower = text.toLowerCase();
+    if (_link.hasMatch(lower)) return 'enlaces externos';
+    if (_digits.hasMatch(lower)) return 'números de contacto';
+    final words = lower.split(RegExp(r'[^a-záéíóúñ]+'));
+    if (words.where(_numberWords.contains).length >= 8) return 'números de contacto';
+    if (_insults.any(lower.contains)) return 'lenguaje ofensivo';
+    return null;
+  }
+
+  static bool isHidden(String text) => text.startsWith(hiddenPrefix);
+
+  static final _hiddenTag = RegExp(r'\[MENSAJE OCULTO[^\]]*\]');
+
+  /// Texto para mostrar en vez del crudo del back
+  /// («[MENSAJE OCULTO: Infracción de políticas de seguridad detectada]»).
+  static String display(String text) {
+    if (!isHidden(text)) return text;
+    final why = RegExp(r'contenía ([^\]]+)').firstMatch(text)?.group(1);
+    return why == null
+        ? 'Mensaje oculto: no se permite compartir teléfonos, enlaces ni datos de pago.'
+        : 'Mensaje oculto: contenía $why.';
+  }
+
+  /// Vista previa en la bandeja: «Tú: Mensaje oculto».
+  static String preview(String text) => text.replaceAll(_hiddenTag, 'Mensaje oculto');
+}
+
+/// Conversaciones. Demo: semillas en memoria. API: `GET /chat/sessions`
+/// (con `lastMessage`, `unreadCount` y `myRole`) + Socket.IO para los
+/// mensajes nuevos.
+class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
+  ChatSessionsNotifier(this._ref, {bool loggedIn = false}) : super(AppEnv.useMock ? MockSeeds.chatSessions() : const []) {
+    if (AppEnv.useApi && loggedIn) load();
+  }
+
+  final Ref _ref;
+
+  ChatApi get _api => _ref.read(chatApiProvider);
+  String get _myUserId => Session.userId ?? '';
+  final Set<String> _seen = {};
+
+  /// GET /chat/sessions.
+  Future<void> load() async {
+    if (AppEnv.useMock) return;
+    final auth = _ref.read(authProvider);
+    final store = auth is AuthAuthenticated && (auth.isSeller || auth.isStoreManager);
+    try {
+      // `?role=buyer` y, si atiende una tienda, `?role=seller`.
+      final byId = <String, ChatSessionModel>{
+        for (final c in await _api.getMySessions(role: 'buyer')) c.id: c.toDomain(myUserId: _myUserId),
+      };
+      if (store) {
+        for (final c in await _api.getMySessions(role: 'seller')) {
+          byId[c.id] = c.toDomain(myUserId: _myUserId);
+        }
+      }
+      final list = byId.values.toList()..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+      if (mounted) state = list;
+    } catch (_) {}
+  }
+
+  /// Abre (o recupera) la conversación. API: el comprador usa
+  /// `POST /chat/sessions { productId }`; la tienda (dueño o encargado),
+  /// desde una venta pagada, `POST /chat/sessions { orderId }`. El back es
+  /// idempotente: si ya había conversación devuelve la misma. Devuelve el
+  /// id o el error.
+  Future<({String? id, String? error})> open({
+    required String counterpartId,
+    required String counterpartName,
+    String? productId,
+    String productTitle = '',
+    String? orderId,
+  }) async {
+    if (AppEnv.useMock) {
+      return (
+        id: openOrCreate(counterpartId: counterpartId, counterpartName: counterpartName, productId: productId, productTitle: productTitle),
+        error: null,
+      );
+    }
+    for (final chat in state) {
+      final sameProduct = productId == null || chat.productId == productId;
+      if (chat.counterpartId == counterpartId && sameProduct) return (id: chat.id, error: null);
+    }
+    // La tienda inicia el chat desde la venta (`{ orderId }`, orden pagada).
+    if (_actingAsStore) {
+      if (orderId == null || orderId.isEmpty) {
+        return (id: null, error: 'Escríbele al comprador desde el detalle de la venta');
+      }
+      try {
+        final session = await _api.createSession(CreateChatSessionDto(orderId: orderId));
+        await load();
+        return (id: session.id, error: null);
+      } catch (e) {
+        return (id: null, error: apiErrorText(e));
+      }
+    }
+    if (productId == null || productId.isEmpty) {
+      return (id: null, error: 'Escribe a la tienda desde uno de sus productos');
+    }
+    try {
+      final session = await _api.createSession(CreateChatSessionDto(productId: productId));
+      await load();
+      return (id: session.id, error: null);
+    } catch (e) {
+      return (id: null, error: apiErrorText(e));
+    }
+  }
+
+  bool get _actingAsStore {
+    final auth = _ref.read(authProvider);
+    return auth is AuthAuthenticated && (auth.activeRole == AppRole.seller || auth.activeRole == AppRole.storeManager);
+  }
+
+  /// Mensaje que llegó por el socket (`newMessage`, `inboxMessage`,
+  /// `storeMessage`): actualiza la vista previa y los no leídos. Si la
+  /// conversación no está en la lista, la vuelve a pedir.
+  void applyIncoming(MessageEntity m) {
+    // El mismo mensaje puede llegar por `newMessage` y por `inboxMessage`.
+    if (!_seen.add(m.id)) return;
+    final chat = byId(m.chatSessionId);
+    if (chat == null) {
+      load();
+      return;
+    }
+    final mine = m.senderId != null && m.senderId == _myUserId;
+    state = [
+      for (final c in state)
+        if (c.id == m.chatSessionId)
+          c.copyWith(
+            lastMessage: m.content,
+            lastMessageAt: m.createdAt,
+            lastMessageKind: m.kind,
+            lastMessageIsMine: mine,
+            unread: mine ? c.unread : c.unread + 1,
+          )
+        else
+          c,
+    ]..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+  }
+
+  /// Devuelve la conversación con ese interlocutor (y producto, si se indica)
+  /// o crea una nueva. Así "Contactar" nunca abre un chat vacío sin sesión.
+  String openOrCreate({
+    required String counterpartId,
+    required String counterpartName,
+    String? productId,
+    String productTitle = '',
+  }) {
+    for (final chat in state) {
+      final sameProduct = productId == null || chat.productId == productId;
+      if (chat.counterpartId == counterpartId && sameProduct) return chat.id;
+    }
+    final id = 'chat_${DateTime.now().millisecondsSinceEpoch}';
+    state = [
+      ChatSessionModel(
+        id: id,
+        counterpartId: counterpartId,
+        counterpartName: counterpartName,
+        productId: productId,
+        productTitle: productTitle,
+        lastMessage: '',
+        lastMessageAt: DateTime.now(),
+        unread: 0,
+        stage: ChatStage.consultaNueva,
+      ),
+      ...state,
+    ];
+    // Conversación nueva (`isNew: true`): si la tienda tiene respuesta
+    // automática, llega un AUTO_REPLY con los datos del producto.
+    // La sala de la tienda recibe `newChatSession`.
+    _ref.read(realtimeBusProvider).emit(NewChatSessionEvent(chatSessionId: id));
+    final reply = _autoReplyFor(counterpartId, productId);
+    if (reply != null) {
+      _ref.read(chatMessagesProvider.notifier).add(id, reply, isMine: false, kind: MessageKind.autoReply);
+      _touch(id, reply, incrementUnread: true, kind: MessageKind.autoReply);
+    }
+    return id;
+  }
+
+  /// Texto del AUTO_REPLY: saludo + precio, oferta, stock, tallas, medidas y
+  /// envío estimado a la dirección predeterminada.
+  String? _autoReplyFor(String sellerId, String? productId) {
+    final isMine = sellerId == CatalogMockData.currentSellerId;
+    final profile = _ref.read(storeProfileProvider);
+    // Mock: la tienda propia usa su configuración; TechZone, MacCenter y
+    // Tejidos Illimani la tienen activada.
+    final enabled = isMine ? profile.autoReplyEnabled : const {'seller_1', 'seller_2', 'seller_4'}.contains(sellerId);
+    if (!enabled) return null;
+    final greeting = isMine
+        ? (profile.autoReplyTemplate ?? kDefaultAutoReply)
+        : '¡Hola! Gracias por escribir a ${CatalogMockData.sellerOf(sellerId)?.storeName ?? 'la tienda'}.';
+    if (productId == null) return greeting;
+    final product = _ref.read(productByIdProvider(productId));
+    if (product == null) return greeting;
+    final lines = <String>[
+      greeting,
+      '',
+      '• ${product.title}',
+      product.hasOffer
+          ? '• Precio: ${formatBs(product.finalPrice)} (antes ${formatBs(product.price)}, -${product.discountPercent} %)'
+          : '• Precio: ${formatBs(product.price)}',
+      '• Stock: ${product.stockAvailable > 0 ? '${product.stockAvailable} disponibles' : 'agotado'}',
+      if (product.variants.isNotEmpty) '• Opciones: ${product.variants.join(', ')}',
+      if (product.measurements != null && !product.measurements!.isEmpty)
+        '• Medidas (cm): ${product.measurements!.sizes.entries.map((e) => '${e.key} ${e.value.entries.map((m) => '${CatalogMockData.measurementLabel(m.key).toLowerCase()} ${m.value.toStringAsFixed(0)}').join('/')}').join(' · ')}',
+    ];
+    final address = _ref.read(defaultAddressProvider);
+    if (address != null) {
+      final quote = quoteShipping(
+        lines: [PurchaseLine(product: product, quantity: 1)],
+        address: address,
+        pickups: _ref.read(storePickupsProvider),
+        rates: _ref.read(deliveryRatesProvider),
+        intercity: _ref.read(intercityRatesProvider),
+      );
+      if (quote.error == null && quote.shipments.isNotEmpty) {
+        // Backend: «Envío a La Paz: Bs 15.00 (prioritario: Bs 25.00)».
+        final priority = quote.priorityTotalFee;
+        lines.add('• Envío a ${address.city}: ${formatBs(quote.totalFee)}'
+            '${priority != null ? ' (prioritario: ${formatBs(priority)})' : ''}');
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /// Envía un mensaje (Socket.IO `sendMessage`, máx. 2000 caracteres).
+  /// Aplica el filtro de seguridad y avanza la etapa automáticamente:
+  /// al 5º mensaje la conversación pasa a POR_CONCRETAR. Devuelve un aviso
+  /// para mostrar si el mensaje fue ocultado.
+  Future<String?> sendMessage(String chatId, String text) async {
+    if (AppEnv.useApi) return _sendRemote(chatId, text);
+    return _mockSendMessage(chatId, text);
+  }
+
+  /// Socket.IO `sendMessage` (el mensaje vuelve por `newMessage`) o, si el
+  /// socket está caído, `POST /chat/sessions/:id/messages`.
+  Future<String?> _sendRemote(String chatId, String text) async {
+    final content = text.length > 2000 ? text.substring(0, 2000) : text;
+    if (_ref.read(socketServiceProvider.notifier).sendMessage(chatId, content)) {
+      markAsRead(chatId, remote: false);
+      return null;
+    }
+    try {
+      final m = await _api.sendMessage(chatId, SendMessageBodyDto(content: content));
+      _ref.read(chatMessagesProvider.notifier).appendRemote(m);
+      applyIncoming(m);
+      markAsRead(chatId, remote: false);
+      return m.flaggedByFilter ? kHiddenMessageWarning : null;
+    } catch (e) {
+      return apiErrorText(e);
+    }
+  }
+
+  String? _mockSendMessage(String chatId, String text) {
+    final messages = _ref.read(chatMessagesProvider.notifier);
+    final isFirst = messages.messagesOf(chatId).isEmpty;
+    final content = text.length > 2000 ? text.substring(0, 2000) : text;
+    final hiddenReason = ChatFilter.reason(content);
+    final stored = hiddenReason == null
+        ? content
+        : '${ChatFilter.hiddenPrefix}: contenía $hiddenReason]';
+    final auth = _ref.read(authProvider);
+    final role = auth is AuthAuthenticated ? auth.activeRole : AppRole.buyer;
+    final kind = switch (role) {
+      AppRole.seller => MessageKind.seller,
+      AppRole.storeManager => MessageKind.staff,
+      _ => MessageKind.buyer,
+    };
+    messages.add(
+      chatId,
+      stored,
+      isMine: true,
+      kind: kind,
+      senderName: role == AppRole.storeManager && auth is AuthAuthenticated ? auth.name : null,
+    );
+    // Enviar también marca la conversación como leída.
+    _touch(chatId, stored, markRead: true, isMine: true, kind: kind);
+    // Comprador → la tienda recibe `storeMessage`; tienda → el comprador
+    // recibe `inboxMessage`.
+    _ref.read(realtimeBusProvider).emit(ChatInboxEvent(
+          chatSessionId: chatId,
+          content: stored,
+          kind: kind,
+          forStore: kind == MessageKind.buyer,
+        ));
+    _advanceStageByCount(chatId);
+
+    String? warning;
+    if (hiddenReason != null) {
+      final admin = _ref.read(adminUsersProvider.notifier);
+      admin.addStrike(kCurrentBuyerId);
+      final strikes = _ref.read(adminUsersProvider).firstWhere((u) => u.id == kCurrentBuyerId).strikes;
+      if (strikes >= ChatFilter.maxStrikes) {
+        // El servidor desconecta el socket ("io server disconnect") → login.
+        _ref.read(authProvider.notifier).bannedByStrikes();
+        return null;
+      }
+      warning = 'Tu mensaje se ocultó por contener $hiddenReason. '
+          'Infracción $strikes de ${ChatFilter.maxStrikes}: a la tercera se suspende la cuenta.';
+      return warning;
+    }
+
+    // Mock: la tienda contesta la primera consulta del comprador (en la API
+    // llega por Socket.IO `newMessage`).
+    final humanMessages = messages.messagesOf(chatId).where((m) => m.kind != MessageKind.autoReply).length;
+    if (role == AppRole.buyer && (isFirst || humanMessages == 1)) {
+      final chat = byId(chatId);
+      Timer(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        final reply = 'Hola, soy de ${chat?.counterpartName ?? 'la tienda'}. Sí, lo tenemos. '
+            'Puedes pagarlo con QR en Jast y te lo lleva un repartidor.';
+        messages.add(chatId, reply, isMine: false, kind: MessageKind.staff, senderName: 'Rodrigo');
+        _touch(chatId, reply, incrementUnread: true, kind: MessageKind.staff);
+        state = [for (final c in state) c.id == chatId ? c.copyWith(assignedStaffName: 'Rodrigo Aliaga') : c];
+        _ref.read(realtimeBusProvider).emit(ChatInboxEvent(chatSessionId: chatId, content: reply, kind: MessageKind.staff));
+        _advanceStageByCount(chatId);
+      });
+    }
+    return warning;
+  }
+
+  /// CONSULTA_NUEVA → POR_CONCRETAR al 5º mensaje. Solo avanza.
+  void _advanceStageByCount(String chatId) {
+    final count = _ref.read(chatMessagesProvider.notifier).messagesOf(chatId).length;
+    final chat = byId(chatId);
+    if (chat != null && chat.stage == ChatStage.consultaNueva && count >= 5) {
+      _setStage(chatId, ChatStage.porConcretar);
+    }
+  }
+
+  /// Al pagarse una orden (HELD_IN_ESCROW) el chat de ese producto pasa a
+  /// VENTA_CONCLUIDA.
+  void markSaleConcluded(String sellerId, String productId, {String? orderId}) {
+    for (final chat in state) {
+      if (chat.counterpartId == sellerId && chat.productId == productId) {
+        _setStage(chat.id, ChatStage.ventaConcluida);
+        if (orderId != null) {
+          state = [for (final item in state) if (item.id == chat.id) item.copyWith(orderId: orderId) else item];
+          _ref.read(chatMessagesProvider.notifier).add(
+            chat.id,
+            'Pago recibido. Coordinen aquí la entrega o el envío. El dinero se libera cuando los dos confirmen la entrega.',
+            isMine: false, kind: MessageKind.system,
+          );
+        }
+      }
+    }
+  }
+
+  /// Actualiza `lastMessage` y `unreadCount` de la conversación (en la API
+  /// vienen en `GET /chat/sessions`).
+  void _touch(String chatId, String text,
+      {bool markRead = false, bool incrementUnread = false, bool isMine = false, MessageKind? kind}) {
+    state = [
+      for (final chat in state)
+        if (chat.id == chatId)
+          chat.copyWith(
+            lastMessage: text,
+            lastMessageAt: DateTime.now(),
+            unread: markRead ? 0 : chat.unread + (incrementUnread ? 1 : 0),
+            lastMessageIsMine: isMine,
+            lastMessageKind: kind,
+          )
+        else
+          chat,
+    ]..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+  }
+
+  ChatSessionModel? byId(String id) {
+    for (final chat in state) {
+      if (chat.id == id) return chat;
+    }
+    return null;
+  }
+
+  /// La etapa la mueve el backend (no hay endpoint para cambiarla a mano)
+  /// y solo avanza.
+  void _setStage(String id, ChatStage newStage) {
+    state = state.map((chat) {
+      if (chat.id == id && newStage.index > chat.stage.index) {
+        return chat.copyWith(stage: newStage);
+      }
+      return chat;
+    }).toList();
+  }
+
+  /// POST /chat/sessions/:id/read al abrir la conversación. En la tienda la
+  /// marca es compartida entre el dueño y los encargados.
+  void markAsRead(String id, {bool remote = true}) {
+    if (AppEnv.useApi && remote) apiTry(() => _api.markRead(id));
+    state = state.map((chat) {
+      if (chat.id == id) {
+        return chat.copyWith(unread: 0);
+      }
+      return chat;
+    }).toList();
+  }
+}
+
+/// Aviso cuando el filtro del chat ocultó un mensaje propio.
+const kHiddenMessageWarning =
+    'Tu mensaje se ocultó: no compartas teléfonos, enlaces ni insultos. A las 3 infracciones se suspende la cuenta.';
+
+final chatSessionsProvider = StateNotifierProvider<ChatSessionsNotifier, List<ChatSessionModel>>((ref) {
+  final scope = ref.watch(sessionScopeProvider);
+  return ChatSessionsNotifier(ref, loggedIn: scope != null);
+});
+
+/// Bandeja al abrir la pestaña de chats (API: vuelve a pedir la lista).
+final chatSessionsLoaderProvider = FutureProvider.autoDispose<void>((ref) => ref.read(chatSessionsProvider.notifier).load());
+
+/// Mensajes por conversación.
+class ChatMessagesNotifier extends StateNotifier<Map<String, List<ChatMessage>>> {
+  ChatMessagesNotifier(this._ref) : super(AppEnv.useMock ? MockSeeds.chatMessages() : const {});
+
+  final Ref _ref;
+
+  List<ChatMessage> messagesOf(String chatId) => state[chatId] ?? const [];
+
+  ChatMessage _fromRemote(MessageEntity m) {
+    final staffName = m.kind == MessageKind.staff ? _ref.read(chatByIdProvider(m.chatSessionId))?.assignedStaffName : null;
+    return m.toDomain(myUserId: Session.userId ?? '', senderName: staffName);
+  }
+
+  /// GET /chat/sessions/:id/messages (los 50 últimos, ascendente).
+  Future<void> load(String chatId) async {
+    if (AppEnv.useMock) return;
+    try {
+      final list = await _ref.read(chatApiProvider).getSessionMessages(chatId, limit: 50);
+      if (!mounted) return;
+      if (list.length < 50) _complete.add(chatId);
+      state = {...state, chatId: [for (final m in list) _fromRemote(m)]};
+    } catch (_) {}
+  }
+
+  /// Conversaciones sin mensajes más antiguos que pedir.
+  final Set<String> _complete = {};
+  bool _loadingOlder = false;
+
+  bool hasOlder(String chatId) => AppEnv.useApi && !_complete.contains(chatId);
+
+  /// GET /chat/sessions/:id/messages?before= (createdAt del más viejo).
+  /// Devuelve cuántos mensajes agregó arriba.
+  Future<int> loadOlder(String chatId) async {
+    if (AppEnv.useMock || _loadingOlder || _complete.contains(chatId)) return 0;
+    final current = messagesOf(chatId);
+    if (current.isEmpty) return 0;
+    _loadingOlder = true;
+    try {
+      final list = await _ref.read(chatApiProvider).getSessionMessages(
+            chatId,
+            limit: 50,
+            before: current.first.sentAt.toUtc().toIso8601String(),
+          );
+      if (!mounted) return 0;
+      if (list.length < 50) _complete.add(chatId);
+      final known = {for (final m in current) m.id};
+      final older = [for (final m in list) if (!known.contains(m.id)) _fromRemote(m)];
+      if (older.isNotEmpty) state = {...state, chatId: [...older, ...messagesOf(chatId)]};
+      return older.length;
+    } catch (_) {
+      return 0;
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// Mensaje del socket o del POST (sin duplicar).
+  void appendRemote(MessageEntity m) {
+    final current = messagesOf(m.chatSessionId);
+    if (current.any((x) => x.id == m.id)) return;
+    state = {...state, m.chatSessionId: [...current, _fromRemote(m)]};
+  }
+
+  Future<void> sendLocation(String chatId, double lat, double lng) async {
+    final message = AppEnv.useMock
+        ? MessageEntity.fromJson(chatLocationFixture(chatId, lat, lng))
+        : await _ref.read(chatApiProvider).sendLocation(chatId, lat: lat, lng: lng);
+    if (!mounted) return;
+    if (AppEnv.useMock) {
+      add(chatId, message.content, isMine: true, kind: message.kind, meta: message.meta);
+    } else {
+      final own = message.senderId == null && Session.userId != null
+          ? MessageEntity.fromJson({...message.toJson(), 'senderId': Session.userId})
+          : message;
+      _ref.read(chatSessionsProvider.notifier).applyIncoming(own);
+    }
+  }
+
+  void add(String chatId, String text, {required bool isMine, MessageKind kind = MessageKind.buyer, String? senderName, Map<String, dynamic>? meta}) {
+    final message = ChatMessage(
+      id: '${chatId}_${DateTime.now().microsecondsSinceEpoch}',
+      text: text,
+      isMine: isMine,
+      sentAt: DateTime.now(),
+      kind: kind,
+      senderName: senderName,
+      meta: meta,
+    );
+    state = {
+      ...state,
+      chatId: [...messagesOf(chatId), message],
+    };
+  }
+}
+
+final chatMessagesProvider = StateNotifierProvider<ChatMessagesNotifier, Map<String, List<ChatMessage>>>((ref) {
+  ref.watch(sessionScopeProvider);
+  return ChatMessagesNotifier(ref);
+});
+
+final conversationMessagesProvider =
+    Provider.family<List<ChatMessage>, String>((ref, chatId) {
+  return ref.watch(chatMessagesProvider)[chatId] ?? const [];
+});
+
+final chatByIdProvider = Provider.family<ChatSessionModel?, String>((ref, id) {
+  for (final chat in ref.watch(chatSessionsProvider)) {
+    if (chat.id == id) return chat;
+  }
+  return null;
+});
+
+/// Conversaciones del modo activo. Con la API cada una trae `myRole`: en
+/// «Comprar» se ven las mías como comprador; en «Mi tienda» / encargado, las
+/// de la tienda. En demo se ven todas.
+final modeChatsProvider = Provider<List<ChatSessionModel>>((ref) {
+  final all = ref.watch(chatSessionsProvider);
+  if (AppEnv.useMock) return all;
+  final auth = ref.watch(authProvider);
+  final asStore = auth is AuthAuthenticated && (auth.activeRole == AppRole.seller || auth.activeRole == AppRole.storeManager);
+  return all.where((c) => c.myRole == (asStore ? ChatRole.seller : ChatRole.buyer)).toList();
+});
+
+/// `GET /chat/unread-count` → `{ conversations, messages }`.
+final chatUnreadSummaryProvider = Provider<({int conversations, int messages})>((ref) {
+  final chats = ref.watch(modeChatsProvider);
+  return (
+    conversations: chats.where((c) => c.unread > 0).length,
+    messages: chats.fold(0, (sum, c) => sum + c.unread),
+  );
+});
+
+/// Badge del tab Chats: conversaciones con mensajes sin leer.
+final unreadChatsProvider = Provider<int>((ref) => ref.watch(chatUnreadSummaryProvider).conversations);
+
+final sellerChatsByTabProvider =
+    Provider.family<List<ChatSessionModel>, SellerChatTab>((ref, tab) {
+      final allChats = ref.watch(modeChatsProvider);
+      final filteredChats = allChats
+          .where((chat) => tab.matches(chat.stage))
+          .toList();
+
+      // Ordenar por el último mensaje (más reciente primero)
+      filteredChats.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+
+      return filteredChats;
+    });

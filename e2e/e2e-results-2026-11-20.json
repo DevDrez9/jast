@@ -1,0 +1,878 @@
+{
+ "sum": {
+  "OK": 100,
+  "Fallo": 1,
+  "Sin probar": 2
+ },
+ "results": [
+  {
+   "caso": "auth: login admin (70000001)",
+   "endpoint": "POST /auth/login",
+   "resultado": "OK",
+   "ms": 252,
+   "status": 200,
+   "detalle": "roles=ADMIN,SUPPORT"
+  },
+  {
+   "caso": "auth: /users/me admin",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 169,
+   "status": 200,
+   "detalle": "id=c329dcf5 roles=ADMIN,SUPPORT"
+  },
+  {
+   "caso": "auth: login buyer (70000002)",
+   "endpoint": "POST /auth/login",
+   "resultado": "OK",
+   "ms": 139,
+   "status": 200,
+   "detalle": "roles=BUYER"
+  },
+  {
+   "caso": "auth: /users/me buyer",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 40,
+   "status": 200,
+   "detalle": "id=4137f0b2 roles=BUYER"
+  },
+  {
+   "caso": "auth: login store (70000003)",
+   "endpoint": "POST /auth/login",
+   "resultado": "OK",
+   "ms": 136,
+   "status": 200,
+   "detalle": "roles=BUYER,SELLER"
+  },
+  {
+   "caso": "auth: /users/me store",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 103,
+   "status": 200,
+   "detalle": "id=b577d491 roles=BUYER,SELLER"
+  },
+  {
+   "caso": "auth: login rider (70000007)",
+   "endpoint": "POST /auth/login",
+   "resultado": "OK",
+   "ms": 169,
+   "status": 200,
+   "detalle": "roles=DELIVERY"
+  },
+  {
+   "caso": "auth: /users/me rider",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 41,
+   "status": 200,
+   "detalle": "id=1e628874 roles=DELIVERY"
+  },
+  {
+   "caso": "auth: sin token -> 401",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 9,
+   "status": 401,
+   "detalle": "401 correcto"
+  },
+  {
+   "caso": "auth: token basura -> 401",
+   "endpoint": "GET /users/me",
+   "resultado": "OK",
+   "ms": 19,
+   "status": 401,
+   "detalle": "401 correcto"
+  },
+  {
+   "caso": "catálogo: lista productos",
+   "endpoint": "GET /products?…",
+   "resultado": "OK",
+   "ms": 117,
+   "status": 200,
+   "detalle": "3 items"
+  },
+  {
+   "caso": "catálogo: /products trae purchasable/unavailableReason",
+   "endpoint": "GET /products",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "3/3 tarjetas con ambos campos"
+  },
+  {
+   "caso": "catálogo: búsqueda q=Polera x10",
+   "endpoint": "GET /products?q=",
+   "resultado": "OK",
+   "ms": 68,
+   "status": 200,
+   "detalle": "estados=[200,200,200,200,200,200,200,200,200,200] tiempos=[68,10,10,11,11,9,10,10,12,12]ms "
+  },
+  {
+   "caso": "catálogo: búsqueda sin resultados",
+   "endpoint": "GET /products?…",
+   "resultado": "OK",
+   "ms": 58,
+   "status": 200,
+   "detalle": "0 items"
+  },
+  {
+   "caso": "catálogo: home/featured",
+   "endpoint": "GET /home/featured",
+   "resultado": "OK",
+   "ms": 84,
+   "status": 200,
+   "detalle": "type=products items=3"
+  },
+  {
+   "caso": "catálogo: featured trae purchasable/unavailableReason en cada tarjeta",
+   "endpoint": "GET /home/featured",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "3/3 tarjetas"
+  },
+  {
+   "caso": "catálogo: detalle producto",
+   "endpoint": "GET /products/96a02b93-2616-44ba-bab0-7c6346b587ab",
+   "resultado": "OK",
+   "ms": 30,
+   "status": 200,
+   "detalle": "stockAvailable=50 purchasable=true"
+  },
+  {
+   "caso": "tienda: mis productos (para elegir uno)",
+   "endpoint": "GET /products/mine?…",
+   "resultado": "OK",
+   "ms": 43,
+   "status": 200,
+   "detalle": "2 items"
+  },
+  {
+   "caso": "compradora: carrito vacío/inicial",
+   "endpoint": "GET /cart",
+   "resultado": "OK",
+   "ms": 29,
+   "status": 200,
+   "detalle": "items=0"
+  },
+  {
+   "caso": "compradora: agregar al carrito",
+   "endpoint": "POST /cart/items",
+   "resultado": "OK",
+   "ms": 33,
+   "status": 201,
+   "detalle": "ok"
+  },
+  {
+   "caso": "compradora: carrito con item",
+   "endpoint": "GET /cart",
+   "resultado": "OK",
+   "ms": 17,
+   "status": 200,
+   "detalle": "items=1"
+  },
+  {
+   "caso": "compradora: cotizar carrito",
+   "endpoint": "POST /cart/quote",
+   "resultado": "OK",
+   "ms": 159,
+   "status": 200,
+   "detalle": "{\"currency\":\"BOB\",\"deliveryType\":\"STANDARD\",\"deliveryError\":null,\"deliveryOptions\":[{\"type\":\"STANDARD\",\"available\":true,\"reason\":null,\"deliveryAmount\""
+  },
+  {
+   "caso": "compradora: carrito limpio tras borrar",
+   "endpoint": "GET /cart",
+   "resultado": "OK",
+   "ms": 15,
+   "status": 200,
+   "detalle": "vacío"
+  },
+  {
+   "caso": "compradora: quote estándar",
+   "endpoint": "POST /orders/quote",
+   "resultado": "OK",
+   "ms": 63,
+   "status": 200,
+   "detalle": "canCheckout=true total=undefined errors=[]"
+  },
+  {
+   "caso": "compradora: quote prioritario",
+   "endpoint": "POST /orders/quote",
+   "resultado": "OK",
+   "ms": 89,
+   "status": 200,
+   "detalle": "canCheckout=false deliveryError=Todas las motos de delivery prioritario están ocupadas en este momento. Prueba en unos minutos o elige el envío estándar opts=[{\"type\":\"STANDARD\",\"available\":true,\"reason\":null,\"deliveryAmount\":\"15\",\"totalAmount\":\"266\"},{\"type\":\"PRIORITY\",\"available\":false,\"reason\":\"T"
+  },
+  {
+   "caso": "compradora: POST /orders (comprar ahora)",
+   "endpoint": "POST /orders",
+   "resultado": "OK",
+   "ms": 272,
+   "status": 201,
+   "detalle": "orden= intent=si"
+  },
+  {
+   "caso": "compradora: stock se reserva al crear la orden",
+   "endpoint": "GET /products/:id",
+   "resultado": "Sin probar",
+   "ms": null,
+   "status": "",
+   "detalle": "stock antes=43, tras crear orden=42 (informativo)"
+  },
+  {
+   "caso": "compradora: pago simulado",
+   "endpoint": "POST /dev/payments/c5d4c02e-4ea8-469a-a71f-19b804cfc3f4/confirm",
+   "resultado": "OK",
+   "ms": 319,
+   "status": 200,
+   "detalle": "{\"simulated\":true,\"previousStatus\":\"AWAITING_PAYMENT\",\"paymentIntent\":{\"id\":\"c5d4c02e-4ea8-469a-a71f-19b804cfc3f4\",\"purpose\":\"CHECKOUT\",\"status\":\"PAID"
+  },
+  {
+   "caso": "compradora: detalle orden pagada",
+   "endpoint": "GET /orders/4e22c419-c22d-4c92-8ffd-8caa1374ff0a",
+   "resultado": "OK",
+   "ms": 56,
+   "status": 200,
+   "detalle": "payment=HELD_IN_ESCROW delivery=AWAITING_STORE"
+  },
+  {
+   "caso": "compradora: el stock baja tras la compra",
+   "endpoint": "GET /products/:id",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "antes=43 despues=42"
+  },
+  {
+   "caso": "compradora: PIN de entrega",
+   "endpoint": "GET /orders/4e22c419-c22d-4c92-8ffd-8caa1374ff0a/delivery-code",
+   "resultado": "OK",
+   "ms": 30,
+   "status": 200,
+   "detalle": "claves=shipmentId,code,status"
+  },
+  {
+   "caso": "compradora: mis compras",
+   "endpoint": "GET /orders/my-purchases",
+   "resultado": "OK",
+   "ms": 67,
+   "status": 200,
+   "detalle": "12 items"
+  },
+  {
+   "caso": "compradora: notificaciones",
+   "endpoint": "GET /notifications/history?…",
+   "resultado": "OK",
+   "ms": 18,
+   "status": 200,
+   "detalle": "titulos=Pago exitoso | Orden creada | Pago exitoso | Orden creada"
+  },
+  {
+   "caso": "compradora: notificación del pedido/pago",
+   "endpoint": "GET /notifications/history",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "hay notificación relacionada"
+  },
+  {
+   "caso": "compradora: abrir chat por producto",
+   "endpoint": "POST /chat/sessions",
+   "resultado": "OK",
+   "ms": 33,
+   "status": 201,
+   "detalle": "session=7bdeab95"
+  },
+  {
+   "caso": "compradora: enviar mensaje chat",
+   "endpoint": "POST /chat/sessions/7bdeab95-c6e8-405c-abd4-c6d798b29c10/messages",
+   "resultado": "OK",
+   "ms": 67,
+   "status": 201,
+   "detalle": "ok"
+  },
+  {
+   "caso": "compradora: leer mensajes chat",
+   "endpoint": "GET /chat/sessions/7bdeab95-c6e8-405c-abd4-c6d798b29c10/messages",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "3 mensajes"
+  },
+  {
+   "caso": "compradora: no-leídos chat",
+   "endpoint": "GET /chat/unread-count",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "{\"conversations\":0,\"messages\":0}"
+  },
+  {
+   "caso": "tienda: my-sales",
+   "endpoint": "GET /orders/my-sales",
+   "resultado": "OK",
+   "ms": 45,
+   "status": 200,
+   "detalle": "11 ventas"
+  },
+  {
+   "caso": "tienda: my-sales/summary",
+   "endpoint": "GET /orders/my-sales/summary",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "{\"currency\":\"BOB\",\"inEscrow\":\"2092.80\",\"processingPayout\":\"0.00\",\"released\":\"117.60\",\"disputed\":\"245.00\",\"refunded\":\"0.00\",\"counts\":{\"inEscrow\":9,\"processingPayout\":0,\"released\":1,\"disputed\":1,\"refund"
+  },
+  {
+   "caso": "tienda: detalle de venta",
+   "endpoint": "GET /orders/4e22c419-c22d-4c92-8ffd-8caa1374ff0a",
+   "resultado": "OK",
+   "ms": 33,
+   "status": 200,
+   "detalle": "payment=HELD_IN_ESCROW delivery=AWAITING_STORE"
+  },
+  {
+   "caso": "tienda: marcar listo",
+   "endpoint": "PATCH /orders/4e22c419-c22d-4c92-8ffd-8caa1374ff0a/ready",
+   "resultado": "OK",
+   "ms": 65,
+   "status": 200,
+   "detalle": "delivery={\"message\":\"Orden lista. Se recogerá en el próximo turno de recojo de tu zona (m"
+  },
+  {
+   "caso": "tienda: etiqueta",
+   "endpoint": "GET /orders/4e22c419-c22d-4c92-8ffd-8caa1374ff0a/label",
+   "resultado": "OK",
+   "ms": 71,
+   "status": 200,
+   "detalle": "claves=orderId,shipmentId,labelVersion,code,qrImageBase64,zone,labelSvg,print"
+  },
+  {
+   "caso": "tienda: mis payouts",
+   "endpoint": "GET /payments/my-payouts",
+   "resultado": "OK",
+   "ms": 26,
+   "status": 200,
+   "detalle": "[{\"id\":\"4d618285-c2c0-476b-b645-1d6ff393351a\",\"orderId\":\"5ecddd8f-ec31-474f-8054-f16e5fbc4ef2\",\"paymentIntentId\":null,\"shipmentId\":null,\"sellerId\":null,\"subscriptionPlanId\":null,\"eventType\":\"PAYOUT_CO"
+  },
+  {
+   "caso": "admin: shipments",
+   "endpoint": "GET /admin/delivery/shipments",
+   "resultado": "OK",
+   "ms": 47,
+   "status": 200,
+   "detalle": "total=11"
+  },
+  {
+   "caso": "admin: shipments?status=AWAITING_STORE",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 60,
+   "status": 200,
+   "detalle": "total=2"
+  },
+  {
+   "caso": "admin: shipments?status=READY_FOR_PICKUP",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 26,
+   "status": 200,
+   "detalle": "total=3"
+  },
+  {
+   "caso": "admin: shipments?status=IN_TRANSIT",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 32,
+   "status": 200,
+   "detalle": "total=1"
+  },
+  {
+   "caso": "admin: shipments?status=DELIVERED",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "total=2"
+  },
+  {
+   "caso": "admin: shipments?deliveryType=STANDARD",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 30,
+   "status": 200,
+   "detalle": "total=5"
+  },
+  {
+   "caso": "admin: shipments?deliveryType=PRIORITY",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 31,
+   "status": 200,
+   "detalle": "total=6"
+  },
+  {
+   "caso": "admin: shipments?deliveryType=PRIORITY&status=READY_FOR_PICKUP",
+   "endpoint": "GET /admin/delivery/shipments?…",
+   "resultado": "OK",
+   "ms": 21,
+   "status": 200,
+   "detalle": "total=0"
+  },
+  {
+   "caso": "admin: turnos",
+   "endpoint": "GET /admin/delivery/shifts",
+   "resultado": "OK",
+   "ms": 29,
+   "status": 200,
+   "detalle": "9 turnos"
+  },
+  {
+   "caso": "admin: runs",
+   "endpoint": "GET /admin/delivery/runs",
+   "resultado": "OK",
+   "ms": 50,
+   "status": 200,
+   "detalle": "total=2"
+  },
+  {
+   "caso": "admin: notificaciones (historial 50)",
+   "endpoint": "GET /notifications/history?…",
+   "resultado": "OK",
+   "ms": 39,
+   "status": 200,
+   "detalle": "6 notif"
+  },
+  {
+   "caso": "admin: prioritarios vencidos = 1 aviso (resumen) por día, no uno por envío",
+   "endpoint": "GET /notifications/history",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "avisos vencidos en las últimas 50: 0; por día={}; títulos distintos="
+  },
+  {
+   "caso": "repartidor: /delivery/runs",
+   "endpoint": "GET /delivery/runs",
+   "resultado": "OK",
+   "ms": 47,
+   "status": 200,
+   "detalle": "0 rutas"
+  },
+  {
+   "caso": "repartidor: runs traen canStart y queuePosition",
+   "endpoint": "GET /delivery/runs",
+   "resultado": "Sin probar",
+   "ms": null,
+   "status": "",
+   "detalle": "el repartidor no tiene rutas activas: no se puede comprobar. Claves esperadas no verificables"
+  },
+  {
+   "caso": "repartidor: /delivery/runs?all=true",
+   "endpoint": "GET /delivery/runs?…",
+   "resultado": "OK",
+   "ms": 44,
+   "status": 200,
+   "detalle": "0 rutas"
+  },
+  {
+   "caso": "repartidor: mis turnos",
+   "endpoint": "GET /delivery/shifts",
+   "resultado": "OK",
+   "ms": 4,
+   "status": 404,
+   "detalle": "claves=message,error,statusCode"
+  },
+  {
+   "caso": "repartidor: envíos",
+   "endpoint": "GET /delivery/shipments",
+   "resultado": "OK",
+   "ms": 33,
+   "status": 200,
+   "detalle": "0"
+  },
+  {
+   "caso": "lives: crear live (tienda)",
+   "endpoint": "POST /lives",
+   "resultado": "OK",
+   "ms": 100,
+   "status": 201,
+   "detalle": "id=96e71c12 status=SCHEDULED"
+  },
+  {
+   "caso": "lives: agregar catálogo (PUT products)",
+   "endpoint": "PUT /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/products",
+   "resultado": "OK",
+   "ms": 99,
+   "status": 200,
+   "detalle": "claves=id,title,description,coverUrl,status,tags,category,scheduledAt,startedAt,endedAt,viewerCount,likesCount,productsCount,replayUrl,store,isOwner,roomId,playbackUrl,peakViewers,totalViewers,commentsCount,endedReason,giftsCoins,products"
+  },
+  {
+   "caso": "lives: start",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/start",
+   "resultado": "OK",
+   "ms": 147,
+   "status": 200,
+   "detalle": "status=undefined publishKeys=ingestUrl,streamKey,wsUrl,token,tokenExpiresAt"
+  },
+  {
+   "caso": "lives: feed GET /lives",
+   "endpoint": "GET /lives",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "1 lives; está el mío"
+  },
+  {
+   "caso": "lives: detalle del live",
+   "endpoint": "GET /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459",
+   "resultado": "OK",
+   "ms": 35,
+   "status": 200,
+   "detalle": "status=LIVE viewers=0"
+  },
+  {
+   "caso": "lives: join (compradora)",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/join",
+   "resultado": "OK",
+   "ms": 29,
+   "status": 200,
+   "detalle": "canInteract=true wsUrl=ws://localhost:4100 playback=false"
+  },
+  {
+   "caso": "lives: socket espectador conecta y recibe live.state",
+   "endpoint": "WS microlive",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "live.state recibido"
+  },
+  {
+   "caso": "lives: socket tienda (PUBLISHER) conecta",
+   "endpoint": "WS microlive",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "ok"
+  },
+  {
+   "caso": "lives: comment.send (ack)",
+   "endpoint": "WS comment.send",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"ok\":true,\"id\":\"cmt_0e4eda93a4ced91b170b\",\"clientId\":\"bc83b521-9152-41ab-8435-0ee6e8fa8207\"}"
+  },
+  {
+   "caso": "lives: llega comment.new",
+   "endpoint": "WS comment.new",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"id\":\"cmt_0e4eda93a4ced91b170b\",\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"user\":{\"userId\":\"4137f0b2-922b-42f7-bc24-25db4bf6b9d3\",\"name\":\"Danie"
+  },
+  {
+   "caso": "lives: like.send (ack)",
+   "endpoint": "WS like.send",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"ok\":true}"
+  },
+  {
+   "caso": "lives: llega like.burst",
+   "endpoint": "WS like.burst",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"delta\":3,\"likesCount\":3}"
+  },
+  {
+   "caso": "lives: wallet antes",
+   "endpoint": "GET /coins/wallet",
+   "resultado": "OK",
+   "ms": 18,
+   "status": 200,
+   "detalle": "balance=182"
+  },
+  {
+   "caso": "lives: catálogo de regalos",
+   "endpoint": "GET /lives/gifts",
+   "resultado": "OK",
+   "ms": 13,
+   "status": 200,
+   "detalle": "4 regalos"
+  },
+  {
+   "caso": "lives: enviar regalo",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/gifts",
+   "resultado": "OK",
+   "ms": 51,
+   "status": 201,
+   "detalle": "{\"giftId\":\"1203f358-f14c-4ca3-b0cc-55b32f0ef493\",\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"quantity\":1,\"coinsTotal\":1,\"clientRequestId\":\"e2e-f6ae58ec-ef40-4bca-9312-43a821cf1e8c\",\"createdAt\":\"2"
+  },
+  {
+   "caso": "lives: wallet después",
+   "endpoint": "GET /coins/wallet",
+   "resultado": "OK",
+   "ms": 10,
+   "status": 200,
+   "detalle": "balance=181"
+  },
+  {
+   "caso": "lives: el saldo baja por el regalo",
+   "endpoint": "GET /coins/wallet",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "antes=182 despues=181 costo regalo=1"
+  },
+  {
+   "caso": "lives: llega gift.sent por socket",
+   "endpoint": "WS gift.sent",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"giftId\":\"1203f358-f14c-4ca3-b0cc-55b32f0ef493\",\"giftTypeId\":\"82db17e6-7030-443a-b107-9cf208e48234\",\""
+  },
+  {
+   "caso": "lives: regalo duplicado (mismo clientRequestId) no descuenta dos veces",
+   "endpoint": "POST /lives/:id/gifts",
+   "resultado": "OK",
+   "ms": 12,
+   "status": 201,
+   "detalle": "d1=201 d2=201 duplicate=true"
+  },
+  {
+   "caso": "lives: fijar producto",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/pin",
+   "resultado": "OK",
+   "ms": 27,
+   "status": 200,
+   "detalle": "{\"id\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"title\":\"E2E live 19:26:17\",\"description\":\"prueba e2e\",\"coverUrl\":null,\"sta"
+  },
+  {
+   "caso": "lives: llega product.pinned por socket",
+   "endpoint": "WS product.pinned",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"product\":{\"productId\":\"77020705-a857-463b-a1f7-1a98b8cc38ca\",\"title\":\"Jean recto azul\",\"imageUrl\":\"h"
+  },
+  {
+   "caso": "lives: quote con liveId",
+   "endpoint": "POST /orders/quote",
+   "resultado": "OK",
+   "ms": 50,
+   "status": 200,
+   "detalle": "canCheckout=true errors=[]"
+  },
+  {
+   "caso": "lives: compra con liveId",
+   "endpoint": "POST /orders",
+   "resultado": "OK",
+   "ms": 116,
+   "status": 201,
+   "detalle": "orden="
+  },
+  {
+   "caso": "lives: pago simulado de la compra del live",
+   "endpoint": "POST /dev/payments/c3c93894-6ef2-47fe-942f-5a33fd1d2538/confirm",
+   "resultado": "OK",
+   "ms": 84,
+   "status": 200,
+   "detalle": "ok"
+  },
+  {
+   "caso": "lives: la orden queda ligada al live",
+   "endpoint": "GET /orders/:id",
+   "resultado": "OK",
+   "ms": 19,
+   "status": 200,
+   "detalle": "liveId=96e71c12-053d-4ca5-9f37-cbbdbe159459; claves=id,totalAmount,quantity,size,commissionPercentage,serviceFeeAmount,warehouseId,shelfCode,receivedAtWarehouseAt,pickupStopId,labelVersion,rewardCountedAt,deliveryStatus,paymentStatus,confirmationDeadline,payoutAttempt,payoutFailedAt,payoutFailureCode,payoutFailureReason,readyAt,readyById,pickedUpAt,paymentIntentId,shipmentId,buyerId"
+  },
+  {
+   "caso": "lives: llega order.purchased por socket",
+   "endpoint": "WS order.purchased",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"productId\":\"77020705-a857-463b-a1f7-1a98b8cc38ca\",\"title\":\"Jean recto azul\",\"quantity\":1}"
+  },
+  {
+   "caso": "lives: mute espectador",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/moderation",
+   "resultado": "OK",
+   "ms": 30,
+   "status": 200,
+   "detalle": "ok"
+  },
+  {
+   "caso": "lives: llega moderation.muted al mutear",
+   "endpoint": "WS moderation.muted",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"muted\":true}"
+  },
+  {
+   "caso": "lives: comentario bloqueado mientras está muteado",
+   "endpoint": "WS comment.send",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"ok\":false,\"error\":\"MUTED\",\"clientId\":\"0000ec37-622d-4704-8e65-b2e1835b32e3\"}"
+  },
+  {
+   "caso": "lives: unmute espectador",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/moderation",
+   "resultado": "OK",
+   "ms": 27,
+   "status": 200,
+   "detalle": "ok"
+  },
+  {
+   "caso": "lives: al desmutear llega moderation.muted con muted:false",
+   "endpoint": "WS moderation.muted",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"muted\":false}"
+  },
+  {
+   "caso": "lives: puede comentar tras desmutear",
+   "endpoint": "WS comment.send",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "{\"ok\":true,\"id\":\"cmt_5d7d11a1a7c20e7c6336\",\"clientId\":\"697c9fc1-5227-4535-b24a-86e31252fd0a\"}"
+  },
+  {
+   "caso": "lives: microlive /v1/media/token (viewer)",
+   "endpoint": "POST /v1/media/token",
+   "resultado": "OK",
+   "ms": 12,
+   "status": 200,
+   "detalle": "claves=url,token,expiresAt"
+  },
+  {
+   "caso": "lives: microlive /v1/media/token sin token -> 401",
+   "endpoint": "POST /v1/media/token",
+   "resultado": "OK",
+   "ms": 4,
+   "status": 401,
+   "detalle": "401 correcto"
+  },
+  {
+   "caso": "lives: resumen de regalos",
+   "endpoint": "GET /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/gifts/summary",
+   "resultado": "OK",
+   "ms": 24,
+   "status": 200,
+   "detalle": "{\"gifts\":2,\"coins\":2,\"sellerAmount\":\"0.14\",\"topSenders\":[{\"userId\":\"4137f0b2-922b-42f7-bc24-25db4bf6b9d3\",\"displayName\":\"Daniela Rojas\",\"avatarUrl\":null,\"coins\":2}]}"
+  },
+  {
+   "caso": "lives: end",
+   "endpoint": "POST /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459/end",
+   "resultado": "OK",
+   "ms": 1768,
+   "status": 200,
+   "detalle": "status=ENDED claves=id,title,description,coverUrl,status,tags,category,scheduledAt,startedAt,endedAt,viewerCount,likesCount,productsCount,replayUrl,store,isOwner,roomId,playbackUrl,peakViewers,totalViewers,commentsCount,endedReason,giftsCoins,products"
+  },
+  {
+   "caso": "lives: socket recibe fin del live",
+   "endpoint": "WS live.ended",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "live.ended"
+  },
+  {
+   "caso": "lives: estadísticas (detalle live terminado)",
+   "endpoint": "GET /lives/96e71c12-053d-4ca5-9f37-cbbdbe159459",
+   "resultado": "OK",
+   "ms": 14,
+   "status": 200,
+   "detalle": "{\"id\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"title\":\"E2E live 19:26:17\",\"description\":\"prueba e2e\",\"coverUrl\":null,\"status\":\"ENDED\",\"tags\":[],\"category\":null,\"scheduledAt\":null,\"startedAt\":\"2026-11-20T19:26:18.028Z\",\"endedAt\":\"2026-11-20T19:26:22.986Z\",\"viewerCount\":0,\"likesCount\":3,\"productsCount\""
+  },
+  {
+   "caso": "lives: GET /lives/me",
+   "endpoint": "GET /lives/me",
+   "resultado": "OK",
+   "ms": 16,
+   "status": 200,
+   "detalle": "8 lives"
+  },
+  {
+   "caso": "lives: GET /lives/me/earnings",
+   "endpoint": "GET /lives/me/earnings",
+   "resultado": "OK",
+   "ms": 25,
+   "status": 200,
+   "detalle": "claves=pending,processing,failed,paid,holdHours,minimumBs,nextPayoutAt,sales,payouts"
+  },
+  {
+   "caso": "lives: earnings trae nextPayoutAt",
+   "endpoint": "GET /lives/me/earnings",
+   "resultado": "OK",
+   "ms": null,
+   "status": "",
+   "detalle": "nextPayoutAt=null"
+  },
+  {
+   "caso": "lives: earnings trae ventas por live",
+   "endpoint": "GET /lives/me/earnings",
+   "resultado": "Fallo",
+   "ms": null,
+   "status": "",
+   "detalle": "claves por live=sin lista de lives; json={\"pending\":{\"amount\":\"1.4\",\"coins\":20,\"gifts\":11},\"processing\":\"0\",\"failed\":\"0\",\"paid\":\"0\",\"holdHours\":72,\"minimumBs\":20,\"nextPayoutAt\":null,\"sales\":{\"totalBs\":\"750\",\"orders\":3,\"byLive\":[{\"liveId\":\"4c912818-1b03-48fe-9c55-4289b410c2d0\",\"title\":\"E2E live 18:35:31\",\"orders\":1,\"totalBs\":\"250\"},{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"title\":\""
+  }
+ ],
+ "notes": {
+  "q": "Polera",
+  "priorityQuote": {
+   "canCheckout": false,
+   "deliveryError": "Todas las motos de delivery prioritario están ocupadas en este momento. Prueba en unos minutos o elige el envío estándar",
+   "deliveryOptions": [
+    {
+     "type": "STANDARD",
+     "available": true,
+     "reason": null,
+     "deliveryAmount": "15",
+     "totalAmount": "266"
+    },
+    {
+     "type": "PRIORITY",
+     "available": false,
+     "reason": "Todas las motos de delivery prioritario están ocupadas en este momento. Prueba en unos minutos o elige el envío estándar",
+     "deliveryAmount": null,
+     "totalAmount": null
+    }
+   ]
+  },
+  "standardQuote": {
+   "canCheckout": true,
+   "errors": []
+  },
+  "payouts": "[{\"id\":\"4d618285-c2c0-476b-b645-1d6ff393351a\",\"orderId\":\"5ecddd8f-ec31-474f-8054-f16e5fbc4ef2\",\"paymentIntentId\":null,\"shipmentId\":null,\"sellerId\":null,\"subscriptionPlanId\":null,\"eventType\":\"PAYOUT_COMPLETED\",\"amount\":\"117.6\",\"providerRef\":null,\"idempotencyKey\":\"SEED-DEMO-payout-ok-5ecddd8f-ec31-474",
+  "adminNotifTitles": [
+   "2026-11-20T01:33 No se generaron las rutas de un turno",
+   "2026-11-20T01:33 No se generaron las rutas de un turno",
+   "2026-11-20T01:33 No se generaron las rutas de un turno",
+   "2026-11-20T01:33 No se generaron las rutas de un turno",
+   "2026-11-20T01:33 No se generaron las rutas de un turno",
+   "2026-11-20T01:33 No se generaron las rutas de un turno"
+  ],
+  "joinWsUrl": "ws://localhost:4100",
+  "liveOrderKeys": [
+   "paymentIntent",
+   "qrData",
+   "shipments",
+   "orders"
+  ],
+  "liveStats": "{}",
+  "earnings": "{\"pending\":{\"amount\":\"1.4\",\"coins\":20,\"gifts\":11},\"processing\":\"0\",\"failed\":\"0\",\"paid\":\"0\",\"holdHours\":72,\"minimumBs\":20,\"nextPayoutAt\":null,\"sales\":{\"totalBs\":\"750\",\"orders\":3,\"byLive\":[{\"liveId\":\"4c912818-1b03-48fe-9c55-4289b410c2d0\",\"title\":\"E2E live 18:35:31\",\"orders\":1,\"totalBs\":\"250\"},{\"liveId\":\"96e71c12-053d-4ca5-9f37-cbbdbe159459\",\"title\":\"E2E live 19:26:17\",\"orders\":1,\"totalBs\":\"250\"},{\"liveId\":\"e1eeb661-6e7b-4490-8640-059d3b0f626b\",\"title\":\"E2E live 18:37:00\",\"orders\":1,\"totalBs\":\"250\"}]},\"payouts\":[]}"
+ }
+}

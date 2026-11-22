@@ -1,0 +1,407 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../../core/auth/require_login.dart';
+import '../../../../core/network/dto/lives.dart';
+import '../../../../core/providers/cart_provider.dart';
+import '../../../../core/providers/catalog_provider.dart';
+import '../../../../core/providers/share_provider.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/skeleton.dart';
+import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
+import '../../application/live_room_controller.dart';
+import '../../application/lives_providers.dart';
+import '../../domain/live_room_event.dart';
+import '../../domain/live_room_state.dart';
+import '../widgets/live_buyer_overlay.dart';
+import '../widgets/live_glass.dart';
+import '../widgets/live_product_sheet.dart';
+import '../widgets/live_room_status.dart';
+import '../widgets/live_video_view.dart';
+
+class LiveBuyerRoom extends ConsumerStatefulWidget {
+  const LiveBuyerRoom({
+    super.key,
+    required this.id,
+    required this.preview,
+    required this.showHint,
+    required this.exit,
+    required this.checkout,
+    required this.inPortrait,
+    this.next,
+  });
+
+  final String id;
+  final LiveDto? preview;
+  final bool showHint;
+  final VoidCallback exit;
+  final VoidCallback? next;
+  final Future<void> Function(BuyNowRequest) checkout;
+  final Future<T?> Function<T>(Future<T> Function()) inPortrait;
+
+  @override
+  ConsumerState<LiveBuyerRoom> createState() => _LiveBuyerRoomState();
+}
+
+class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
+  final _text = TextEditingController();
+  Timer? _toastTimer;
+  String? _toast;
+  LiveDto? _lastLive;
+  int _localLikes = 0;
+  bool _commenting = false;
+  bool _openingProduct = false;
+  bool _authPrompt = false;
+
+  LiveRoomController get _controller =>
+      ref.read(liveRoomProvider(widget.id).notifier);
+  LiveRoomState get _room => ref.read(liveRoomProvider(widget.id));
+
+  void _message(String text) {
+    if (!mounted) return;
+    _toastTimer?.cancel();
+    setState(() => _toast = text);
+    _toastTimer = Timer(
+      const Duration(seconds: 3),
+      () => setState(() => _toast = null),
+    );
+  }
+
+  Future<bool> _login(String reason) async {
+    if (isLoggedIn(ref)) return true;
+    if (_authPrompt) return false;
+    _authPrompt = true;
+    try {
+      return await widget.inPortrait(
+            () => requireLogin(context, ref, reason: reason),
+          ) ??
+          false;
+    } finally {
+      _authPrompt = false;
+    }
+  }
+
+  Future<void> _sendComment() async {
+    final text = _text.text.trim();
+    if (text.isEmpty || _commenting) return;
+    _commenting = true;
+    FocusScope.of(context).unfocus();
+    try {
+      final result = await _controller.comment(text);
+      if (!mounted) return;
+      if (result.ok) {
+        if (_text.text.trim() == text) _text.clear();
+      } else {
+        _message(switch (result.error) {
+          LiveCommentError.rateLimited =>
+            'Espera un momento para volver a comentar.',
+          LiveCommentError.muted => 'No puedes comentar por ahora.',
+          LiveCommentError.filtered =>
+            'Por seguridad no se permiten teléfonos, enlaces ni pagos por fuera',
+          _ => 'No se pudo enviar el comentario. Intenta de nuevo.',
+        });
+      }
+    } finally {
+      _commenting = false;
+    }
+  }
+
+  Future<void> _like() async {
+    if (!_room.canInteract) {
+      if (!await _login('Inicia sesión para dar Me gusta.') || !mounted) return;
+      await _controller.ready;
+      if (!mounted) return;
+    }
+    if (!_room.canInteract || _room.connection != LiveConnection.connected) {
+      _message('Espera a que se conecte el live.');
+      return;
+    }
+    if (_room.muted) {
+      _message('No puedes dar Me gusta mientras estés silenciado.');
+      return;
+    }
+    _controller.like();
+    setState(() => _localLikes++);
+  }
+
+  Future<void> _openCart() async {
+    if (!await _login('Inicia sesión para ver tu carrito.') || !mounted) return;
+    await widget.inPortrait(() => context.push<void>('/cart'));
+  }
+
+  Future<void> _share() async {
+    final path = '/lives/${Uri.encodeComponent(widget.id)}';
+    if (kIsWeb) {
+      await copyShareLink(
+        context,
+        Uri.base.replace(fragment: path).toString(),
+        what: 'live',
+      );
+      return;
+    }
+    final config = await ref.read(shareConfigProvider.future);
+    if (!mounted) return;
+    final base = Uri.tryParse(config?.baseUrl ?? '');
+    if (config?.enabled != true || base == null || !base.hasAuthority) {
+      _message('Por ahora no se puede compartir este live.');
+      return;
+    }
+    await copyShareLink(context, base.resolve(path).toString(), what: 'live');
+  }
+
+  Future<void> _report() async {
+    if (!await _login('Inicia sesión para reportar un comentario.') ||
+        !mounted) {
+      return;
+    }
+    final comments = _room.comments.reversed.toList();
+    if (comments.isEmpty) {
+      _message('Aún no hay comentarios para reportar.');
+      return;
+    }
+    final selection = await showModalBottomSheet<LiveComment>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      sheetAnimationStyle: AppMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : AppMotion.sheetStyle,
+      builder: (context) => SafeArea(
+        child: ListView(
+          children: [
+            const ListTile(
+              title: Text('Selecciona el comentario que quieres reportar'),
+            ),
+            for (final comment in comments)
+              ListTile(
+                title: Text(comment.name),
+                subtitle: Text(
+                  comment.text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => Navigator.pop(context, comment),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selection == null || !mounted) return;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Motivo del reporte'),
+        children: [
+          for (final reason in ['Contenido ofensivo', 'Spam', 'Fraude'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, reason),
+              child: Text(reason),
+            ),
+        ],
+      ),
+    );
+    if (reason == null || !mounted) return;
+    final result = await _controller.report(selection.id, reason);
+    _message(result.ok ? 'Reporte enviado.' : 'No se pudo enviar el reporte.');
+  }
+
+  Future<void> _product(LiveProductDto item, {required bool buy}) async {
+    final live = _room.detail;
+    if (live == null || _openingProduct) return;
+    _openingProduct = true;
+    try {
+      if (buy &&
+          (!await _login('Inicia sesión para comprar este producto.') ||
+              !mounted)) {
+        return;
+      }
+      BuyNowRequest? request;
+      if (buy && item.sizes.isEmpty) {
+        final cached = ref.read(productByIdProvider(item.productId));
+        if (cached?.requiresSize != true) {
+          request = livePurchase(live, item, cached);
+        }
+      }
+      if (!mounted) return;
+      request ??= await showLiveProduct(context, live: live, product: item);
+      if (request == null || !mounted) return;
+      if (!await _login('Inicia sesión para comprar este producto.') ||
+          !mounted) {
+        return;
+      }
+
+      final room = _room;
+      final current = room.catalog
+          .where((product) => product.productId == item.productId)
+          .firstOrNull;
+      if (room.ended ||
+          current == null ||
+          !current.purchasable ||
+          current.stockAvailable < request.quantity) {
+        _message('Este producto ya no está disponible en esa cantidad.');
+        return;
+      }
+      if (current.currentPrice != request.product.finalPrice) {
+        _message('El precio cambió. Revisa el producto antes de comprar.');
+        return;
+      }
+      await widget.checkout(request);
+    } finally {
+      _openingProduct = false;
+    }
+  }
+
+  Future<void> _replay(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      if ((uri.scheme == 'https' || uri.scheme == 'http') &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // Algunos dispositivos no tienen una app asociada al formato.
+    }
+    _message('No se pudo abrir la repetición.');
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = liveRoomProvider(widget.id);
+    final room = ref.watch(provider);
+    ref.listen(provider.select((room) => room.lastPurchase), (_, purchase) {
+      if (purchase != null) _message('¡Alguien compró ${purchase.title}!');
+    });
+
+    _lastLive = room.detail ?? widget.preview ?? _lastLive;
+    final live = _lastLive;
+    final error = room.error?.code == 'OPEN_FAILED';
+    final terminal = room.ended || room.kicked || live?.status == 'SCHEDULED';
+    final replay = !room.kicked ? room.detail?.replayUrl : null;
+    final cartCount = ref.watch(cartCountProvider);
+
+    return DefaultTextStyle.merge(
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: AppColors.textInverse),
+      child: IconTheme.merge(
+        data: const IconThemeData(color: AppColors.textInverse),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (room.detail != null)
+              LiveVideoView(liveId: widget.id)
+            else
+              AppNetworkImage(url: live?.coverUrl),
+            ColoredBox(color: AppColors.liveBackdrop.withValues(alpha: .18)),
+            SafeArea(
+              child: Padding(
+                padding: terminal || error || live == null
+                    ? const EdgeInsets.all(AppSpacing.sm)
+                    : const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: terminal && live != null
+                    ? LiveRoomStatus(
+                        room: room,
+                        live: live,
+                        exit: widget.exit,
+                        next: widget.next,
+                        replay: replay == null || replay.isEmpty
+                            ? null
+                            : () => _replay(replay),
+                      )
+                    : error || live == null
+                    ? Center(
+                        child: LiveGlass(
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.lg),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!error)
+                                  const SkeletonPulse(
+                                    child: SkeletonBox(width: 180, height: 64),
+                                  )
+                                else ...[
+                                  const Text('No se pudo abrir el live.'),
+                                  LiveButton('Reintentar', () {
+                                    ref.invalidate(
+                                      liveDetailProvider(widget.id),
+                                    );
+                                    ref.invalidate(provider);
+                                  }),
+                                ],
+                                LiveButton(
+                                  'Salir',
+                                  widget.exit,
+                                  outlined: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : LiveBuyerOverlay(
+                        key: ValueKey('overlay-${live.id}'),
+                        live: live,
+                        room: room,
+                        text: _text,
+                        showHint: widget.showHint,
+                        likes: _localLikes,
+                        cartCount: cartCount,
+                        exit: widget.exit,
+                        report: _report,
+                        share: _share,
+                        like: _like,
+                        cart: _openCart,
+                        send: _sendComment,
+                        login: _login,
+                        coins: () => widget.inPortrait(
+                          () => context.push<void>('/lives/coins'),
+                        ),
+                        message: _message,
+                        view: (item) => _product(item, buy: false),
+                        buy: (item) => _product(item, buy: true),
+                        consumeGift: (id) => _controller.consumeGift(id),
+                      ),
+              ),
+            ),
+            if (_toast case final toast?)
+              SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xl),
+                    child: IgnorePointer(
+                      child: LiveGlass(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(toast, textAlign: TextAlign.center),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

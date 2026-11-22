@@ -1,0 +1,7 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  # Copias de respaldo del código: no se analizan ni compilan.
+  exclude:
+    - "_backup_lib_*/**"
+

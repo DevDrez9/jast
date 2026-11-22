@@ -1,0 +1,413 @@
+import '../../../lives/presentation/widgets/live_discovery_widgets.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/auth/auth_state.dart';
+import '../../../../core/constants/app_enums.dart';
+import '../../../lives/presentation/seller/seller_live_access.dart';
+import '../../../../core/auth/require_login.dart';
+import '../../../../core/providers/cart_provider.dart';
+import '../../../../core/providers/catalog_provider.dart';
+import '../../../../core/utils/status_labels.dart';
+import '../../../../core/providers/home_location_provider.dart';
+import '../widgets/home_city_button.dart';
+import '../../../../core/providers/notifications_provider.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/bump_on_increase.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/error_state.dart';
+import '../../../../core/widgets/fade_slide_in.dart';
+import '../../../../core/widgets/product_card.dart';
+import '../../../../core/widgets/skeleton.dart';
+import '../../../offers_ranking/presentation/widgets/featured_stores_widget.dart';
+import '../widgets/home_featured_widget.dart';
+import '../models/catalog_models.dart';
+import '../../../../core/widgets/app_drawer.dart';
+
+/// Home del comprador. Diales 4/4/6 (descubrimiento).
+class HomeCatalogScreen extends ConsumerStatefulWidget {
+  const HomeCatalogScreen({super.key});
+
+  @override
+  ConsumerState<HomeCatalogScreen> createState() => _HomeCatalogScreenState();
+}
+
+class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
+  final _searchController = TextEditingController();
+  Timer? _debounce;
+
+  /// Índices que ya hicieron su entrada: los reciclados por scroll no re-animan.
+  final _alreadyAnimated = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.text = ref.read(searchQueryProvider);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      ref.read(searchQueryProvider.notifier).state = value;
+    });
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    ref.read(searchQueryProvider.notifier).state = '';
+    ref.read(selectedCategoryProvider.notifier).state = 'Todos';
+  }
+
+  void _openProduct(Product product) {
+    context.push('/product/${product.id}', extra: 'catalog');
+  }
+
+  /// Grid de productos. Con una ciudad elegida, primero los de esa ciudad
+  /// (llegan antes) y después los del resto de Bolivia (envío interciudad).
+  List<Widget> _productSlivers(List<Product> products) {
+    final location = ref.watch(homeLocationProvider);
+    if (location.national) return [_grid(products, offset: 0)];
+    // `Product.department` guarda la etiqueta («La Paz»), no el código de la API.
+    final dept = location.department!.label;
+    final local = [for (final p in products) if (p.department == dept) p];
+    final others = [for (final p in products) if (p.department != dept) p];
+    final textTheme = Theme.of(context).textTheme;
+    Widget header(String title, String subtitle) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.md, AppSpacing.margin, AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: textTheme.titleMedium),
+                Text(subtitle, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
+              ],
+            ),
+          ),
+        );
+    return [
+      if (local.isNotEmpty) ...[
+        header('En ${location.city}', 'Tiendas de tu ciudad: envío local, llega antes'),
+        _grid(local, offset: 0),
+      ] else
+        header('Todavía no hay productos en ${location.city}', 'Mira lo que llega desde otras ciudades'),
+      if (others.isNotEmpty) ...[
+        header('Del resto de Bolivia', 'Llegan por envío interciudad'),
+        _grid(others, offset: local.length),
+      ],
+    ];
+  }
+
+  Widget _grid(List<Product> products, {required int offset}) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+      sliver: SliverGrid(
+        gridDelegate: productGridDelegate(context),
+        delegate: SliverChildBuilderDelegate(
+          (context, i) {
+            final index = offset + i;
+            final product = products[i];
+            return FadeSlideIn(
+              key: ValueKey(product.id),
+              enabled: index < 8 && _alreadyAnimated.add(index),
+              delay: AppMotion.stagger * (index < 8 ? index : 0),
+              child: ProductCard(product: product, onTap: () => _openProduct(product)),
+            );
+          },
+          childCount: products.length,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = ref.watch(filteredCatalogProvider);
+    final auth = ref.watch(authProvider);
+    final sellerMode = auth is AuthAuthenticated && auth.activeRole == AppRole.seller;
+    final query = ref.watch(searchQueryProvider).trim();
+    final isBrowsing = ref.watch(selectedCategoryProvider) == 'Todos' &&
+        query.isEmpty;
+
+    // Atrás de Android con una búsqueda o categoría activa: vuelve a la
+    // portada en vez de cerrar la app.
+    return PopScope(
+      canPop: isBrowsing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        FocusScope.of(context).unfocus();
+        _clearFilters();
+      },
+      child: Scaffold(
+      drawer: const AppDrawer(),
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: AppSpacing.margin,
+        title: _SearchBar(controller: _searchController, onChanged: _onSearchChanged),
+        actions: const [
+          _NotificationsAction(),
+          _CartAction(),
+          SizedBox(width: AppSpacing.xs),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () async {
+          _alreadyAnimated.clear();
+          // Si las categorías no llegaron al abrir la app, se piden de nuevo.
+          ref.read(categoriesProvider.notifier).reloadIfEmpty();
+          ref.invalidate(catalogFeedProvider);
+          await ref.read(catalogFeedProvider.future);
+        },
+        child: NotificationListener<ScrollNotification>(
+          // Scroll infinito: pide la siguiente página cerca del final.
+          onNotification: (n) {
+            if (n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 600) {
+              ref.read(catalogPagerProvider.notifier).loadMore();
+            }
+            return false;
+          },
+          child: CustomScrollView(
+          slivers: [
+            const SliverToBoxAdapter(child: _CategoryFilters()),
+            if (isBrowsing)
+              const SliverToBoxAdapter(child: RecommendedLiveCarousel(title: 'Lives para ti')),
+            if (query.isNotEmpty)
+              SliverToBoxAdapter(child: RecommendedLiveCarousel(
+                title: 'En vivo sobre "$query"', term: query,
+              )),
+            if (sellerMode) const SliverToBoxAdapter(child: SellerLiveAccess()),
+            if (isBrowsing && catalog.hasValue)
+              const SliverToBoxAdapter(child: HomeFeaturedProducts()),
+            if (isBrowsing && catalog.hasValue)
+              const SliverToBoxAdapter(child: FeaturedStoresWidget()),
+            if (query.isNotEmpty && catalog.hasValue)
+              SliverToBoxAdapter(child: FeaturedStoresWidget(
+                query: query,
+                resultSellerIds: {
+                  for (final product in catalog.value ?? const <Product>[]) product.sellerId,
+                },
+              )),
+            if (catalog.hasValue) const SliverToBoxAdapter(child: CatalogSortBar()),
+            ...catalog.when<List<Widget>>(
+              loading: () => const [
+                SliverToBoxAdapter(child: ProductGridSkeleton()),
+              ],
+              error: (error, _) => [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: ErrorState.fromError(
+                    error,
+                    onRetry: () {
+                      ref.read(categoriesProvider.notifier).reloadIfEmpty();
+                      ref.invalidate(catalogFeedProvider);
+                    },
+                  ),
+                ),
+              ],
+              data: (products) => products.isEmpty
+                  ? [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: EmptyState(
+                          icon: Icons.search_off_rounded,
+                          title: 'Sin resultados',
+                          message: 'No encontramos productos con esos filtros. Prueba con otra palabra o categoría.',
+                          actionText: 'Ver todo el catálogo',
+                          onAction: _clearFilters,
+                        ),
+                      ),
+                    ]
+                  : _productSlivers(products),
+            ),
+            if (catalog.hasValue && ref.watch(catalogPagerProvider).loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(AppSpacing.md),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+                ),
+              ),
+            const SliverToBoxAdapter(
+              child: SizedBox(height: AppSpacing.bottomNavClearance),
+            ),
+          ],
+        ),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({required this.controller, required this.onChanged});
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        style: Theme.of(context).textTheme.bodyLarge,
+        decoration: InputDecoration(
+          hintText: 'Buscar en Jast',
+          filled: true,
+          fillColor: AppColors.surfaceContainerLow,
+          prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textTertiary),
+          suffixIcon: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) => value.text.isEmpty
+                ? const SizedBox.shrink()
+                : IconButton(
+                    tooltip: 'Borrar búsqueda',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () {
+                      controller.clear();
+                      onChanged('');
+                    },
+                  ),
+          ),
+          contentPadding: EdgeInsets.zero,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryFilters extends ConsumerWidget {
+  const _CategoryFilters();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categories = [
+      'Todos',
+      ...ref.watch(categoriesProvider).map((c) => c.name),
+    ];
+    final selected = ref.watch(selectedCategoryProvider);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md, bottom: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+            child: HomeCityButton(),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            height: 36,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+              itemCount: categories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.sm),
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                final isSelected = category == selected;
+                return ChoiceChip(
+                  label: Text(category),
+                  selected: isSelected,
+                  showCheckmark: false,
+                  onSelected: (_) {
+                    if (isSelected) return;
+                    HapticFeedback.selectionClick();
+                    ref.read(selectedCategoryProvider.notifier).state = category;
+                  },
+                  selectedColor: AppColors.primary,
+                  side: BorderSide(color: isSelected ? AppColors.primary : AppColors.border),
+                  labelStyle: textTheme.labelMedium?.copyWith(
+                    color: isSelected ? AppColors.textInverse : AppColors.textSecondary,
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationsAction extends ConsumerWidget {
+  const _NotificationsAction();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logged = ref.watch(authProvider) is AuthAuthenticated;
+    final unread = logged ? ref.watch(unreadNotificationsProvider) : 0;
+    return IconButton(
+      tooltip: 'Notificaciones',
+      onPressed: () async {
+        if (await requireLogin(context, ref, reason: 'Inicia sesión para ver los avisos de tus compras y ventas.') && context.mounted) {
+          context.push('/notifications');
+        }
+      },
+      icon: BumpOnIncrease(
+        value: unread,
+        child: Badge(
+          isLabelVisible: unread > 0,
+          label: Text(unread > 9 ? '9+' : '$unread'),
+          child: const Icon(Icons.notifications_outlined, color: AppColors.textPrimary),
+        ),
+      ),
+    );
+  }
+}
+
+class _CartAction extends ConsumerWidget {
+  const _CartAction();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logged = ref.watch(authProvider) is AuthAuthenticated;
+    final count = logged ? ref.watch(cartCountProvider) : 0;
+    return IconButton(
+      tooltip: 'Carrito',
+      onPressed: () async {
+        if (await requireLogin(context, ref, reason: 'Inicia sesión para ver tu carrito y comprar.') && context.mounted) {
+          context.push('/cart');
+        }
+      },
+      icon: BumpOnIncrease(
+        value: count,
+        child: Badge(
+          isLabelVisible: count > 0,
+          backgroundColor: AppColors.primary,
+          label: Text(count > 9 ? '9+' : '$count'),
+          child: const Icon(Icons.shopping_cart_outlined, color: AppColors.textPrimary),
+        ),
+      ),
+    );
+  }
+}

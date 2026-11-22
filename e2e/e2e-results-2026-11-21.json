@@ -1,0 +1,427 @@
+{
+  "sum": {
+    "tienda": {
+      "OK": 19,
+      "Fallo": 0,
+      "Sin probar": 0
+    },
+    "regalos": {
+      "OK": 6,
+      "Fallo": 0,
+      "Sin probar": 0
+    },
+    "lives": {
+      "OK": 15,
+      "Fallo": 0,
+      "Sin probar": 4
+    }
+  },
+  "results": [
+    {
+      "suite": "tienda",
+      "caso": "login store",
+      "endpoint": "POST /auth/login",
+      "resultado": "OK",
+      "ms": 172,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "perfil seed store",
+      "endpoint": "GET /users/me",
+      "resultado": "OK",
+      "ms": 145,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "login buyer",
+      "endpoint": "POST /auth/login",
+      "resultado": "OK",
+      "ms": 81,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "perfil seed buyer",
+      "endpoint": "GET /users/me",
+      "resultado": "OK",
+      "ms": 408,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "estado inicial y contador de seguimiento",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 19,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "seguir la tienda propia devuelve 400",
+      "endpoint": "POST /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 22,
+      "status": 400,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "lives públicos de la tienda",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/lives",
+      "resultado": "OK",
+      "ms": 30,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "horarios públicos de la tienda",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/live-schedules",
+      "resultado": "OK",
+      "ms": 10,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "perfil público cacheado inicial con bannerUrl",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d",
+      "resultado": "OK",
+      "ms": 26,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "seguir tienda e incrementar contador",
+      "endpoint": "POST /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 23,
+      "status": 201,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "seguir dos veces es idempotente",
+      "endpoint": "POST /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 18,
+      "status": 201,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "consulta personal tras seguir",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 9,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "la tienda aparece en following/me",
+      "endpoint": "GET /stores/following/me",
+      "resultado": "OK",
+      "ms": 11,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "perfil cacheado actualizado tras seguir",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d",
+      "resultado": "OK",
+      "ms": 12,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "perfil cacheado repetido sin isFollowing",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d",
+      "resultado": "OK",
+      "ms": 6,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "dejar de seguir y decrementar contador",
+      "endpoint": "DELETE /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 26,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "dejar de seguir dos veces es idempotente",
+      "endpoint": "DELETE /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 13,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "consulta personal tras dejar de seguir",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 8,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "tienda",
+      "caso": "limpieza: dejar de seguir tienda seed",
+      "endpoint": "DELETE /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 14,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "login admin",
+      "endpoint": "POST /auth/login",
+      "resultado": "OK",
+      "ms": 80,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "perfil seed admin",
+      "endpoint": "GET /users/me",
+      "resultado": "OK",
+      "ms": 22,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "catálogo público de regalos",
+      "endpoint": "GET /lives/gifts",
+      "resultado": "OK",
+      "ms": 24,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "catálogo admin con platformPercentage",
+      "endpoint": "GET /admin/lives/gifts",
+      "resultado": "OK",
+      "ms": 11,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "ganancias, saldo y mínimo de retiro",
+      "endpoint": "GET /lives/me/earnings",
+      "resultado": "OK",
+      "ms": 32,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "regalos",
+      "caso": "retiro inferior al mínimo devuelve 400 con 1.000 Bs",
+      "endpoint": "POST /lives/me/earnings/withdraw",
+      "resultado": "OK",
+      "ms": 21,
+      "status": 400,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "feed all LIVE",
+      "endpoint": "GET /lives?…",
+      "resultado": "OK",
+      "ms": 22,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "feed all SCHEDULED",
+      "endpoint": "GET /lives?…",
+      "resultado": "OK",
+      "ms": 14,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "feed following LIVE",
+      "endpoint": "GET /lives?…",
+      "resultado": "OK",
+      "ms": 17,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "feed following SCHEDULED",
+      "endpoint": "GET /lives?…",
+      "resultado": "OK",
+      "ms": 14,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "feed following anónimo devuelve 401",
+      "endpoint": "GET /lives?…",
+      "resultado": "OK",
+      "ms": 5,
+      "status": 401,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "búsqueda repetida de productos #1",
+      "endpoint": "GET /products?…",
+      "resultado": "OK",
+      "ms": 38,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "búsqueda repetida de productos #2",
+      "endpoint": "GET /products?…",
+      "resultado": "OK",
+      "ms": 10,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "contador vigente de seguidores",
+      "endpoint": "GET /stores/5ace856c-996a-4f0f-8760-4b83a321445d/follow",
+      "resultado": "OK",
+      "ms": 15,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "live activo de la tienda seed",
+      "endpoint": "GET /lives/me?…",
+      "resultado": "OK",
+      "ms": 24,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "programar por debajo de 50: rechazo esperado",
+      "endpoint": "POST /lives",
+      "resultado": "OK",
+      "ms": 20,
+      "status": 403,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "crear horario por debajo de 50: rechazo esperado",
+      "endpoint": "POST /lives/schedules",
+      "resultado": "OK",
+      "ms": 18,
+      "status": 403,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "buscar programado seed para probar start",
+      "endpoint": "GET /lives/me?…",
+      "resultado": "OK",
+      "ms": 13,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "iniciar por debajo de 50: rechazo esperado",
+      "endpoint": "POST /lives/142463c1-21ed-41f5-9750-344a60562ad9/start",
+      "resultado": "OK",
+      "ms": 8,
+      "status": 403,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "CRUD de horarios y recordatorios",
+      "endpoint": "/lives/schedules",
+      "resultado": "Sin probar",
+      "ms": null,
+      "status": "",
+      "detalle": "tienda seed con 0 seguidores; requiere 50"
+    },
+    {
+      "suite": "lives",
+      "caso": "catálogo, compra y eventos de stock",
+      "endpoint": "/lives/:id/products",
+      "resultado": "Sin probar",
+      "ms": null,
+      "status": "",
+      "detalle": "sin live LIVE y mínimo de 50 seguidores"
+    },
+    {
+      "suite": "lives",
+      "caso": "recomendaciones live",
+      "endpoint": "GET /lives/recommended?…",
+      "resultado": "OK",
+      "ms": 34,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "reason, impresión y clic de live",
+      "endpoint": "POST /lives/recommended/events",
+      "resultado": "Sin probar",
+      "ms": null,
+      "status": "",
+      "detalle": "sin recomendación utilizable"
+    },
+    {
+      "suite": "lives",
+      "caso": "recomendaciones upcoming",
+      "endpoint": "GET /lives/recommended?…",
+      "resultado": "OK",
+      "ms": 28,
+      "status": 200,
+      "detalle": ""
+    },
+    {
+      "suite": "lives",
+      "caso": "reason, impresión y clic de upcoming",
+      "endpoint": "POST /lives/recommended/events",
+      "resultado": "Sin probar",
+      "ms": null,
+      "status": "",
+      "detalle": "sin recomendación utilizable"
+    }
+  ],
+  "notes": {
+    "supuestos": [
+      "Se conserva la relación de seguimiento cuando el comprador ya seguía a la tienda antes de la prueba.",
+      "Las mediciones de caché verifican respuestas repetidas y coherencia del contador; no usan latencia como prueba de HIT.",
+      "La segunda emisión de stock se comprueba cancelando un QR sin pagar.",
+      "El cron semanal de regalos fue retirado y queda fuera de la batería API."
+    ],
+    "cronRegalos": "El cron semanal se eliminó y queda fuera de la batería API.",
+    "liveMinFollowers": 50
+  }
+}

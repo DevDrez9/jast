@@ -1,0 +1,97 @@
+import '../../../core/network/dto/lives.dart';
+import 'live_room_event.dart';
+
+typedef LiveRoomState = ({
+  LiveDetailDto? detail,
+  List<LiveProductDto> catalog,
+  int viewerCount,
+  int likesCount,
+  List<LiveComment> comments,
+  LiveComment? pinnedComment,
+  List<LiveGift> gifts,
+  LiveOrderPurchased? lastPurchase,
+  bool canInteract,
+  bool isOwner,
+  LiveConnection connection,
+  String? streamStatus,
+  bool ended,
+  String? endedReason,
+  bool muted,
+  bool kicked,
+  MediaTokenDto? media,
+  String? playbackUrl,
+  LiveRoomError? error,
+});
+
+extension LiveRoomStateActions on LiveRoomState {
+  LiveProductDto? get pinnedProduct {
+    for (final product in catalog) {
+      if (product.pinned) return product;
+    }
+    return null;
+  }
+
+  LiveRoomState copyWith({
+    LiveDetailDto? detail,
+    List<LiveProductDto>? catalog,
+    int? viewerCount,
+    int? likesCount,
+    List<LiveComment>? comments,
+    LiveComment? Function()? pinnedComment,
+    List<LiveGift>? gifts,
+    LiveOrderPurchased? lastPurchase,
+    bool? canInteract,
+    bool? isOwner,
+    LiveConnection? connection,
+    String? streamStatus,
+    bool? ended,
+    String? endedReason,
+    bool? muted,
+    bool? kicked,
+    MediaTokenDto? Function()? media,
+    String? playbackUrl,
+    LiveRoomError? Function()? error,
+  }) => (
+    detail: detail ?? this.detail,
+    catalog: catalog == null ? this.catalog : List.unmodifiable(catalog),
+    viewerCount: viewerCount ?? this.viewerCount,
+    likesCount: likesCount ?? this.likesCount,
+    comments: comments == null ? this.comments : List.unmodifiable(comments),
+    pinnedComment: pinnedComment == null ? this.pinnedComment : pinnedComment(),
+    gifts: gifts == null ? this.gifts : List.unmodifiable(gifts),
+    lastPurchase: lastPurchase ?? this.lastPurchase,
+    canInteract: canInteract ?? this.canInteract,
+    isOwner: isOwner ?? this.isOwner,
+    connection: connection ?? this.connection,
+    streamStatus: streamStatus ?? this.streamStatus,
+    ended: ended ?? this.ended,
+    endedReason: endedReason ?? this.endedReason,
+    muted: muted ?? this.muted,
+    kicked: kicked ?? this.kicked,
+    media: media == null ? this.media : media(),
+    playbackUrl: playbackUrl ?? this.playbackUrl,
+    error: error == null ? this.error : error(),
+  );
+}
+
+const LiveRoomState initialLiveRoomState = (
+  detail: null,
+  catalog: [],
+  viewerCount: 0,
+  likesCount: 0,
+  comments: [],
+  pinnedComment: null,
+  gifts: [],
+  lastPurchase: null,
+  canInteract: false,
+  isOwner: false,
+  connection: LiveConnection.connecting,
+  streamStatus: null,
+  ended: false,
+  endedReason: null,
+  muted: false,
+  kicked: false,
+  media: null,
+  playbackUrl: null,
+  error: null,
+);

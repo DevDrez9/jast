@@ -1,0 +1,63 @@
+import '../json_utils.dart';
+
+class FollowStatusDto {
+  const FollowStatusDto(this.isFollowing, this.followersCount);
+
+  factory FollowStatusDto.fromJson(Json json) =>
+      FollowStatusDto(asBool(json['isFollowing']), asInt(json['followersCount']));
+
+  final bool isFollowing;
+  final int followersCount;
+
+  FollowStatusDto toggled() => FollowStatusDto(
+    !isFollowing,
+    isFollowing ? (followersCount > 0 ? followersCount - 1 : 0) : followersCount + 1,
+  );
+}
+
+class LiveScheduleDto {
+  LiveScheduleDto.fromJson(Json json)
+    : id = asString(json['id']),
+      sellerId = asStringOrNull(json['sellerId']),
+      title = asString(json['title']),
+      weekdays = (json['weekdays'] as List? ?? const []).map(asInt).toList(),
+      startTime = asString(json['startTime']),
+      timezone = asStringOrNull(json['timezone']),
+      startsOn = asDay(json['startsOn']),
+      endsOn = asDay(json['endsOn']),
+      isActive = asBool(json['isActive']),
+      missedCount = asInt(json['missedCount']);
+
+  final String id;
+  final String? sellerId;
+  final String title;
+  final List<int> weekdays;
+  final String startTime;
+  final String? timezone;
+  final DateTime? startsOn;
+  final DateTime? endsOn;
+  final bool isActive;
+  final int missedCount;
+}
+
+class LiveFollowerRequirementDto {
+  LiveFollowerRequirementDto.fromJson(Json json)
+    : followersCount = asInt(json['followersCount']),
+      required = asInt(json['required']);
+
+  final int followersCount;
+  final int required;
+}
+
+class LiveProductStockDto {
+  LiveProductStockDto.fromJson(Json json)
+    : liveId = asString(json['liveId']),
+      productId = asString(json['productId']),
+      stockAvailable = asInt(json['stockAvailable']),
+      reserved = json['reserved'] == null ? null : asInt(json['reserved']);
+
+  final String liveId;
+  final String productId;
+  final int stockAvailable;
+  final int? reserved;
+}

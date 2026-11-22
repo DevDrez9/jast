@@ -1,0 +1,551 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'analytics_provider.dart';
+import '../config/app_env.dart';
+import '../network/api/categories_api.dart';
+import '../network/api_call.dart';
+import '../network/dto/dto.dart';
+import '../constants/app_enums.dart';
+import '../error/app_exception.dart';
+import '../../features/catalog/data/catalog_repository.dart';
+import '../../features/catalog/data/store_repository.dart';
+import '../../features/catalog/presentation/models/catalog_models.dart';
+import '../../features/catalog/presentation/models/catalog_mock_data.dart';
+
+/// Mensaje para mostrar de cualquier error (el backend ya los manda en español).
+String errorMessage(Object e) => e is AppException ? e.message : 'Ocurrió un error inesperado';
+
+/// Fuente única de productos. En mock arranca con los datos de ejemplo; en
+/// modo API se llena con `GET /products` (catálogo) y `GET /products/mine`
+/// (mis publicaciones). Lo que el vendedor crea, edita o pausa se refleja en
+/// el catálogo del comprador.
+class ProductsNotifier extends StateNotifier<List<Product>> {
+  ProductsNotifier(this._ref) : super(AppEnv.useMock ? List.of(CatalogMockData.mockProducts) : const []);
+
+  final Ref _ref;
+
+  CatalogRepository get _repo => _ref.read(catalogRepositoryProvider);
+
+  /// Inserta o reemplaza por id (no toca el resto).
+  void upsertAll(List<Product> products) {
+    if (products.isEmpty) return;
+    final current = {for (final p in state) p.id: p};
+    final merged = [for (final p in products) _keepDetail(p, current[p.id])];
+    final byId = {for (final p in merged) p.id: p};
+    final kept = [for (final p in state) if (!byId.containsKey(p.id)) p];
+    state = [...merged, ...kept];
+  }
+
+  /// Una tarjeta del listado no trae descripción ni medidas: si ya teníamos
+  /// el detalle de ese producto, se conservan (precio, stock y oferta sí se
+  /// actualizan con la tarjeta).
+  Product _keepDetail(Product incoming, Product? old) {
+    if (old == null || !incoming.isSummary || old.isSummary) return incoming;
+    return incoming.copyWith(
+      description: old.description,
+      measurements: old.measurements,
+      variants: old.variants,
+      imageUrls: old.imageUrls.length > incoming.imageUrls.length ? old.imageUrls : null,
+      subcategoryId: incoming.subcategoryId.isEmpty ? old.subcategoryId : null,
+      isSummary: false,
+    );
+  }
+
+  /// GET /products con filtros (una página de [kCatalogPageSize]). Guarda los
+  /// productos sin pisar el detalle ya cargado; el orden lo lleva
+  /// [catalogIdsProvider].
+  Future<ProductPage> loadCatalog({String? q, String? categoryId, String? sort, int page = 1, String? cursor}) async {
+    final result = await _repo.search(q: q, categoryId: categoryId, sort: sort, page: page, cursor: cursor, limit: kCatalogPageSize);
+    upsertAll(result.items);
+    return result;
+  }
+
+  /// GET /products?sellerId=&page= (página pública de una tienda). Devuelve
+  /// si quedan más páginas.
+  Future<bool> loadStore(String sellerId, {int page = 1}) async {
+    final result = await _repo.search(sellerId: sellerId, page: page, limit: 30);
+    upsertAll(result.items);
+    return result.hasMore;
+  }
+
+  /// GET /products/mine.
+  Future<void> loadMine({bool allPages = false}) async {
+    if (AppEnv.useMock) return;
+    final repo = _repo;
+    var result = await repo.mine();
+    final products = [...result.items];
+    while (mounted && allPages && result.items.isNotEmpty && result.hasMore) {
+      result = await repo.mine(page: result.page + 1);
+      products.addAll(result.items);
+    }
+    if (mounted) upsertAll(products);
+  }
+
+  /// GET /products/:id (detalle; trae stock y oferta al día).
+  Future<Product?> fetch(String id) async {
+    final p = await _repo.product(id);
+    upsertAll([p]);
+    return p;
+  }
+
+  /// Agrega los que no están (resúmenes de favoritos, compras o ventas): no
+  /// pisa un producto completo ya cargado.
+  void putIfAbsent(List<Product> products) {
+    final known = {for (final p in state) p.id};
+    final fresh = [for (final p in products) if (!known.contains(p.id) && p.id.isNotEmpty) p];
+    if (fresh.isNotEmpty) state = [...state, ...fresh];
+  }
+
+  /// Cambio local (mock de stock reservado, sincronización).
+  void update(Product product) {
+    state = [
+      for (final p in state) p.id == product.id ? product : p,
+    ];
+  }
+
+  void add(Product product) => state = [product, ...state];
+
+  /// POST /products. Devuelve el error del backend o null.
+  Future<String?> create(Product product) async {
+    if (AppEnv.useMock) {
+      add(product);
+      return null;
+    }
+    try {
+      add(await _repo.create(product));
+      return null;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  }
+
+  /// PATCH /products/:id (+ PATCH /products/:id/status si cambió el estado).
+  Future<String?> saveEdits(Product product, {ProductStatus? previousStatus}) async {
+    if (AppEnv.useMock) {
+      update(product);
+      return null;
+    }
+    Product? before;
+    for (final p in state) {
+      if (p.id == product.id) before = p;
+    }
+    try {
+      var saved = await _repo.update(product, clearCostPrice: before?.costPrice != null && product.costPrice == null);
+      if (previousStatus != null && previousStatus != product.status) {
+        await _repo.setStatus(product.id, product.status);
+        saved = saved.copyWith(status: product.status);
+      }
+      update(saved);
+      return null;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  }
+
+  /// PATCH /products/:id/status: pausar ↔ reactivar.
+  Future<String?> toggleStatus(String productId) async {
+    Product? current;
+    for (final p in state) {
+      if (p.id == productId) current = p;
+    }
+    if (current == null) return 'Producto no encontrado';
+    final next = current.status == ProductStatus.active ? ProductStatus.paused : ProductStatus.active;
+    if (AppEnv.useApi) {
+      try {
+        await _repo.setStatus(productId, next);
+      } catch (e) {
+        return errorMessage(e);
+      }
+    }
+    update(current.copyWith(status: next));
+    return null;
+  }
+
+  /// DELETE /products/:id: baja definitiva.
+  Future<String?> delete(String productId) async {
+    if (AppEnv.useApi) {
+      try {
+        await _repo.delete(productId);
+      } catch (e) {
+        return errorMessage(e);
+      }
+    }
+    remove(productId);
+    return null;
+  }
+
+  void remove(String productId) =>
+      state = state.where((p) => p.id != productId).toList();
+}
+
+final productsProvider =
+    StateNotifierProvider<ProductsNotifier, List<Product>>((ref) {
+  return ProductsNotifier(ref);
+});
+
+/// Productos visibles para compradores (solo activos).
+final catalogProvider = Provider<List<Product>>((ref) {
+  return ref
+      .watch(productsProvider)
+      .where((p) => p.status == ProductStatus.active)
+      .toList();
+});
+
+/// Productos del vendedor logueado (todas sus publicaciones, cualquier estado).
+final myProductsProvider = Provider<List<Product>>((ref) {
+  return ref
+      .watch(productsProvider)
+      .where((p) => p.sellerId == CatalogMockData.currentSellerId)
+      .toList();
+});
+
+/// Productos públicos de una tienda.
+final storeProductsProvider =
+    Provider.family<List<Product>, String>((ref, sellerId) {
+  return ref.watch(catalogProvider).where((p) => p.sellerId == sellerId).toList();
+});
+
+final productByIdProvider = Provider.family<Product?, String>((ref, id) {
+  for (final p in ref.watch(productsProvider)) {
+    if (p.id == id) return p;
+  }
+  return null;
+});
+
+/// Detalle desde la API (`GET /products/:id`): refresca stock y oferta, y
+/// sirve para abrir un producto que no está en la lista (enlace directo).
+/// autoDispose: se vuelve a pedir cada vez que se abre el detalle (antes
+/// quedaba en caché y el stock no bajaba después de comprar).
+final productDetailProvider = FutureProvider.autoDispose.family<Product?, String>((ref, id) async {
+  if (AppEnv.useMock) return null;
+  return ref.read(productsProvider.notifier).fetch(id);
+});
+
+/// Categorías con subcategorías (`GET /categories`). Las administra el ADMIN.
+class CategoriesNotifier extends StateNotifier<List<Category>> {
+  CategoriesNotifier(this._ref) : super(AppEnv.useMock ? List.of(CatalogMockData.categories) : const []) {
+    if (AppEnv.useApi) load();
+  }
+
+  final Ref _ref;
+  CatalogRepository get _repo => _ref.read(catalogRepositoryProvider);
+
+  /// Reintentos si `GET /categories` falla al abrir la app (túnel lento,
+  /// red al despertar el teléfono). Antes quedaba solo «Todos» hasta
+  /// reiniciar la app.
+  static const _retryDelays = [Duration(seconds: 3), Duration(seconds: 10), Duration(seconds: 30)];
+  bool _loading = false;
+
+  Future<void> load({int attempt = 0}) async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      state = await _repo.categories();
+      CatalogMockData.registerCategories(state);
+    } catch (_) {
+      // El catálogo muestra su propio estado de error; aquí no bloquea.
+      if (state.isEmpty && attempt < _retryDelays.length) {
+        Future<void>.delayed(_retryDelays[attempt], () {
+          if (mounted && state.isEmpty) load(attempt: attempt + 1);
+        });
+      }
+    } finally {
+      _loading = false;
+    }
+  }
+
+  /// Refrescar la portada o «Reintentar»: vuelve a pedirlas si faltan.
+  void reloadIfEmpty() {
+    if (AppEnv.useApi && state.isEmpty) load();
+  }
+
+  CategoriesApi get _api => _ref.read(categoriesApiProvider);
+
+  /// POST/PATCH /categories (ADMIN). Devuelve el error o null.
+  Future<String?> save(Category category) async {
+    final exists = state.any((c) => c.id == category.id);
+    if (AppEnv.useApi) {
+      final image = category.imageUrl.trim().isEmpty ? null : category.imageUrl.trim();
+      final error = await apiTry(() async {
+        if (exists) {
+          await _api.updateCategory(
+            category.id,
+            UpdateCategoryDto(name: category.name, imageUrl: image, requiresMeasurements: category.requiresMeasurements),
+          );
+        } else {
+          await _api.createCategory(
+            CreateCategoryDto(name: category.name, imageUrl: image, requiresMeasurements: category.requiresMeasurements),
+          );
+        }
+      });
+      if (error == null) await load();
+      return error;
+    }
+    state = exists ? [for (final c in state) c.id == category.id ? category : c] : [...state, category];
+    return null;
+  }
+
+  /// DELETE /categories/:id (409 si tiene productos).
+  Future<String?> remove(String id) async {
+    if (AppEnv.useApi) {
+      try {
+        await _repo.deleteCategory(id);
+      } catch (e) {
+        return errorMessage(e);
+      }
+    }
+    state = state.where((c) => c.id != id).toList();
+    return null;
+  }
+
+  /// POST /categories/:id/subcategories o PATCH /categories/subcategories/:id
+  /// (nombre y medidas obligatorias por talla, en snake_case).
+  Future<String?> saveSubcategory(String categoryId, Subcategory sub, {required bool isNew}) async {
+    if (AppEnv.useApi) {
+      final fields = sub.measurementFields.isEmpty ? null : sub.measurementFields;
+      final error = await apiTry(() async {
+        if (isNew) {
+          await _api.createSubcategory(categoryId, CreateSubcategoryDto(name: sub.name, measurementFields: fields));
+        } else {
+          await _api.updateSubcategory(sub.id, UpdateSubcategoryDto(name: sub.name, measurementFields: sub.measurementFields));
+        }
+      });
+      if (error == null) await load();
+      return error;
+    }
+    state = [
+      for (final c in state)
+        if (c.id == categoryId)
+          Category(
+            id: c.id,
+            name: c.name,
+            imageUrl: c.imageUrl,
+            requiresMeasurements: c.requiresMeasurements,
+            subcategories: isNew ? [...c.subcategories, sub] : [for (final x in c.subcategories) x.id == sub.id ? sub : x],
+          )
+        else
+          c,
+    ];
+    CatalogMockData.registerCategories(state);
+    return null;
+  }
+
+  /// DELETE /categories/subcategories/:id (409 si tiene productos).
+  Future<String?> removeSubcategory(String categoryId, String subcategoryId) async {
+    if (AppEnv.useApi) {
+      final error = await apiTry(() => _api.deleteSubcategory(subcategoryId));
+      if (error == null) await load();
+      return error;
+    }
+    state = [
+      for (final c in state)
+        if (c.id == categoryId)
+          Category(
+            id: c.id,
+            name: c.name,
+            imageUrl: c.imageUrl,
+            requiresMeasurements: c.requiresMeasurements,
+            subcategories: [for (final x in c.subcategories) if (x.id != subcategoryId) x],
+          )
+        else
+          c,
+    ];
+    return null;
+  }
+}
+
+final categoriesProvider =
+    StateNotifierProvider<CategoriesNotifier, List<Category>>((ref) => CategoriesNotifier(ref));
+
+/// Nombre de la categoría seleccionada o 'Todos'.
+final selectedCategoryProvider = StateProvider<String>((ref) => 'Todos');
+
+final searchQueryProvider = StateProvider<String>((ref) => '');
+
+/// Orden del catálogo (`GET /products?sort=recent|popular`).
+enum CatalogSort { recent, popular }
+
+final catalogSortProvider = StateProvider<CatalogSort>((ref) => CatalogSort.recent);
+
+/// Carga del catálogo. Mock: simula la latencia. API: `GET /products` con
+/// la búsqueda (`q`, con debounce) y la categoría elegida.
+final catalogFeedProvider = FutureProvider<void>((ref) async {
+  if (AppEnv.useMock) {
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    return;
+  }
+  final q = ref.watch(searchQueryProvider).trim();
+  final selected = ref.watch(selectedCategoryProvider);
+  final sort = ref.watch(catalogSortProvider);
+  String? categoryId;
+  for (final c in ref.watch(categoriesProvider)) {
+    if (c.name == selected) categoryId = c.id;
+  }
+  if (q.isNotEmpty) {
+    await Future<void>.delayed(const Duration(milliseconds: 350)); // debounce
+    if (!ref.mounted) return;
+  }
+  // Si el servidor no responde, error con «Reintentar» (no esqueleto eterno).
+  final result = await ref
+      .read(productsProvider.notifier)
+      .loadCatalog(q: q.isEmpty ? null : q, categoryId: categoryId, sort: sort.name)
+      .timeout(kCatalogTimeout);
+  if (!ref.mounted) return;
+  ref.read(catalogIdsProvider.notifier).state = [for (final p in result.items) p.id];
+  ref.read(catalogPagerProvider.notifier).reset(hasMore: result.hasMore, cursor: result.nextCursor);
+});
+
+/// Productos por página del catálogo (antes 50 completos: 20–60 s por el túnel).
+const int kCatalogPageSize = 20;
+
+/// Tiempo máximo para la primera página del catálogo.
+const Duration kCatalogTimeout = Duration(seconds: 30);
+
+/// Ids del catálogo en el orden del back (API). Así la portada no mezcla
+/// productos cargados en otras pantallas (favoritos, tiendas, portada) y
+/// respeta `sort` y la relevancia de la búsqueda.
+final catalogIdsProvider = StateProvider<List<String>>((ref) => const []);
+
+/// Paginación del catálogo de la portada (API): scroll infinito.
+class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading})> {
+  CatalogPager(this._ref) : super((page: 1, hasMore: false, loading: false));
+
+  final Ref _ref;
+  int _generation = 0;
+
+  /// `nextCursor` de la última página. Solo se usa el de MeiliSearch
+  /// (`m:<offset>`); el listado sin búsqueda sigue por `page`.
+  String? _cursor;
+
+  void reset({required bool hasMore, String? cursor}) {
+    _generation++;
+    _cursor = cursor;
+    state = (page: 1, hasMore: hasMore, loading: false);
+  }
+
+  /// GET /products con los mismos filtros, página siguiente.
+  Future<void> loadMore() async {
+    if (AppEnv.useMock || !state.hasMore || state.loading) return;
+    final generation = _generation;
+    final next = state.page + 1;
+    state = (page: state.page, hasMore: true, loading: true);
+    final q = _ref.read(searchQueryProvider).trim();
+    final selected = _ref.read(selectedCategoryProvider);
+    String? categoryId;
+    for (final c in _ref.read(categoriesProvider)) {
+      if (c.name == selected) categoryId = c.id;
+    }
+    try {
+      final result = await _ref
+          .read(productsProvider.notifier)
+          .loadCatalog(
+            q: q.isEmpty ? null : q,
+            categoryId: categoryId,
+            sort: _ref.read(catalogSortProvider).name,
+            page: next,
+            cursor: (_cursor?.startsWith('m:') ?? false) ? _cursor : null,
+          )
+          .timeout(kCatalogTimeout);
+      if (!mounted || generation != _generation) return; // cambiaron los filtros
+      final ids = _ref.read(catalogIdsProvider);
+      final known = ids.toSet();
+      _ref.read(catalogIdsProvider.notifier).state = [...ids, for (final p in result.items) if (!known.contains(p.id)) p.id];
+      _cursor = result.nextCursor;
+      final more = (_cursor?.startsWith('m:') ?? false) || result.hasMore;
+      state = (page: next, hasMore: more && result.items.isNotEmpty, loading: false);
+    } catch (_) {
+      if (mounted && generation == _generation) state = (page: state.page, hasMore: true, loading: false);
+    }
+  }
+}
+
+final catalogPagerProvider =
+    StateNotifierProvider<CatalogPager, ({int page, bool hasMore, bool loading})>((ref) => CatalogPager(ref));
+
+/// Catálogo filtrado por categoría y búsqueda, envuelto en el estado de carga.
+final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
+  final feed = ref.watch(catalogFeedProvider);
+  final products = ref.watch(catalogProvider);
+  final categories = ref.watch(categoriesProvider);
+  final selected = ref.watch(selectedCategoryProvider);
+  final query = ref.watch(searchQueryProvider).trim().toLowerCase();
+
+  String? categoryId;
+  for (final c in categories) {
+    if (c.name == selected) categoryId = c.id;
+  }
+
+  final sort = ref.watch(catalogSortProvider);
+
+  // API: el back ya filtra, ordena (`sort`) y busca (`q`, por relevancia).
+  // Se muestran sus ids en su orden; reordenar aquí lo desordenaba.
+  if (AppEnv.useApi) {
+    final ids = ref.watch(catalogIdsProvider);
+    return feed.whenData((_) {
+      final byId = {for (final p in products) p.id: p};
+      return [for (final id in ids) if (byId[id] case final p?) p];
+    });
+  }
+
+  final views = ref.watch(viewsProvider);
+  int viewsOf(Product p) => p.viewCount + (views['product:${p.id}'] ?? 0);
+
+  return feed.whenData((_) {
+    final list = products.where((p) {
+      final matchesCategory = selected == 'Todos' || p.categoryId == categoryId;
+      // En modo API la búsqueda de texto la resuelve el backend (`q`).
+      final matchesQuery = AppEnv.useApi ||
+          query.isEmpty ||
+          p.title.toLowerCase().contains(query) ||
+          (CatalogMockData.sellerOf(p.sellerId)?.storeName.toLowerCase().contains(query) ?? false);
+      return matchesCategory && matchesQuery;
+    }).toList();
+    // Con la API el backend ya ordena (`sort`); se repite aquí para que lo
+    // agregado después (favoritos, portada) no desordene la lista.
+    if (sort == CatalogSort.popular) {
+      list.sort((a, b) => viewsOf(b).compareTo(viewsOf(a)));
+    } else {
+      final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+      list.sort((a, b) => (b.publishedAt ?? epoch).compareTo(a.publishedAt ?? epoch));
+    }
+    return list;
+  });
+});
+
+/// Página pública de una tienda: `GET /stores/:sellerId` + sus productos.
+/// Devuelve la tienda (también queda en el directorio de tiendas).
+final publicStoreProvider = FutureProvider.family<SellerData?, String>((ref, sellerId) async {
+  if (AppEnv.useMock) return CatalogMockData.sellerOf(sellerId);
+  final store = await ref.read(storeRepositoryProvider).publicStore(sellerId);
+  CatalogMockData.registerSeller(store);
+  final hasMore = await ref.read(productsProvider.notifier).loadStore(sellerId);
+  ref.read(storeCatalogPagerProvider(sellerId).notifier).reset(hasMore: hasMore);
+  return store;
+});
+
+/// Paginación de los productos de una tienda (API): página cargada, si hay
+/// más y si se está pidiendo la siguiente.
+class StoreCatalogPager extends StateNotifier<({int page, bool hasMore, bool loading})> {
+  StoreCatalogPager(this._ref, this.sellerId) : super((page: 1, hasMore: false, loading: false));
+
+  final Ref _ref;
+  final String sellerId;
+
+  void reset({required bool hasMore}) => state = (page: 1, hasMore: hasMore, loading: false);
+
+  /// GET /products?sellerId=&page=N+1.
+  Future<void> loadMore() async {
+    if (!state.hasMore || state.loading) return;
+    final next = state.page + 1;
+    state = (page: state.page, hasMore: true, loading: true);
+    try {
+      final hasMore = await _ref.read(productsProvider.notifier).loadStore(sellerId, page: next);
+      if (mounted) state = (page: next, hasMore: hasMore, loading: false);
+    } catch (_) {
+      if (mounted) state = (page: state.page, hasMore: true, loading: false);
+    }
+  }
+}
+
+final storeCatalogPagerProvider =
+    StateNotifierProvider.family<StoreCatalogPager, ({int page, bool hasMore, bool loading}), String>((ref, sellerId) => StoreCatalogPager(ref, sellerId));

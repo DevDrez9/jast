@@ -1,0 +1,314 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/auth/auth_state.dart';
+import '../../../../core/constants/app_enums.dart';
+import '../../../../core/providers/catalog_provider.dart';
+import '../../../../core/providers/earnings_provider.dart';
+import '../../../../core/providers/orders_provider.dart' show canSeeProfitProvider;
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/fade_slide_in.dart';
+import '../../../../core/widgets/jota_pressable.dart';
+import '../../../../core/widgets/status_badge.dart';
+import '../models/catalog_mock_data.dart';
+import '../models/catalog_models.dart';
+import 'product_form_screen.dart';
+import '../../../lives/presentation/seller/seller_live_access.dart';
+import '../../../../core/providers/store_provider.dart';
+import '../../../../core/providers/seller_onboarding_provider.dart';
+import '../widgets/seller_onboarding_card.dart';
+import '../../../../core/widgets/app_drawer.dart';
+
+/// "Mi tienda" del vendedor (diales 3/3/7). Filas en lugar de tarjetas
+/// grandes. Publicar (`POST /products`) y reactivar (`PATCH /products/:id/status`)
+/// exigen KYC aprobado, cuenta bancaria y cupo en el plan.
+class MyProductsScreen extends ConsumerWidget {
+  const MyProductsScreen({super.key});
+
+  /// Muestra el error del backend si falta KYC o cuenta bancaria.
+  bool _blocked(BuildContext context, WidgetRef ref) {
+    final readiness = ref.read(sellerReadinessProvider);
+    final blocker = readiness.publishBlocker;
+    if (blocker == null) return false;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(blocker),
+          action: SnackBarAction(
+            label: readiness.kycApproved ? 'Agregar cuenta' : 'Verificar',
+            onPressed: () => context.push(readiness.kycApproved ? '/store/bank-details' : '/auth/kyc'),
+          ),
+        ),
+      );
+    return true;
+  }
+
+  void _openForm(BuildContext context, WidgetRef ref, {Product? product}) {
+    if (product == null && _blocked(context, ref)) return;
+    final tier = ref.read(storePlanProvider);
+    final limit = tier.productLimit;
+    final activeCount = ref.read(myProductsProvider).where((p) => p.status == ProductStatus.active).length;
+    if (product == null && limit != null && activeCount >= limit) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Tu plan ${tier.label} permite $limit publicaciones activas.'),
+            action: SnackBarAction(label: 'Mejorar plan', onPressed: () => context.push('/subscriptions/plans')),
+          ),
+        );
+      return;
+    }
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(builder: (_) => ProductFormScreen(productToEdit: product)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final products = ref.watch(myProductsProvider);
+    final active = products.where((p) => p.status == ProductStatus.active).length;
+    final textTheme = Theme.of(context).textTheme;
+    // `costPrice` / `unitProfit` / `marginPercent` (GET /products/mine): solo el dueño.
+    final canSeeProfit = ref.watch(canSeeProfitProvider);
+    final commission = ref.watch(ownCommissionProvider);
+    final withoutCost = products.where((p) => p.costPrice == null && p.status != ProductStatus.banned).length;
+
+    // Menú ☰ solo en la pestaña (en /store/products se ve «atrás»).
+    final isTab = GoRouterState.of(context).uri.path == '/store';
+    final auth = ref.watch(authProvider);
+    final showLives = isTab &&
+        auth is AuthAuthenticated &&
+        auth.isSeller &&
+        auth.activeRole == AppRole.seller;
+    final livesAccess = showLives ? const SellerLiveAccess() : null;
+    return Scaffold(
+      drawer: isTab ? const AppDrawer() : null,
+      appBar: AppBar(
+        title: const Text('Mi tienda'),
+        actions: [
+          if (canSeeProfit)
+            IconButton(
+              tooltip: 'Ingresos',
+              icon: const Icon(Icons.insights_outlined),
+              onPressed: () => context.push('/store/earnings'),
+            ),
+          IconButton(
+            tooltip: 'Mis ofertas',
+            icon: const Icon(Icons.local_offer_outlined),
+            onPressed: () => context.push('/offers'),
+          ),
+          IconButton(
+            tooltip: 'Ver como comprador',
+            icon: const Icon(Icons.visibility_outlined),
+            onPressed: () => context.push('/store-profile/${CatalogMockData.currentSellerId}'),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openForm(context, ref),
+        icon: const Icon(Icons.add),
+        label: const Text('Publicar'),
+      ),
+      body: products.isEmpty
+          ? Column(
+              children: [
+                if (livesAccess != null) livesAccess,
+                const SellerOnboardingCard(),
+                Expanded(
+                  child: EmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'Tu tienda está vacía',
+                    message: 'Publica tu primer producto. Tarda menos de 2 minutos.',
+                    actionText: 'Publicar mi primer producto',
+                    onAction: () => _openForm(context, ref),
+                  ),
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 120),
+              children: [
+                if (livesAccess != null) livesAccess,
+                const SellerOnboardingCard(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.margin, AppSpacing.margin, AppSpacing.sm),
+                  child: Text(
+                    ref.watch(storePlanProvider).productLimit == null
+                        ? '$active activos de ${products.length} publicados · Plan ${ref.watch(storePlanProvider).label}'
+                        : '$active de ${ref.watch(storePlanProvider).productLimit} activos permitidos · Plan ${ref.watch(storePlanProvider).label}',
+                    style: textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
+                  ),
+                ),
+                if (canSeeProfit && withoutCost > 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.sm),
+                    child: Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(color: AppColors.warningLight, borderRadius: BorderRadius.circular(AppRadius.md)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.info_outline, size: 18, color: AppColors.warningDark),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              withoutCost == 1
+                                  ? '1 producto sin valor de compra. Cárgalo para ver tu ganancia real.'
+                                  : '$withoutCost productos sin valor de compra. Cárgalo para ver tu ganancia real.',
+                              style: textTheme.bodySmall?.copyWith(color: AppColors.warningDark),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Container(
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border.symmetric(horizontal: BorderSide(color: AppColors.border)),
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < products.length; i++) ...[
+                        if (i > 0) const Divider(indent: 88),
+                        FadeSlideIn(
+                          enabled: i < 6,
+                          delay: AppMotion.stagger * i,
+                          child: _InventoryRow(
+                            product: products[i],
+                            profit: canSeeProfit ? productProfitOf(products[i], commission) : null,
+                            onEdit: () => _openForm(context, ref, product: products[i]),
+                            onToggle: () async {
+                              final tier = ref.read(storePlanProvider);
+                              final limit = tier.productLimit;
+                              final activating = products[i].status != ProductStatus.active;
+                              if (activating && _blocked(context, ref)) return;
+                              if (activating && limit != null && active >= limit) {
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text('Tu plan ${tier.label} permite $limit publicaciones activas.'),
+                                      action: SnackBarAction(
+                                        label: 'Mejorar plan',
+                                        onPressed: () => context.push('/subscriptions/plans'),
+                                      ),
+                                    ),
+                                  );
+                                return;
+                              }
+                              HapticFeedback.selectionClick();
+                              // PATCH /products/:id/status (el backend revalida KYC, banco y cupo).
+                              final error = await ref.read(productsProvider.notifier).toggleStatus(products[i].id);
+                              if (error != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _InventoryRow extends StatelessWidget {
+  const _InventoryRow({required this.product, required this.onEdit, required this.onToggle, this.profit});
+  final Product product;
+
+  /// Ganancia por unidad al precio de lista (null para el encargado).
+  final ProductProfit? profit;
+  final VoidCallback onEdit;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final isActive = product.status == ProductStatus.active;
+    final isBanned = product.status == ProductStatus.banned;
+
+    return JotaPressable(
+      onTap: onEdit,
+      semanticLabel: 'Editar ${product.title}',
+      child: Container(
+        color: AppColors.surface,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin, vertical: AppSpacing.md),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: AnimatedOpacity(
+                duration: AppMotion.base,
+                opacity: isActive ? 1 : 0.5,
+                child: AppNetworkImage(url: product.coverImage, width: 60, height: 60, iconSize: 20),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(product.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: textTheme.labelLarge),
+                  const SizedBox(height: AppSpacing.xs),
+                  Row(
+                    children: [
+                      Text(formatBs(product.finalPrice), style: AppTypography.price.copyWith(fontSize: 14)),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        product.isOutOfStock ? 'Sin stock' : 'Stock ${product.stockAvailable}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: product.isOutOfStock
+                              ? AppColors.errorDark
+                              : product.isLowStock
+                                  ? AppColors.warningDark
+                                  : AppColors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (profit case final pr?) ...[
+                    const SizedBox(height: 2),
+                    if (pr.unitProfit case final unitProfit?)
+                      Text(
+                        'Costo ${formatBs(pr.costPrice!)} · ${unitProfit < 0 ? 'Pierdes' : 'Ganas'} ${formatBs(unitProfit.abs())}'
+                        '${pr.marginPercent == null ? '' : ' (${pr.marginPercent!.toStringAsFixed(pr.marginPercent! == pr.marginPercent!.truncateToDouble() ? 0 : 1)} %)'}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: unitProfit < 0 ? AppColors.errorDark : AppColors.successDark,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    else
+                      Text(
+                        'Carga el costo para ver tu ganancia · recibes ${formatBs(pr.unitNet)}',
+                        style: textTheme.bodySmall?.copyWith(color: AppColors.warningDark),
+                      ),
+                  ],
+                  const SizedBox(height: AppSpacing.xs),
+                  StatusBadge.product(product.status),
+                ],
+              ),
+            ),
+            if (!isBanned)
+              Switch(
+                value: isActive,
+                onChanged: (_) => onToggle(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
