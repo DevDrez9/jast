@@ -16,7 +16,10 @@ import 'lives_providers.dart';
 
 final demoFollowProvider = StateProvider<Map<String, FollowStatusDto>>((ref) {
   ref.watch(authProvider);
-  return {};
+  return {
+    LiveProgrammingFixtures.followedStoreId:
+        FollowStatusDto.fromJson(LiveProgrammingFixtures.followedStore),
+  };
 });
 
 final followStatusProvider = FutureProvider.autoDispose.family<FollowStatusDto, String>((ref, id) {
@@ -52,52 +55,64 @@ final followingStoresProvider = FutureProvider.autoDispose<List<LiveStoreDto>>((
     return [
       for (final entry in ref.watch(demoFollowProvider).entries)
         if (entry.value.isFollowing)
-          LiveStoreDto.fromJson({...LiveProgrammingFixtures.store, 'id': entry.key,
+          LiveStoreDto.fromJson({...LiveProgrammingFixtures.storeFor(entry.key),
             'followersCount': entry.value.followersCount}),
     ];
   }
   return ref.watch(liveProgrammingApiProvider).following();
 });
 
-typedef LiveSections = ({List<LiveDto> now, List<LiveDto> upcoming});
-typedef LiveScope = ({bool following, String? storeId});
-
-final liveSectionsProvider = FutureProvider.autoDispose.family<LiveSections, LiveScope>((ref, scope) async {
+final followingLivesProvider = FutureProvider.autoDispose<List<LiveDto>>((ref) async {
   ref.watch(sessionScopeProvider);
-  if (scope.following && ref.watch(authProvider) is! AuthAuthenticated) {
-    return (now: const <LiveDto>[], upcoming: const <LiveDto>[]);
-  }
+  if (ref.watch(authProvider) is! AuthAuthenticated) return const [];
   if (AppEnv.useMock) {
-    final followed = scope.following ? ref.watch(demoFollowProvider) : null;
-    bool includes(String id) =>
-        (scope.storeId == null || scope.storeId == id) &&
-        (!scope.following || followed?[id]?.isFollowing == true);
     ref.watch(myLivesProvider);
-    final demo = ref.watch(sellerLiveMockProvider);
-    final feed = demo.liveFeed;
-    return (
-      now: <LiveDto>[for (final live in feed) if (includes(live.store.id)) live],
-      upcoming: <LiveDto>[
-        for (final live in demo.mine)
-          if (live.status == 'SCHEDULED' && live.scheduledAt != null && includes(live.store.id)) live,
-        for (final id in {scope.storeId ?? LiveProgrammingFixtures.store['id']! as String, ...?followed?.keys})
-          if (includes(id)) LiveDto.fromJson(LiveProgrammingFixtures.scheduled(id)),
-      ],
-    );
+    final followed = ref.watch(demoFollowProvider);
+    return ref.watch(sellerLiveMockProvider).liveFeed
+        .where((live) => followed[live.store.id]?.isFollowing == true)
+        .toList();
   }
+  final result = await ref.watch(livesApiProvider).list(
+    query: const ListLivesQueryDto(scope: 'following', status: 'LIVE'),
+  );
+  return result.data.where((live) => live.status == 'LIVE').toList();
+});
 
-  final storeId = scope.storeId;
-  final programming = ref.watch(liveProgrammingApiProvider);
-  final lives = ref.watch(livesApiProvider);
-  Future<LiveListDto> load(String status) => storeId != null
-      ? programming.storeLives(storeId, status)
-      : lives.list(query: ListLivesQueryDto(status: status, scope: scope.following ? 'following' : 'all'));
-  final result = await Future.wait([load('LIVE'), load('SCHEDULED')]);
-  return (now: result[0].data, upcoming: result[1].data);
+final storeLiveNowProvider = FutureProvider.autoDispose.family<List<LiveDto>, String>((ref, id) async {
+  ref.watch(sessionScopeProvider);
+  if (AppEnv.useMock) {
+    ref.watch(myLivesProvider);
+    return ref.watch(sellerLiveMockProvider).liveFeed
+        .where((live) => live.store.id == id)
+        .toList();
+  }
+  final result = await ref.watch(liveProgrammingApiProvider).storeLives(id, 'LIVE');
+  return result.data.where((live) => live.status == 'LIVE').toList();
+});
+
+final storeUpcomingLivesProvider = FutureProvider.autoDispose.family<List<LiveDto>, String>((ref, id) async {
+  ref.watch(sessionScopeProvider);
+  final List<LiveDto> items;
+  if (AppEnv.useMock) {
+    ref.watch(myLivesProvider);
+    items = [
+      ...ref.watch(sellerLiveMockProvider).mine.where((live) => live.store.id == id),
+      LiveDto.fromJson(LiveProgrammingFixtures.scheduled(id)),
+    ];
+  } else {
+    items = (await ref.watch(liveProgrammingApiProvider).storeLives(id, 'SCHEDULED')).data;
+  }
+  return items.where((live) => live.status == 'SCHEDULED' && live.scheduledAt != null).toList()
+    ..sort((a, b) => a.scheduledAt!.compareTo(b.scheduledAt!));
 });
 
 final recommendedLiveCardsProvider = FutureProvider.autoDispose.family<List<LiveDto>, String>((ref, term) async {
   ref.watch(sessionScopeProvider);
+  if (term.isEmpty) {
+    final feed = await ref.watch(livesFeedProvider.future);
+    return feed.where((live) => live.status == 'LIVE').take(10).toList();
+  }
+  if (AppEnv.useMock) ref.watch(myLivesProvider);
   final lives = AppEnv.useMock
       ? [
           for (final live in ref.watch(sellerLiveMockProvider).liveFeed.take(3))

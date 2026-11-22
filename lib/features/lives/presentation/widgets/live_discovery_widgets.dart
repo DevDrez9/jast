@@ -10,92 +10,21 @@ import '../../../../core/config/app_env.dart';
 import '../../../../core/network/api/live_programming_api.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/network/dto/lives.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/jota_pressable.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../application/live_discovery.dart';
+import 'live_glass.dart';
+import 'live_room_header.dart';
 
 const liveRowsSkeleton = SkeletonPulse(child: SkeletonBox(width: 216, height: 112));
 const liveWeekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-
-class LiveDiscoveryScreen extends StatelessWidget {
-  const LiveDiscoveryScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
-    animationDuration: Duration.zero,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Lives'),
-        bottom: const TabBar(tabs: [Tab(text: 'Todos'), Tab(text: 'Seguidos')]),
-      ),
-      body: const TabBarView(
-        physics: NeverScrollableScrollPhysics(),
-        children: [_LiveSectionsView(), _LiveSectionsView(following: true)],
-      ),
-    ),
-  );
-}
-
-class _LiveSectionsView extends ConsumerStatefulWidget {
-  const _LiveSectionsView({this.following = false});
-  final bool following;
-
-  @override
-  ConsumerState<_LiveSectionsView> createState() => _LiveSectionsViewState();
-}
-
-class _LiveSectionsViewState extends ConsumerState<_LiveSectionsView>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final provider = liveSectionsProvider((following: widget.following, storeId: null));
-    final sections = ref.watch(provider);
-    return RefreshIndicator(
-      onRefresh: () {
-        if (!widget.following) ref.invalidate(recommendedLiveCardsProvider(''));
-        return ref.refresh(provider.future);
-      },
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          if (!widget.following) const RecommendedLiveCarousel(title: 'Para ti', showStatus: true),
-          if (widget.following) ListTile(
-            leading: const Icon(Icons.storefront_outlined),
-            title: const Text('Tiendas que sigo'),
-            onTap: () => context.push('/account/following'),
-          ),
-          sections.when(
-            loading: () => const Center(child: liveRowsSkeleton),
-            error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(provider)),
-            data: (data) => data.now.isEmpty && data.upcoming.isEmpty
-              ? EmptyState(
-                  title: widget.following
-                      ? 'Sigue tiendas para ver sus lives aquí'
-                      : 'Aún no hay lives',
-                  message: widget.following ? 'Encuentra tiendas en el catálogo de Jast.'
-                      : 'Vuelve más tarde para ver nuevas transmisiones.',
-                  actionText: widget.following ? 'Explorar tiendas' : null,
-                  onAction: widget.following ? () => context.go('/home') : null,
-                )
-              : Column(children: [
-                  LiveRows(title: 'En vivo ahora', lives: data.now),
-                  LiveRows(title: 'Próximos', lives: data.upcoming),
-                ]),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class LiveRows extends StatelessWidget {
   const LiveRows({super.key, required this.title, required this.lives});
@@ -218,8 +147,7 @@ class _ReminderButton extends ConsumerWidget {
 }
 
 class RecommendedLiveCarousel extends ConsumerStatefulWidget {
-  const RecommendedLiveCarousel({super.key, required this.title, this.term = '', this.showStatus = false});
-  final bool showStatus;
+  const RecommendedLiveCarousel({super.key, required this.title, this.term = ''});
   final String title;
   final String term;
 
@@ -227,25 +155,24 @@ class RecommendedLiveCarousel extends ConsumerStatefulWidget {
   ConsumerState<RecommendedLiveCarousel> createState() => _RecommendedLiveCarouselState();
 }
 
-class _RecommendedLiveCarouselState extends ConsumerState<RecommendedLiveCarousel> {
+class LiveRecommendationEvents {
   final _sent = <(String, String)>{};
 
-  void _record(LiveDto live, String kind) {
-    if (AppEnv.useMock || live.reason == null || !_sent.add((live.id, kind))) return;
-    unawaited(ref.read(liveProgrammingApiProvider).recommendationEvent(live, kind)
-      .catchError((Object _) {}));
+  void record(WidgetRef ref, LiveDto live, String kind, {String? fallbackReason}) {
+    final reason = live.reason ?? fallbackReason;
+    if (AppEnv.useMock || reason == null || !_sent.add((live.id, kind))) return;
+    unawaited(ref.read(liveProgrammingApiProvider)
+        .recommendationEvent(live, kind, reason: reason)
+        .catchError((Object _) {}));
   }
+}
+
+class _RecommendedLiveCarouselState extends ConsumerState<RecommendedLiveCarousel> {
+  final _events = LiveRecommendationEvents();
 
   @override
   Widget build(BuildContext context) {
-    final provider = recommendedLiveCardsProvider(widget.term);
-    final recommendations = ref.watch(provider);
-    if (widget.showStatus) {
-      if (recommendations.isLoading) return const Center(child: liveRowsSkeleton);
-      if (recommendations.hasError) {
-        return ErrorState.fromError(recommendations.error!, onRetry: () => ref.invalidate(provider));
-      }
-    }
+    final recommendations = ref.watch(recommendedLiveCardsProvider(widget.term));
     final items = recommendations.asData?.value;
     if (items == null || items.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -268,9 +195,9 @@ class _RecommendedLiveCarouselState extends ConsumerState<RecommendedLiveCarouse
               return _RecommendationCard(
                 key: ValueKey(live.id),
                 live: live,
-                impression: () => _record(live, 'impression'),
+                impression: () => _events.record(ref, live, 'impression'),
                 open: () {
-                  _record(live, 'click');
+                  _events.record(ref, live, 'click');
                   context.push('/lives/${live.id}');
                 },
               );
@@ -332,30 +259,176 @@ class _RecommendationCardState extends State<_RecommendationCard> {
   );
 }
 
-class StoreLiveSections extends ConsumerWidget {
+class StoreLiveAvatar extends StatelessWidget {
+  const StoreLiveAvatar({super.key, required this.url, required this.live});
+
+  final String? url;
+  final LiveDto? live;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = ClipOval(
+      child: AppNetworkImage(url: url, width: 64, height: 64, iconSize: 24),
+    );
+    final active = live;
+    if (active == null) return image;
+    return JotaPressable(
+      semanticLabel: 'Entrar al live de ${active.store.storeName}',
+      onTap: () => context.push('/lives/${active.id}'),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const _LiveAvatarRing(),
+          image,
+          const Positioned(bottom: 0, child: LiveBadge(label: 'EN VIVO')),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveAvatarRing extends StatefulWidget {
+  const _LiveAvatarRing();
+
+  @override
+  State<_LiveAvatarRing> createState() => _LiveAvatarRingState();
+}
+
+class _LiveAvatarRingState extends State<_LiveAvatarRing>
+    with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: AppMotion.base * 5,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduced(context)) {
+      _pulse.stop();
+      _pulse.value = 1;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: FadeTransition(
+      opacity: Tween<double>(begin: .55, end: 1).animate(_pulse),
+      child: SizedBox.square(
+        dimension: 64 + 2 * AppSpacing.xs,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.primaryOnDark, width: 2),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class StoreLiveSections extends ConsumerStatefulWidget {
   const StoreLiveSections({super.key, required this.sellerId});
   final String sellerId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final lives = liveSectionsProvider((following: false, storeId: sellerId));
-    final schedules = storeLiveSchedulesProvider(sellerId);
+  ConsumerState<StoreLiveSections> createState() => _StoreLiveSectionsState();
+}
+
+class _StoreLiveSectionsState extends ConsumerState<StoreLiveSections> {
+  final _upcomingKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final lives = storeLiveNowProvider(widget.sellerId);
+    final upcoming = storeUpcomingLivesProvider(widget.sellerId);
+    final schedules = storeLiveSchedulesProvider(widget.sellerId);
+    final upcomingState = ref.watch(upcoming);
+    final theme = Theme.of(context).textTheme;
+    final now = DateTime.now();
+    final next = upcomingState.value
+        ?.where((live) => live.scheduledAt?.isAfter(now) == true).firstOrNull
+        ?.scheduledAt;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ref.watch(lives).when(
-          loading: () => liveRowsSkeleton,
+          loading: () => const Center(child: liveRowsSkeleton),
           error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(lives)),
-          data: (data) => Column(children: [
-            LiveRows(title: 'En vivo ahora', lives: data.now),
-            LiveRows(title: 'Próximos lives', lives: data.upcoming),
-          ]),
+          data: (items) {
+            final active = items.firstOrNull;
+            if (active == null) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.margin, AppSpacing.md, AppSpacing.margin, 0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'No está en vivo ahora',
+                      style: theme.bodySmall?.copyWith(color: AppColors.textTertiary),
+                    ),
+                    if (next != null)
+                      TextButton(
+                        onPressed: () {
+                          final target = _upcomingKey.currentContext;
+                          if (target != null) {
+                            unawaited(Scrollable.ensureVisible(
+                              target,
+                              duration: AppMotion.of(context, AppMotion.base),
+                              curve: AppMotion.easeOut,
+                            ));
+                          }
+                        },
+                        child: Text('Próximo live: ${formatDateTime(next.toUtc().subtract(const Duration(hours: 4)))}'),
+                      ),
+                  ],
+                ),
+              );
+            }
+            return Card(
+              color: AppColors.primaryLight,
+              margin: const EdgeInsets.all(AppSpacing.margin),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.margin),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('En vivo ahora', style: theme.labelLarge?.copyWith(color: AppColors.primaryDark)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(active.title, style: theme.titleMedium),
+                    Text('${liveCount(active.viewerCount)} espectadores', style: theme.bodySmall),
+                    const SizedBox(height: AppSpacing.sm),
+                    FilledButton(
+                      onPressed: () => context.push('/lives/${active.id}'),
+                      child: const Text('Entrar al live'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        upcomingState.when(
+          loading: () => const Center(child: liveRowsSkeleton),
+          error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(upcoming)),
+          data: (items) => LiveRows(key: _upcomingKey, title: 'Próximos lives', lives: items),
         ),
         ref.watch(schedules).when(
-          loading: () => liveRowsSkeleton,
+          loading: () => const Center(child: liveRowsSkeleton),
           error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(schedules)),
           data: (items) => items.isEmpty ? const SizedBox.shrink() : Column(
             children: [
-              ListTile(title: Text('Horarios', style: Theme.of(context).textTheme.titleMedium)),
+              ListTile(title: Text('Horarios', style: theme.titleMedium)),
               for (final item in items) ListTile(
                 leading: const Icon(Icons.schedule_outlined),
                 title: Text('${formatLiveWeekdays(item.weekdays)} · ${item.startTime}'),
@@ -367,7 +440,6 @@ class StoreLiveSections extends ConsumerWidget {
     );
   }
 }
-
 String formatLiveWeekdays(List<int> days) {
   final names = [for (final day in days) if (day >= 1 && day <= 7) liveWeekdays[day - 1]];
   if (names.length <= 1) return names.join();

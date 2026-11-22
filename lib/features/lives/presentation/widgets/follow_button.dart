@@ -33,7 +33,7 @@ class FollowButton extends ConsumerWidget {
       updates.state = {...updates.state, sellerId: (status: result, pending: false)};
       if (!context.mounted) return;
       ref.invalidate(followingStoresProvider);
-      ref.invalidate(liveSectionsProvider);
+      ref.invalidate(followingLivesProvider);
       ref.invalidate(recommendedLiveCardsProvider);
     } catch (error) {
       if (updates.mounted) {

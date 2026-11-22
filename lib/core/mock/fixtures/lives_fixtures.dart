@@ -28,7 +28,7 @@ abstract final class LivesFixtures {
     ),
     LiveStoreDto(id: 'seller_1', storeName: 'TechZone Bolivia', city: 'La Paz'),
     LiveStoreDto(
-      id: 'live-illimani',
+      id: 'seller_4',
       storeName: 'Tejidos Illimani',
       city: 'El Alto',
     ),

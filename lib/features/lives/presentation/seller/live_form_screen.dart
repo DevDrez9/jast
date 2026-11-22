@@ -285,7 +285,7 @@ class _LiveFormState extends ConsumerState<_LiveForm> {
       final id = _draft!.id;
       ref.invalidate(liveDetailProvider(id));
       ref.invalidate(myLivesProvider);
-      ref.invalidate(liveSectionsProvider);
+      ref.invalidate(storeUpcomingLivesProvider);
       context.pushReplacement(scheduledAt == null ? '/store/lives/$id/prepare' : '/store/lives');
     } catch (error) {
       if (!mounted) return;

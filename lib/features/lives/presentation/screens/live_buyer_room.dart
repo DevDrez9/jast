@@ -37,11 +37,13 @@ class LiveBuyerRoom extends ConsumerStatefulWidget {
     required this.checkout,
     required this.inPortrait,
     this.next,
+    this.topOverlayHeight = 0,
   });
 
   final String id;
   final LiveDto? preview;
   final bool showHint;
+  final double topOverlayHeight;
   final VoidCallback exit;
   final VoidCallback? next;
   final Future<void> Function(BuyNowRequest) checkout;
@@ -293,6 +295,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     final terminal = room.ended || room.kicked || live?.status == 'SCHEDULED';
     final replay = !room.kicked ? room.detail?.replayUrl : null;
     final cartCount = ref.watch(cartCountProvider);
+    final sideInset = terminal || error || live == null ? AppSpacing.sm : 0.0;
 
     return DefaultTextStyle.merge(
       style: Theme.of(
@@ -310,9 +313,12 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
             ColoredBox(color: AppColors.liveBackdrop.withValues(alpha: .18)),
             SafeArea(
               child: Padding(
-                padding: terminal || error || live == null
-                    ? const EdgeInsets.all(AppSpacing.sm)
-                    : const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                padding: EdgeInsets.fromLTRB(
+                  sideInset,
+                  AppSpacing.sm + widget.topOverlayHeight,
+                  sideInset,
+                  AppSpacing.sm,
+                ),
                 child: terminal && live != null
                     ? LiveRoomStatus(
                         room: room,
@@ -384,7 +390,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.xl),
+                    padding: EdgeInsets.only(top: AppSpacing.xl + widget.topOverlayHeight),
                     child: IgnorePointer(
                       child: LiveGlass(
                         child: Padding(

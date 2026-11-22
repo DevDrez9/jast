@@ -132,7 +132,9 @@ class LiveIcon extends StatelessWidget {
 }
 
 class LiveBadge extends StatelessWidget {
-  const LiveBadge({super.key});
+  const LiveBadge({super.key, this.label = 'En vivo'});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -146,7 +148,7 @@ class LiveBadge extends StatelessWidget {
         vertical: AppSpacing.xs,
       ),
       child: Text(
-        'En vivo',
+        label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: AppColors.textInverse,
           fontWeight: FontWeight.bold,

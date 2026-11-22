@@ -1,4 +1,5 @@
 import '../../../core/mock/fixtures/lives_fixtures.dart';
+import '../../../core/mock/fixtures/live_programming_fixtures.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/providers/store_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,30 +22,30 @@ final liveDetailProvider = FutureProvider.autoDispose
           : ref.watch(livesApiProvider).detail(id);
     });
 
-final livesFeedProvider = FutureProvider.autoDispose<List<LiveDto>>((
-  ref,
-) async {
+final livesFeedProvider = FutureProvider.autoDispose<List<LiveDto>>((ref) async {
   ref.watch(sessionScopeProvider);
-  // Las transiciones del live propio invalidan este listado.
-  if (AppEnv.useMock) ref.watch(myLivesProvider);
-  final api = AppEnv.useApi ? ref.watch(livesApiProvider) : null;
-  List<LiveDto> items;
-  try {
-    items = api == null
-        ? ref.read(sellerLiveMockProvider).liveFeed.toList()
-        : (await api.list(query: const ListLivesQueryDto(status: 'LIVE'))).data;
-  } catch (_) {
-    if (api == null) rethrow;
-    items = const [];
+  if (AppEnv.useMock) {
+    ref.watch(myLivesProvider);
+    return [
+      for (final live in ref.watch(sellerLiveMockProvider).liveFeed)
+        LiveDto.fromJson({
+          ...live.toJson(),
+          'reason': LiveProgrammingFixtures.recommendation['reason'],
+        }),
+    ];
   }
-  if (items.isEmpty && api != null) {
-    items = (await api.recommended()).data
-        .where((item) => item.status == 'LIVE')
-        .toList();
-  }
-  final sorted = [...items]
-    ..sort((a, b) => b.viewerCount.compareTo(a.viewerCount));
-  return List.unmodifiable(sorted);
+
+  final api = ref.watch(livesApiProvider);
+  final recommended = await api.recommended(
+    query: const RecommendedLivesQueryDto(section: 'live', limit: 20),
+  );
+  final onAir = recommended.data.where((live) => live.status == 'LIVE').toList();
+  if (onAir.isNotEmpty) return onAir;
+
+  final all = await api.list(
+    query: const ListLivesQueryDto(scope: 'all', status: 'LIVE'),
+  );
+  return all.data.where((live) => live.status == 'LIVE').toList();
 });
 
 final giftsCatalogProvider = FutureProvider.autoDispose<GiftsCatalogDto>(

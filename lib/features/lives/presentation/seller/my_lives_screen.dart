@@ -165,7 +165,7 @@ class _ScheduledSellerRowState extends ConsumerState<_ScheduledSellerRow> {
       if (!mounted) return;
       ref.invalidate(myLivesProvider);
       ref.invalidate(liveDetailProvider(live.id));
-      ref.invalidate(liveSectionsProvider);
+      ref.invalidate(storeUpcomingLivesProvider);
     } catch (error) {
       if (mounted) showSellerLiveError(context, error);
     } finally {

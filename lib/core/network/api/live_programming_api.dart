@@ -36,11 +36,11 @@ class LiveProgrammingApi {
     asJson(await (value ? _api.post('/lives/$id/remind') : _api.delete('/lives/$id/remind')))['isReminded'],
   );
 
-  Future<void> recommendationEvent(LiveDto live, String kind) async {
+  Future<void> recommendationEvent(LiveDto live, String kind, {String? reason}) async {
     await _api.post('/lives/recommended/events', data: {
       'liveId': live.id,
       'section': 'live',
-      'reason': live.reason,
+      'reason': reason ?? live.reason,
       'kind': kind,
     });
   }

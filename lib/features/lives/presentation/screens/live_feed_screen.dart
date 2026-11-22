@@ -1,20 +1,23 @@
 import 'dart:async';
 
-import '../../../../core/widgets/error_state.dart';
-import '../widgets/live_discovery_widgets.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/auth/auth_state.dart';
+import '../../../../core/network/api_call.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
+import '../../application/live_discovery.dart';
 import '../../application/lives_providers.dart';
+import '../widgets/live_discovery_widgets.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_immersive.dart';
 import 'live_buyer_room.dart';
@@ -44,33 +47,50 @@ class _LiveFeedEntryState extends ConsumerState<LiveFeedScreen> {
   @override
   Widget build(BuildContext context) {
     final id = widget.initialId;
-    if (id == null) return const LiveDiscoveryScreen();
+    if (id == null) return const _LiveRoomFeed();
     final detail = liveDetailProvider(id);
-    return ref.watch(detail).when(
-      loading: () => const Scaffold(body: Center(child: liveRowsSkeleton)),
-      error: (error, _) => Scaffold(
-        appBar: AppBar(),
-        body: ErrorState.fromError(error, onRetry: () => ref.invalidate(detail)),
-      ),
-      data: (live) => live.status != 'SCHEDULED' && live.status != 'CANCELLED'
-          ? _LiveRoomFeed(key: ValueKey(id), initialId: id)
-          : Scaffold(
-              appBar: AppBar(title: const Text('Live')),
-              body: ListView(children: [
-                LiveListingTile(live: live, open: false),
-                if (live.description case final description?)
-                  Padding(padding: const EdgeInsets.all(AppSpacing.margin), child: Text(description)),
-                if (live.status == 'SCHEDULED')
-                  TextButton(onPressed: () => ref.invalidate(detail), child: const Text('Actualizar estado')),
-              ]),
+    return ref
+        .watch(detail)
+        .when(
+          loading: () => const Scaffold(
+            backgroundColor: AppColors.liveBackdrop,
+            body: Center(child: liveRowsSkeleton),
+          ),
+          error: (error, _) => Scaffold(
+            appBar: AppBar(),
+            body: ErrorState.fromError(
+              error,
+              onRetry: () => ref.invalidate(detail),
             ),
-    );
+          ),
+          data: (live) =>
+              live.status != 'SCHEDULED' && live.status != 'CANCELLED'
+              ? _LiveRoomFeed(key: ValueKey(id), initialLive: live)
+              : Scaffold(
+                  appBar: AppBar(title: const Text('Live')),
+                  body: ListView(
+                    children: [
+                      LiveListingTile(live: live, open: false),
+                      if (live.description case final description?)
+                        Padding(
+                          padding: const EdgeInsets.all(AppSpacing.margin),
+                          child: Text(description),
+                        ),
+                      if (live.status == 'SCHEDULED')
+                        TextButton(
+                          onPressed: () => ref.invalidate(detail),
+                          child: const Text('Actualizar estado'),
+                        ),
+                    ],
+                  ),
+                ),
+        );
   }
 }
 
 class _LiveRoomFeed extends ConsumerStatefulWidget {
-  const _LiveRoomFeed({super.key, required this.initialId});
-  final String? initialId;
+  const _LiveRoomFeed({super.key, this.initialLive});
+  final LiveDto? initialLive;
 
   @override
   ConsumerState<_LiveRoomFeed> createState() => _LiveFeedScreenState();
@@ -79,10 +99,17 @@ class _LiveRoomFeed extends ConsumerStatefulWidget {
 class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   final _display = LiveImmersive();
   static bool _hintShown = false;
-  final _pages = PageController();
-  List<({String id, LiveDto? cover})> _rooms = [];
+  static const _tabsHeight = kTextTabBarHeight;
+  static const _dwellThreshold = Duration(milliseconds: 3001);
+  static const _fallbackReason = 'En vivo ahora';
+  final _pages = PageController(keepPage: false);
+  final _recommendations = LiveRecommendationEvents();
+  String? _visibleId;
+  Timer? _dwell;
+  Offset? _pointerStart;
+  double _horizontalDrag = 0;
+  bool _following = false;
   int _current = 0;
-
   bool _checkout = false;
   bool _checkoutCovered = false;
   bool _showHint = false;
@@ -93,28 +120,50 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   @override
   void initState() {
     super.initState();
-    final id = widget.initialId;
-    final cached = ref.read(livesFeedProvider).value;
-    if (cached != null) _setRooms(cached);
-    if (id != null && _rooms.isEmpty) _rooms = [(id: id, cover: null)];
     unawaited(_mode(true));
   }
 
-  void _setRooms(List<LiveDto> lives) {
-    final selected = _rooms.elementAtOrNull(_current)?.id ?? widget.initialId;
-    final index = lives.indexWhere((live) => live.id == selected);
-    final ordered = index > 0
-        ? [...lives.skip(index), ...lives.take(index)]
-        : lives;
-    _rooms = [
-      if (selected != null && index < 0) (id: selected, cover: null),
-      for (final live in ordered) (id: live.id, cover: live),
-    ];
-    _current = 0;
+  void _select(bool following) {
+    if (_following == following) return;
+    _dwell?.cancel();
+    _visibleId = null;
+    setState(() {
+      _following = following;
+      _current = 0;
+      _showHint = false;
+    });
   }
 
-  void _startHint() {
-    if (_hintShown || _rooms.length < 2) return;
+  void _trackVisible(LiveDto? live) {
+    if (live?.id == _visibleId) return;
+    _visibleId = live?.id;
+    _dwell?.cancel();
+    if (live == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _visibleId != live.id) return;
+      _recommendations.record(
+        ref,
+        live,
+        'impression',
+        fallbackReason: _fallbackReason,
+      );
+      _dwell = Timer(_dwellThreshold, () {
+        if (mounted &&
+            _visibleId == live.id &&
+            ModalRoute.isCurrentOf(context) != false) {
+          _recommendations.record(
+            ref,
+            live,
+            'click',
+            fallbackReason: _fallbackReason,
+          );
+        }
+      });
+    });
+  }
+
+  void _startHint(int roomCount) {
+    if (_hintShown || roomCount < 2) return;
     _hintShown = true;
     _showHint = true;
     _hintTimer = Timer(const Duration(seconds: 4), () {
@@ -167,6 +216,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
 
   @override
   void dispose() {
+    _dwell?.cancel();
     _hintTimer?.cancel();
     _pages.dispose();
     unawaited(_mode(false));
@@ -180,92 +230,266 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     if (_checkout && _checkoutCovered && currentRoute) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _resume());
     }
-    ref.listen(livesFeedProvider, (_, next) {
-      final lives = next.asData?.value;
-      if (lives == null || _rooms.length > 1) return;
-      setState(() {
-        _setRooms(lives);
-        _startHint();
+    final signedIn = ref.watch(authProvider) is AuthAuthenticated;
+    // Mantiene ambas consultas observadas durante toda la sesión de pantalla.
+    final forYou = ref.watch(livesFeedProvider);
+    final following = signedIn ? ref.watch(followingLivesProvider) : null;
+    final feed = _following ? following : forYou;
+    final initial = _following ? null : widget.initialLive;
+    final items = (feed?.value ?? const <LiveDto>[])
+        .where((live) => live.status == 'LIVE')
+        .toList();
+    final rooms = [
+      if (initial != null)
+        items.where((live) => live.id == initial.id).firstOrNull ?? initial,
+      ...items.where((live) => live.id != initial?.id),
+    ];
+    final index = _current < rooms.length ? _current : 0;
+    if (index != _current) {
+      _current = index;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(0);
       });
-    });
-    final feed = ref.watch(livesFeedProvider);
-    final loaded = feed.asData?.value;
-    if (_rooms.isEmpty && loaded != null) _setRooms(loaded);
-    _startHint();
-    if (_current + 1 < _rooms.length) {
-      ref.watch(liveDetailProvider(_rooms[_current + 1].id));
     }
+    _startHint(rooms.length);
+    if (index + 1 < rooms.length) {
+      ref.watch(liveDetailProvider(rooms[index + 1].id));
+    }
+
+    final visible = !_following && currentRoute
+        ? rooms.elementAtOrNull(index)
+        : null;
+    _trackVisible(visible?.status == 'LIVE' ? visible : null);
+    final activeProvider = _following
+        ? followingLivesProvider
+        : livesFeedProvider;
+    final hasForYou =
+        widget.initialLive?.status == 'LIVE' ||
+        forYou.asData?.value.any((live) => live.status == 'LIVE') == true;
+    final hasFollowing =
+        following?.asData?.value.any((live) => live.status == 'LIVE') == true;
+    final other = _following ? forYou : following;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.liveBackdrop,
-      body: _rooms.isEmpty
-          ? SafeArea(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (feed.isLoading)
-                      const SkeletonPulse(
-                        child: SkeletonBox(width: 216, height: 112),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _horizontalDrag = 0,
+        onHorizontalDragUpdate: (details) =>
+            _horizontalDrag += details.delta.dx,
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          final direction = velocity.abs() > 500 ? velocity : _horizontalDrag;
+          if (velocity.abs() > 500 || _horizontalDrag.abs() > 48) {
+            _select(direction > 0);
+          }
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (rooms.isNotEmpty)
+              PageView.builder(
+                key: ValueKey(_following),
+                controller: _pages,
+                scrollDirection: Axis.vertical,
+                itemCount: rooms.length,
+                onPageChanged: (index) => setState(() {
+                  _current = index;
+                  _showHint = false;
+                }),
+                itemBuilder: (context, page) {
+                  final entry = rooms[page];
+                  if (page != index) {
+                    return AppNetworkImage(url: entry.coverUrl);
+                  }
+                  return Listener(
+                    key: ValueKey(entry.id),
+                    onPointerDown: (event) => _pointerStart = event.position,
+                    onPointerCancel: (_) => _pointerStart = null,
+                    onPointerUp: (event) {
+                      final start = _pointerStart;
+                      _pointerStart = null;
+                      if (start != null &&
+                          (event.position - start).distance < AppSpacing.sm &&
+                          _visibleId == entry.id) {
+                        _recommendations.record(
+                          ref,
+                          entry,
+                          'click',
+                          fallbackReason: _fallbackReason,
+                        );
+                      }
+                    },
+                    child: LiveBuyerRoom(
+                      id: entry.id,
+                      preview: entry,
+                      topOverlayHeight: _tabsHeight,
+                      showHint: _showHint,
+                      exit: _exit,
+                      checkout: _checkoutWith,
+                      inPortrait: _inPortrait,
+                      next: rooms.length < 2
+                          ? null
+                          : () {
+                              final target = (index + 1) % rooms.length;
+                              if (AppMotion.reduced(context) || target == 0) {
+                                _pages.jumpToPage(target);
+                              } else {
+                                unawaited(
+                                  _pages.animateToPage(
+                                    target,
+                                    duration: AppMotion.base,
+                                    curve: AppMotion.easeOut,
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                  );
+                },
+              )
+            else
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.margin,
+                    _tabsHeight,
+                    AppSpacing.margin,
+                    0,
+                  ),
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_following && !signedIn) ...[
+                            _stateText(
+                              'Inicia sesión para ver los lives de las tiendas que sigues',
+                            ),
+                            LiveButton('Iniciar sesión', () {
+                              final from = GoRouterState.of(
+                                context,
+                              ).uri.toString();
+                              // Navega en el mismo frame; la orientación se
+                              // ajusta en paralelo y se restaura al volver.
+                              unawaited(_mode(false));
+                              unawaited(
+                                context
+                                    .push<void>(
+                                      '/auth/login?from=${Uri.encodeComponent(from)}',
+                                    )
+                                    .whenComplete(() {
+                                      if (mounted && !_checkout) {
+                                        unawaited(_mode(true));
+                                      }
+                                    }),
+                              );
+                            }),
+                          ] else if (feed?.isLoading == true) ...[
+                            const SkeletonPulse(
+                              child: SkeletonBox(width: 216, height: 112),
+                            ),
+                          ] else if (feed?.hasError == true) ...[
+                            _stateText(apiErrorText(feed!.error!)),
+                            LiveButton(
+                              'Reintentar',
+                              () => ref.invalidate(activeProvider),
+                            ),
+                          ] else if (_following &&
+                              (hasForYou || other?.hasError == true)) ...[
+                            _stateText(
+                              'Ninguna tienda que sigues está en vivo ahora',
+                            ),
+                            LiveButton('Ver Para ti', () => _select(false)),
+                          ] else if (!_following &&
+                              (hasFollowing || other?.hasError == true)) ...[
+                            _stateText('No hay lives en Para ti ahora'),
+                            LiveButton('Ver Siguiendo', () => _select(true)),
+                          ] else if (other?.isLoading == true) ...[
+                            const SkeletonPulse(
+                              child: SkeletonBox(width: 216, height: 112),
+                            ),
+                          ] else ...[
+                            _stateText('No hay lives en vivo ahora'),
+                            LiveButton('Salir', _exit, outlined: true),
+                          ],
+                        ],
                       ),
-                    if (!feed.isLoading)
-                      Text(
-                        feed.hasError
-                            ? 'No se pudieron cargar los lives'
-                            : 'Por ahora no hay lives en vivo',
-                        style: const TextStyle(color: AppColors.textInverse),
-                      ),
-                    if (feed.hasError)
-                      LiveButton(
-                        'Reintentar',
-                        () => ref.invalidate(livesFeedProvider),
-                      ),
-                    LiveButton('Salir', _exit, outlined: true),
-                  ],
+                    ),
+                  ),
                 ),
               ),
-            )
-          : PageView.builder(
-              controller: _pages,
-              scrollDirection: Axis.vertical,
-              itemCount: _rooms.length,
-              onPageChanged: (index) => setState(() {
-                _current = index;
-                _showHint = false;
-              }),
-              itemBuilder: (context, index) {
-                final entry = _rooms[index];
-                if (index != _current) {
-                  return AppNetworkImage(url: entry.cover?.coverUrl);
-                }
-                return LiveBuyerRoom(
-                  key: ValueKey(entry.id),
-                  id: entry.id,
-                  preview: entry.cover,
-                  showHint: _showHint,
-                  exit: _exit,
-                  checkout: _checkoutWith,
-                  inPortrait: _inPortrait,
-                  next: _rooms.length < 2
-                      ? null
-                      : () {
-                          final target = (_current + 1) % _rooms.length;
-                          if (AppMotion.reduced(context) || target == 0) {
-                            _pages.jumpToPage(target);
-                          } else {
-                            unawaited(
-                              _pages.animateToPage(
-                                target,
-                                duration: AppMotion.base,
-                                curve: AppMotion.easeOut,
-                              ),
-                            );
-                          }
-                        },
-                );
-              },
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: LiveGlass(
+                    radius: AppRadius.full,
+                    blur: false,
+                    child: SizedBox(
+                      height: _tabsHeight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _tab('Siguiendo', true),
+                          _tab('Para ti', false),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stateText(String label) => Text(
+    label,
+    textAlign: TextAlign.center,
+    style: Theme.of(
+      context,
+    ).textTheme.bodyLarge?.copyWith(color: AppColors.textInverse),
+  );
+
+  Widget _tab(String label, bool following) {
+    final selected = _following == following;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        onPressed: () => _select(following),
+        style: TextButton.styleFrom(
+          foregroundColor: selected
+              ? AppColors.textInverse
+              : AppColors.textInverseMuted,
+          minimumSize: const Size(48, _tabsHeight),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected
+                    ? AppColors.textInverse
+                    : AppColors.textInverse.withValues(alpha: 0),
+                width: 2,
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+            child: Text(label),
+          ),
+        ),
+      ),
     );
   }
 }
