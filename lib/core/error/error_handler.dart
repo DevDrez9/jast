@@ -46,7 +46,7 @@ class ErrorHandler {
           message = apiMessage.toString();
         }
       }
-      errorDetails = data.containsKey('availableAt') ||
+      errorDetails = data.containsKey('code') || data.containsKey('availableAt') ||
           (statusCode == 403 && data.containsKey('followersCount') && data.containsKey('required'))
           ? data : data['error'];
     }

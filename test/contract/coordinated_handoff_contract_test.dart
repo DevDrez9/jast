@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/constants/app_enums.dart';
-import 'package:jota_store/core/models/delivery_profit_requests.dart';
 import 'package:jota_store/core/network/dto/account_restriction.dart';
 import 'package:jota_store/core/network/dto/dto.dart';
 import 'package:jota_store/core/network/dto/pending_handoff.dart';
@@ -13,8 +12,7 @@ import 'package:jota_store/core/network/mappers/social_dto_mappers.dart';
 Json payload(String body) => asJson(jsonDecode(body));
 
 void main() {
-  test('B2 carrito coordinado omite los parámetros de entrega', () {
-    expect(const CheckoutRequest().toCartDto().toJson(), isEmpty);
+  test('B2 cotización coordinada omite los parámetros de entrega', () {
     expect(const QuoteOrderDto(productId: 'p', quantity: 1).toJson(), {
       'productId': 'p',
       'quantity': 1,

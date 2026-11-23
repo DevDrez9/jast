@@ -40,6 +40,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _descCtrl;
+  late final TextEditingController _greetingCtrl;
   late final TextEditingController _cityCtrl;
   late final TextEditingController _stockCtrl;
 
@@ -59,6 +60,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _titleCtrl = TextEditingController(text: p?.title ?? '');
     _priceCtrl = TextEditingController(text: p == null ? '' : _plainNumber(p.price));
     _descCtrl = TextEditingController(text: p?.description ?? '');
+    _greetingCtrl = TextEditingController(text: p?.chatGreeting ?? '');
     _cityCtrl = TextEditingController(text: p?.city ?? '');
     _stockCtrl = TextEditingController(text: p?.stockAvailable.toString() ?? '1');
     _costCtrl = TextEditingController(text: p?.costPrice == null ? '' : _plainNumber(p!.costPrice!));
@@ -89,7 +91,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   /// Para preguntar antes de salir con cambios sin guardar.
   late final String _initialSnapshot;
   String _snapshot() => [
-        _titleCtrl.text, _priceCtrl.text, _descCtrl.text, _cityCtrl.text, _stockCtrl.text,
+        _titleCtrl.text, _priceCtrl.text, _descCtrl.text, _greetingCtrl.text, _cityCtrl.text, _stockCtrl.text,
         _costCtrl.text, _images.join('|'), _categoryId, _subcategoryId ?? '', _department.name,
         _measurements?.sizes.toString() ?? '',
         for (final variant in _variants) ...[variant.size.text, variant.price.text, variant.stock.text],
@@ -120,6 +122,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _priceCtrl.dispose();
     _costCtrl.dispose();
     _descCtrl.dispose();
+    _greetingCtrl.dispose();
     _cityCtrl.dispose();
     _stockCtrl.dispose();
     for (final variant in _variants) { variant.dispose(); }
@@ -205,6 +208,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       status: status,
       activeOffer: existing?.activeOffer,
       description: _descCtrl.text.trim(),
+      chatGreeting: _greetingCtrl.text.trim().isEmpty ? null : _greetingCtrl.text.trim(),
       variants: existing?.variants ?? const [],
       productVariants: [
         for (final variant in _variants)
@@ -552,6 +556,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            label('Mensaje automático para el comprador'),
+            TextFormField(
+              controller: _greetingCtrl,
+              maxLength: 500,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                helperText: 'Opcional. Se envía al iniciar el chat del producto.',
+              ),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _greetingCtrl,
+              builder: (context, value, _) => value.text.trim().isEmpty
+                  ? const SizedBox.shrink()
+                  : ListTile(title: const Text('Vista previa'), subtitle: Text(value.text.trim())),
             ),
             const SizedBox(height: AppSpacing.lg),
             label('Descripción'),

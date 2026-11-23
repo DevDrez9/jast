@@ -1,4 +1,5 @@
 const appConfigFixture = {
+  'marketplaceDirectBuy': false,
   'deliveryEnabled': false,
   'liveMinFollowers': 50,
   'maxProductPrice': 30000,

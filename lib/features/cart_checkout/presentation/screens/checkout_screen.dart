@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_features.dart';
 import '../../../../core/constants/app_enums.dart';
-import '../../../../core/providers/cart_provider.dart';
+import '../../../../core/error/app_exception.dart';
+import '../../../chat/open_chat.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/logistics_provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -12,7 +13,6 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
-import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/models/delivery_profit_requests.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../../../core/widgets/primary_button.dart';
@@ -23,8 +23,7 @@ import '../../../account/addresses_screen.dart';
 import '../../../catalog/presentation/models/catalog_mock_data.dart';
 import '../../../catalog/presentation/models/catalog_models.dart';
 
-/// "Comprar ahora" desde el detalle: `POST /orders { productId, quantity,
-/// addressId }` sin pasar por el carrito.
+/// Aviso para la entrega coordinada de compras en vivo.
 const coordinatedDeliveryNotice = 'La entrega la coordinas con el vendedor por chat. El dinero se libera cuando los dos confirmen la entrega';
 
 class BuyNowRequest {
@@ -37,27 +36,28 @@ class BuyNowRequest {
 
 /// Lo que el checkout pasa a la pantalla de pago: el QR del checkout.
 class PaymentArgs {
-  const PaymentArgs({required this.intentId, this.returnToLive = false, this.liveId});
+  const PaymentArgs({required this.intentId, this.returnToLive = false, this.liveId, this.chatId});
   final String intentId;
   final bool returnToLive;
+  final String? chatId;
   final String? liveId;
 }
 
 /// Checkout v3 (pantalla de dinero: diales 2/2/5):
 /// 1. Elegir la dirección de entrega (`addressId`).
-/// 2. Cotizar: `POST /cart/quote { addressId }` o `POST /orders/quote`
+/// 2. Cotizar: `POST /orders/quote` con el identificador del live.
 ///    (productos + envío por zona, sin QR ni reserva). Lo que no se puede
 ///    comprar llega en `errors[]` y se marca en su producto. Se recotiza al
-///    cambiar la dirección o el carrito.
+///    cambiar la dirección.
 /// 3. Delivery normal o prioritario (`deliveryOptions`): el prioritario se
 ///    deshabilita con su `reason` si no aplica; al elegirlo se recotiza con
 ///    `deliveryType: PRIORITY` y se paga con el mismo tipo.
 /// 4. «Generar QR» solo con `canCheckout`: el checkout es todo o nada y
 ///    genera **un solo QR** por productos + envío.
 class CheckoutScreen extends ConsumerStatefulWidget {
-  const CheckoutScreen({super.key, this.buyNow});
+  const CheckoutScreen({super.key, required this.buyNow});
 
-  final BuyNowRequest? buyNow;
+  final BuyNowRequest buyNow;
 
   @override
   ConsumerState<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -68,17 +68,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   bool _submitting = false;
 
   /// Lo que eligió el comprador. Si el prioritario deja de aplicar (otra
-  /// dirección, otro carrito) se cotiza y se paga normal.
+  /// dirección) se cotiza y se paga normal.
   DeliveryType _deliveryType = DeliveryType.standard;
 
   /// v4: horario de recepción solo para esta compra (si no, el de la
   /// dirección). Tiene que cruzarse 60 min con la franja 14:00–19:00.
   ReceptionWindow? _reception;
 
-  List<PurchaseLine> _lines() {
-    final buyNow = widget.buyNow;
-    if (buyNow != null) return [PurchaseLine(product: buyNow.product, quantity: buyNow.quantity, size: buyNow.size)];
-    return [for (final i in ref.watch(cartProvider)) PurchaseLine(product: i.product, quantity: i.quantity, size: i.size)];
+  PurchaseLine get _line => PurchaseLine(
+    product: widget.buyNow.product, quantity: widget.buyNow.quantity, size: widget.buyNow.size,
+  );
+
+  Future<void> _openProductChat() {
+    final product = widget.buyNow.product;
+    return openChat(context, ref, counterpartId: product.sellerId,
+      counterpartName: CatalogMockData.sellerOf(product.sellerId)?.storeName ?? 'Tienda',
+      productId: product.id, productTitle: product.title);
   }
 
   Address? _address(List<Address> all) {
@@ -115,7 +120,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return (error == null || error.trim().isEmpty) ? hint : '$error\n\n$hint';
   }
 
-  /// `POST /cart/checkout` o `POST /orders` (vía CheckoutQuoteRepository)
+  /// `POST /orders` (vía CheckoutQuoteRepository)
   /// con el mismo `deliveryType` que se cotizó.
   Future<void> _submit(CheckoutRequest request) async {
     setState(() => _submitting = true);
@@ -126,6 +131,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     try {
       result = await ref.read(checkoutQuoteRepositoryProvider).checkout(request);
     } catch (e) {
+      if (e is AppException && e.isMarketplaceChatOnly && mounted) {
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.message),
+          action: SnackBarAction(label: 'Abrir chat', onPressed: _openProductChat),
+        ));
+        return;
+      }
       error = errorMessage(e);
     }
     if (!mounted) return;
@@ -148,37 +161,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lines = _lines();
+    final lines = [_line];
     final textTheme = Theme.of(context).textTheme;
     final config = ref.watch(appConfigProvider);
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
     final address = deliveryEnabled ? _address(ref.watch(addressesProvider)) : null;
 
-    if (lines.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Finalizar compra')),
-        body: EmptyState(
-          icon: Icons.shopping_cart_outlined,
-          title: 'No hay nada para pagar',
-          message: 'Tu carrito está vacío.',
-          actionText: 'Explorar productos',
-          onAction: () => context.go('/home'),
-        ),
-      );
-    }
-
-    // Cotización vía CheckoutQuoteRepository (API: POST /cart/quote u
-    // /orders/quote; mock: MockBackend → CheckoutQuoteResponseDto → mapper).
-    // 1) Normal: trae las dos opciones con su precio (`deliveryOptions`).
-    // 2) Si eligió prioritario y está disponible, se recotiza con PRIORITY.
-    // En mock el provider recotiza solo al cambiar carrito, stock o tarifas.
     final buyNow = widget.buyNow;
     final request = config.isLoading || (deliveryEnabled && address == null)
         ? null
         : CheckoutRequest(
             addressId: address?.id,
-            liveId: buyNow?.liveId,
-            buyNow: buyNow == null ? null : PurchaseLine(product: buyNow.product, quantity: buyNow.quantity, size: buyNow.size),
+            liveId: buyNow.liveId,
+            buyNow: _line,
           ).withReception(deliveryEnabled && _reception?.error == null ? _reception : null);
     final baseAsync = request == null ? null : ref.watch(checkoutQuoteProvider(request));
     final baseQuote = baseAsync?.value;
@@ -190,6 +185,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final quote = quoteAsync?.value;
     final quoting = quoteAsync?.isLoading ?? false;
     final quoteError = quoteAsync?.hasError ?? false ? errorMessage(quoteAsync!.error!) : null;
+    final failure = quoteAsync?.error;
+    final chatOnly = failure is AppException && failure.isMarketplaceChatOnly;
     final canPay = quote != null && quote.canCheckout && !quoting && !_submitting;
     final blocked = [
       if (quote != null)
@@ -263,16 +260,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             const SizedBox(height: AppSpacing.xl),
           ],
           if (blocked.isNotEmpty) ...[
-            _BlockedLines(
-              blocked: blocked,
-              fromCart: widget.buyNow == null,
-              onRemove: (l) => ref.read(cartProvider.notifier).removeLine(l.product.id, l.size),
-            ),
+            _BlockedLines(blocked: blocked),
             const SizedBox(height: AppSpacing.md),
           ],
           if (quoteError != null) ...[
             Text(quoteError, style: textTheme.bodySmall?.copyWith(color: AppColors.errorDark)),
-            if (address != null)
+            if (chatOnly)
+              TextButton(onPressed: _openProductChat, child: const Text('Abrir chat'))
+            else if (address != null)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
@@ -316,19 +311,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           if (deliveryEnabled && address == null)
             for (final l in lines) _LineRow(line: l),
           const SizedBox(height: AppSpacing.md),
-          if (!deliveryEnabled)
-            for (final store in quote?.stores ?? <CheckoutStoreSummary>[]) ...[
+          if (!deliveryEnabled) ...[
+            if (quote?.stores.firstOrNull case final store?)
               Text(store.storeName, style: textTheme.titleMedium),
-              for (final line in lines.where((line) => line.product.sellerId == store.sellerId))
-                _LineRow(line: line),
-              _Summary(
-                itemsTotal: store.itemsAmount,
-                deliveryTotal: null,
-                serviceFee: store.serviceFeeAmount,
-                coordinated: true,
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ],
+            _LineRow(line: _line),
+            const SizedBox(height: AppSpacing.md),
+          ],
           _Summary(
             coordinated: !deliveryEnabled,
             itemsTotal: quote?.itemsAmount ?? lines.fold<double>(0, (s, l) => s + l.total),
@@ -425,10 +413,8 @@ bool _isAddressProblem(String message) {
 /// cada uno con el mensaje del backend. Mientras haya alguno no se puede
 /// generar el QR (el checkout es todo o nada).
 class _BlockedLines extends StatelessWidget {
-  const _BlockedLines({required this.blocked, required this.fromCart, required this.onRemove});
+  const _BlockedLines({required this.blocked});
   final List<({PurchaseLine line, String message})> blocked;
-  final bool fromCart;
-  final ValueChanged<PurchaseLine> onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -465,12 +451,6 @@ class _BlockedLines extends StatelessWidget {
                   Expanded(
                     child: Text(b.message, style: textTheme.bodySmall?.copyWith(color: AppColors.errorDark)),
                   ),
-                  if (fromCart)
-                    TextButton(
-                      onPressed: () => onRemove(b.line),
-                      style: TextButton.styleFrom(foregroundColor: AppColors.errorDark),
-                      child: const Text('Quitar'),
-                    ),
                 ],
               ),
             ),
@@ -479,8 +459,8 @@ class _BlockedLines extends StatelessWidget {
           // el límite de ventas de la tienda o sin stock no sirve.
           Text(
             blocked.any((b) => _isAddressProblem(b.message))
-                ? (fromCart ? 'Quítalos del carrito o prueba con otra dirección para poder pagar.' : 'Prueba con otra dirección o vuelve al producto.')
-                : (fromCart ? 'Quítalos del carrito para pagar el resto.' : 'Este producto no se puede comprar ahora. Vuelve al producto o elige otro.'),
+                ? 'Prueba con otra dirección o vuelve al producto.'
+                : 'Este producto no se puede comprar ahora. Vuelve al producto o elige otro.',
             style: textTheme.bodySmall?.copyWith(color: AppColors.errorDark),
           ),
         ],

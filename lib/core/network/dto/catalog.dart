@@ -177,6 +177,7 @@ class OwnProductDto {
     required this.id,
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     required this.stockAvailable,
     required this.stockReserved,
@@ -205,6 +206,7 @@ class OwnProductDto {
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
+        chatGreeting: asStringOrNull(json['chatGreeting']),
         price: asDouble(json['price']),
         stockAvailable: asInt(json['stockAvailable']),
         stockReserved: asInt(json['stockReserved']),
@@ -235,6 +237,7 @@ class OwnProductDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Precio base en Bs (Decimal como string). Si hay oferta activa, el precio final se calcula con offers[0] (Decimal: llega como string.) Ej.: `5500.5`.
   final double price;
   /// Ej.: `10`.
@@ -281,6 +284,7 @@ class OwnProductDto {
         'id': id,
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': _money(price),
         'stockAvailable': stockAvailable,
         'stockReserved': stockReserved,
@@ -311,6 +315,7 @@ class OwnerProductDto {
     required this.id,
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     required this.stockAvailable,
     required this.stockReserved,
@@ -338,6 +343,7 @@ class OwnerProductDto {
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
+        chatGreeting: asStringOrNull(json['chatGreeting']),
         price: asDouble(json['price']),
         stockAvailable: asInt(json['stockAvailable']),
         stockReserved: asInt(json['stockReserved']),
@@ -367,6 +373,7 @@ class OwnerProductDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Precio base en Bs (Decimal como string). Si hay oferta activa, el precio final se calcula con offers[0] (Decimal: llega como string.) Ej.: `5500.5`.
   final double price;
   /// Ej.: `10`.
@@ -411,6 +418,7 @@ class OwnerProductDto {
         'id': id,
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': _money(price),
         'stockAvailable': stockAvailable,
         'stockReserved': stockReserved,
@@ -440,6 +448,7 @@ class ProductDetailDto {
     required this.id,
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     required this.stockAvailable,
     required this.stockReserved,
@@ -464,6 +473,7 @@ class ProductDetailDto {
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
+        chatGreeting: asStringOrNull(json['chatGreeting']),
         price: asDouble(json['price']),
         stockAvailable: asInt(json['stockAvailable']),
         stockReserved: asInt(json['stockReserved']),
@@ -490,6 +500,7 @@ class ProductDetailDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Precio base en Bs (Decimal como string). Si hay oferta activa, el precio final se calcula con offers[0] (Decimal: llega como string.) Ej.: `5500.5`.
   final double price;
   /// Ej.: `10`.
@@ -527,6 +538,7 @@ class ProductDetailDto {
         'id': id,
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': _money(price),
         'stockAvailable': stockAvailable,
         'stockReserved': stockReserved,
@@ -553,6 +565,7 @@ class ProductListItemDto {
     required this.id,
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     required this.stockAvailable,
     required this.stockReserved,
@@ -577,6 +590,7 @@ class ProductListItemDto {
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
+        chatGreeting: asStringOrNull(json['chatGreeting']),
         price: asDouble(json['price']),
         stockAvailable: asInt(json['stockAvailable']),
         stockReserved: asInt(json['stockReserved']),
@@ -603,6 +617,7 @@ class ProductListItemDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Precio base en Bs (Decimal como string). Si hay oferta activa, el precio final se calcula con offers[0] (Decimal: llega como string.) Ej.: `5500.5`.
   final double price;
   /// Ej.: `10`.
@@ -640,6 +655,7 @@ class ProductListItemDto {
         'id': id,
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': _money(price),
         'stockAvailable': stockAvailable,
         'stockReserved': stockReserved,
@@ -697,6 +713,7 @@ class ProductWithSubcategoryDto {
     required this.id,
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     required this.stockAvailable,
     required this.stockReserved,
@@ -719,6 +736,7 @@ class ProductWithSubcategoryDto {
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
+        chatGreeting: asStringOrNull(json['chatGreeting']),
         price: asDouble(json['price']),
         stockAvailable: asInt(json['stockAvailable']),
         stockReserved: asInt(json['stockReserved']),
@@ -743,6 +761,7 @@ class ProductWithSubcategoryDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Precio base en Bs (Decimal como string). Si hay oferta activa, el precio final se calcula con offers[0] (Decimal: llega como string.) Ej.: `5500.5`.
   final double price;
   /// Ej.: `10`.
@@ -777,6 +796,7 @@ class ProductWithSubcategoryDto {
         'id': id,
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': _money(price),
         'stockAvailable': stockAvailable,
         'stockReserved': stockReserved,
@@ -1059,6 +1079,7 @@ class CreateProductDto {
   const CreateProductDto({
     required this.title,
     required this.description,
+    this.chatGreeting,
     required this.price,
     this.costPrice,
     required this.stockAvailable,
@@ -1075,6 +1096,7 @@ class CreateProductDto {
   final String title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String description;
+  final String? chatGreeting;
   /// Ej.: `5500.5`.
   final double price;
   /// Valor de compra / capital invertido por unidad (Bs). PRIVADO: solo lo ve el dueño de la tienda; no sale en el catálogo. Sirve para calcular la ganancia real (`GET /stores/me/earnings`, `GET /orders/my-sales`). Opcional; `null` lo borra. (Decimal: llega como string.) Ej.: `4200`.
@@ -1097,6 +1119,7 @@ class CreateProductDto {
   Json toJson() => {
         'title': title,
         'description': description,
+        if (chatGreeting != null) 'chatGreeting': chatGreeting,
         'price': price,
         if (costPrice != null) 'costPrice': _money(costPrice) else if (nullFields.contains('costPrice')) 'costPrice': null,
         'stockAvailable': stockAvailable,
@@ -1158,6 +1181,8 @@ class UpdateProductDto {
   const UpdateProductDto({
     this.title,
     this.description,
+    this.chatGreeting,
+    this.clearChatGreeting = false,
     this.price,
     this.costPrice,
     this.stockAvailable,
@@ -1174,6 +1199,8 @@ class UpdateProductDto {
   final String? title;
   /// Ej.: `Teléfono nuevo de 256GB`.
   final String? description;
+  final String? chatGreeting;
+  final bool clearChatGreeting;
   /// Ej.: `5500.5`.
   final double? price;
   /// Valor de compra / capital invertido por unidad (Bs). PRIVADO: solo lo ve el dueño de la tienda; no sale en el catálogo. Sirve para calcular la ganancia real (`GET /stores/me/earnings`, `GET /orders/my-sales`). Opcional; `null` lo borra. (Decimal: llega como string.) Ej.: `4200`.
@@ -1196,6 +1223,7 @@ class UpdateProductDto {
   Json toJson() => {
         if (title != null) 'title': title,
         if (description != null) 'description': description,
+        if (chatGreeting != null || clearChatGreeting) 'chatGreeting': chatGreeting,
         if (price != null) 'price': price,
         if (costPrice != null) 'costPrice': _money(costPrice) else if (nullFields.contains('costPrice')) 'costPrice': null,
         if (stockAvailable != null) 'stockAvailable': stockAvailable,

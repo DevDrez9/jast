@@ -121,6 +121,7 @@ class Product {
   final OfferDetails? activeOffer;
 
   final String description;
+  final String? chatGreeting;
   final List<String> variants;
   final List<ProductVariant> productVariants;
   final bool isNew;
@@ -175,6 +176,7 @@ class Product {
     this.status = ProductStatus.active,
     this.activeOffer,
     this.description = '',
+    this.chatGreeting,
     this.variants = const [],
     this.productVariants = const [],
     this.isNew = false,
@@ -236,6 +238,7 @@ class Product {
     OfferDetails? activeOffer,
     bool clearOffer = false,
     String? description,
+    String? chatGreeting,
     List<String>? variants,
     List<ProductVariant>? productVariants,
     bool? isNew,
@@ -266,6 +269,7 @@ class Product {
       status: status ?? this.status,
       activeOffer: clearOffer ? null : (activeOffer ?? this.activeOffer),
       description: description ?? this.description,
+      chatGreeting: chatGreeting ?? this.chatGreeting,
       variants: variants ?? this.variants,
       productVariants: productVariants ?? this.productVariants,
       isNew: isNew ?? this.isNew,

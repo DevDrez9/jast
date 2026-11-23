@@ -93,6 +93,7 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
     id: asString(j['id']),
     title: asString(j['title']),
     description: asString(j['description']),
+    chatGreeting: asStringOrNull(j['chatGreeting']),
     price: price,
     imageUrls: images.isNotEmpty ? images : [if (cover != null && cover.isNotEmpty) cover],
     sellerId: sellerId,
@@ -130,12 +131,13 @@ OfferDetails? _offerFromCard(double price, Json o) {
 /// CreateProductDto / UpdateProductDto (solo campos declarados: el backend
 /// rechaza propiedades de más). `costPrice` va si hay valor; con
 /// [clearCostPrice] se manda `null` para borrarlo (PATCH).
-Json productToJson(Product p, {bool clearCostPrice = false, bool includeVariantIds = true}) => {
+Json productToJson(Product p, {bool clearCostPrice = false, bool includeVariantIds = true, bool clearChatGreeting = false}) => {
       if (p.productVariants.isNotEmpty) 'variants': [
         for (final variant in p.productVariants) productVariantDtoFrom(variant, includeId: includeVariantIds).toJson(),
       ],
       'title': p.title,
       'description': p.description,
+      if (p.chatGreeting != null || clearChatGreeting) 'chatGreeting': p.chatGreeting,
       'price': p.price,
       'stockAvailable': p.stockAvailable,
       'department': departmentFromLabel(p.department).api,

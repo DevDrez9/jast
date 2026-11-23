@@ -250,6 +250,12 @@ abstract final class CatalogFixtures {
         'id': id,
         'title': title,
         'description': description,
+        if (id == 'p6') ...{
+          'chatGreeting': '¡Hola! Cuéntame qué talla buscas y coordinamos la entrega.',
+          'variants': [
+            {'id': 'mock-p6-m', 'size': 'M', 'stockAvailable': stock},
+          ],
+        },
         'price': price,
         'stockAvailable': stock,
         'stockReserved': reserved,

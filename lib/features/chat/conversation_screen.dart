@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/config/app_env.dart';
+import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
 import '../../core/providers/chat_provider.dart';
 import '../../core/realtime/realtime_events.dart';
@@ -23,6 +24,14 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/status_labels.dart';
 import '../../core/widgets/jota_pressable.dart';
 import 'domain/models/chat_session_model.dart';
+import '../../core/network/api_call.dart';
+import '../../core/network/dto/app_config.dart';
+import '../../core/network/dto/sale_offer.dart';
+import '../../core/providers/catalog_provider.dart';
+import '../../core/providers/sale_offer_provider.dart';
+import '../cart_checkout/presentation/screens/checkout_screen.dart';
+import 'open_chat.dart';
+import 'sale_offer_widgets.dart';
 
 /// Conversación conectada a chatMessagesProvider. En el backend los mensajes
 /// llegan por Socket.io (JWT en handshake.auth.token).
@@ -44,6 +53,29 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   Timer? _handoffPoll;
+  bool _offerBusy = false;
+
+  Future<void> _offerAction(Future<void> Function() action) async {
+    if (_offerBusy) return;
+    setState(() => _offerBusy = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiErrorText(error))));
+    } finally {
+      if (mounted) setState(() => _offerBusy = false);
+    }
+  }
+
+  Future<void> _payOffer(SaleOfferDto offer) async {
+    final intentId = await ref.read(saleOfferActionsProvider).pay(offer);
+    if (!mounted) return;
+    await context.push<void>('/checkout/payment', extra: PaymentArgs(intentId: intentId, chatId: widget.chatId));
+    if (!mounted) return;
+    if (AppEnv.useMock) ref.read(saleOfferActionsProvider).syncMock(widget.chatId);
+    ref.invalidate(chatOffersProvider(widget.chatId));
+    if (AppEnv.useApi) await ref.read(chatSessionsProvider.notifier).load();
+  }
 
   @override
   void initState() {
@@ -61,15 +93,19 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ref.read(chatSessionsProvider.notifier).load(),
         ]);
         if (!mounted) return;
-        _handoffPoll = Timer.periodic(const Duration(seconds: 20), (_) async {
-          if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-          final explicit = GoRouterState.of(context).uri.queryParameters['orderId'];
-          final orderId = explicit ?? ref.read(chatByIdProvider(widget.chatId))?.orderId;
-          if (orderId == null) return;
-          await ref.read(ordersProvider.notifier).loadOrder(orderId);
-          if (mounted && explicit == null) await ref.read(chatSessionsProvider.notifier).load();
-        });
       }
+      _handoffPoll = Timer.periodic(const Duration(seconds: 20), (_) async {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        if (AppEnv.useMock) {
+          ref.read(saleOfferActionsProvider).syncMock(widget.chatId);
+          return;
+        }
+        ref.invalidate(chatOffersProvider(widget.chatId));
+        final explicit = GoRouterState.of(context).uri.queryParameters['orderId'];
+        final orderId = explicit ?? ref.read(chatByIdProvider(widget.chatId))?.orderId;
+        if (orderId != null) await ref.read(ordersProvider.notifier).loadOrder(orderId);
+        if (mounted) await ref.read(chatSessionsProvider.notifier).load();
+      });
       _scrollToBottom(animate: false);
     });
   }
@@ -157,9 +193,21 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         (authState.activeRole == AppRole.seller || authState.activeRole == AppRole.storeManager);
     final chat = ref.watch(chatByIdProvider(widget.chatId));
     final messages = ref.watch(conversationMessagesProvider(widget.chatId));
+    final offers = chat?.productId == null ? null : ref.watch(chatOffersProvider(widget.chatId));
+    final byOfferId = {for (final offer in offers?.value ?? const <SaleOfferDto>[]) offer.id: offer};
+    final active = (offers?.value ?? [if (chat?.activeOffer != null) chat!.activeOffer!]).where(
+      (offer) => (offer.status == SaleOfferStatus.paying && offer.orderId != null) ||
+          (offer.status == SaleOfferStatus.pending && offer.expiresAt.isAfter(DateTime.now())),
+    ).firstOrNull;
+    final productId = chat?.productId;
+    final asStore = chat?.myRole == ChatRole.seller || (AppEnv.useMock && isSeller);
+    final product = asStore && productId != null ? ref.watch(productByIdProvider(productId)) : null;
+    final productDetail = AppEnv.useApi && asStore && productId != null
+        ? ref.watch(productDetailProvider(productId)) : null;
+    final config = ref.watch(appConfigProvider).value ?? AppConfigDto.defaults;
     final query = GoRouterState.of(context).uri.queryParameters;
     final orderId = query['orderId'] ?? chat?.orderId;
-    final handoffRole = query['as'] == 'seller' || chat?.myRole == ChatRole.seller || (chat == null && isSeller)
+    final handoffRole = query['as'] == 'seller' || asStore || (chat == null && isSeller)
         ? HandoffRole.seller : HandoffRole.buyer;
     if (orderId != null) ref.watch(orderLoaderProvider(orderId));
     final order = orderId == null ? null : ref.watch(orderByIdProvider(orderId));
@@ -170,6 +218,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     // Socket: el filtro ocultó un mensaje propio o el servidor respondió `error`.
     ref.listen<AsyncValue<RealtimeEvent>>(realtimeEventsProvider, (_, next) {
       final event = next.value;
+      if (AppEnv.useApi &&
+          ((event is ChatInboxEvent && event.chatSessionId == widget.chatId) ||
+              event is PaymentConfirmedEvent || event is NewPaidOrderEvent)) {
+        ref.invalidate(chatOffersProvider(widget.chatId));
+        if (event is! ChatInboxEvent || event.kind == MessageKind.system) {
+          unawaited(ref.read(chatSessionsProvider.notifier).load());
+        }
+      }
       final text = switch (event) {
         ChatWarningEvent(:final chatSessionId, :final message) when chatSessionId == null || chatSessionId == widget.chatId => message,
         _ => null,
@@ -183,6 +239,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     ref.listen<List<ChatMessage>>(conversationMessagesProvider(widget.chatId), (prev, next) {
       // Solo un mensaje nuevo al final (no los anteriores que se agregan arriba).
       final newAtEnd = next.isNotEmpty && (prev == null || prev.isEmpty || prev.last.id != next.last.id);
+      if (AppEnv.useApi && newAtEnd &&
+          (next.last.kind == MessageKind.saleOffer || next.last.kind == MessageKind.system)) {
+        ref.invalidate(chatOffersProvider(widget.chatId));
+      }
       if ((prev?.length ?? 0) < next.length && newAtEnd) {
         _scrollToBottom();
         // Mensaje entrante mientras la conversación está abierta: ya leído.
@@ -223,8 +283,6 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ],
         ),
         actions: [
-          // La etapa (Nuevo → En negociación → Concretada) la avanza el
-          // backend sola: al 5º mensaje y al pagarse una orden.
           if (!isSeller)
             PopupMenuButton<String>(
               tooltip: 'Más opciones',
@@ -263,6 +321,34 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               title: chat!.productTitle,
               onTap: () => context.push('/product/${chat.productId}', extra: 'chat'),
             ),
+          if (chat?.productId != null && order?.isCoordinated != true)
+            const Padding(
+              padding: EdgeInsets.all(AppSpacing.sm),
+              child: Text(chatPurchaseNotice),
+            ),
+          if (offers?.hasError == true && offers?.value == null)
+            TextButton(
+              onPressed: () => ref.invalidate(chatOffersProvider(widget.chatId)),
+              child: const Text('No se pudieron actualizar las tarjetas. Reintentar'),
+            ),
+          if (asStore && (chat?.stage == ChatStage.consultaNueva || chat?.stage == ChatStage.porConcretar))
+            if (active?.status == SaleOfferStatus.pending)
+              TextButton(
+                onPressed: _offerBusy ? null : () => _offerAction(
+                  () => ref.read(saleOfferActionsProvider).cancel(active!),
+                ),
+                child: const Text('Cancelar tarjeta'),
+              )
+            else if (active == null && chat?.orderId == null)
+              TextButton(
+                onPressed: _offerBusy || product == null || productDetail?.isLoading == true ||
+                    (AppEnv.useApi && offers?.hasValue != true) ? null : () => _offerAction(() async {
+                  final selection = await showSaleOfferSheet(context, product, config);
+                  if (!mounted || selection == null) return;
+                  await ref.read(saleOfferActionsProvider).create(widget.chatId, product, selection.quantity, selection.variant);
+                }),
+                child: const Text('Crear tarjeta de venta'),
+              ),
           Expanded(
             child: messages.isEmpty
                 ? Center(
@@ -281,6 +367,17 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final m = messages[index];
+                      if (m.kind == MessageKind.saleOffer) {
+                        final id = m.meta?['offerId'] ?? m.offer?.id;
+                        final offer = byOfferId[id] ?? m.offer;
+                        if (offer != null) {
+                          return SaleOfferBubble(
+                            offer: offer,
+                            onPay: handoffRole == HandoffRole.buyer && !_offerBusy
+                                ? () => _offerAction(() => _payOffer(offer)) : null,
+                          );
+                        }
+                      }
                       return _Bubble(
                         text: m.text, isMine: m.isMine, time: _time(m.sentAt), kind: m.kind,
                         senderName: m.senderName, meta: m.meta, showDisclaimer: m.showDisclaimer,

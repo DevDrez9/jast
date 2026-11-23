@@ -20,7 +20,6 @@ export 'admin_payment_intents_api.dart';
 export 'admin_plans_api.dart';
 export 'analytics_api.dart';
 export 'auth_api.dart';
-export 'cart_api.dart';
 export 'categories_api.dart';
 export 'chat_api.dart';
 export 'contact_change_api.dart';

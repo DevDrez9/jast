@@ -469,19 +469,13 @@ abstract final class ApiEndpoints {
   static ApiEndpoint adminPlansUpsertOption(String id) => ApiEndpoint(HttpMethod.post, '/admin/plans/$id/options');
   /// DELETE /admin/plans/{id}/options/{optionId} — Desactivar una opción
   static ApiEndpoint adminPlansDeactivateOption(String id, String optionId) => ApiEndpoint(HttpMethod.delete, '/admin/plans/$id/options/$optionId');
-  // ── Cart ──────────────────────────────────────────────────────────────
-  /// GET /cart — Ver mi carrito
-  static const cartGetCart = ApiEndpoint(HttpMethod.get, '/cart');
-  /// POST /cart/items — Agregar producto al carrito
-  static const cartAddItem = ApiEndpoint(HttpMethod.post, '/cart/items');
-  /// PATCH /cart/items/{itemId} — Cambiar la cantidad de un ítem del carrito
-  static ApiEndpoint cartUpdateItem(String itemId) => ApiEndpoint(HttpMethod.patch, '/cart/items/$itemId');
-  /// DELETE /cart/items/{itemId} — Quitar un ítem del carrito
-  static ApiEndpoint cartRemoveItem(String itemId) => ApiEndpoint(HttpMethod.delete, '/cart/items/$itemId');
-  /// POST /cart/quote — Cotizar el carrito (productos + envío) antes de generar el QR
-  static const cartQuote = ApiEndpoint(HttpMethod.post, '/cart/quote');
-  /// POST /cart/checkout — Checkout del carrito: un solo QR con todo (productos + envío)
-  static const cartCheckout = ApiEndpoint(HttpMethod.post, '/cart/checkout');
+  static ApiEndpoint chatOffers(String sessionId, {required HttpMethod method}) =>
+      ApiEndpoint(method, '/chat/sessions/$sessionId/offers');
+  static ApiEndpoint chatCancelOffer(String offerId) =>
+      ApiEndpoint(HttpMethod.post, '/chat/offers/$offerId/cancel');
+  static ApiEndpoint chatPayOffer(String offerId) =>
+      ApiEndpoint(HttpMethod.post, '/chat/offers/$offerId/pay');
+
   // ── Admin ─────────────────────────────────────────────────────────────
   /// GET /admin/users — Listar usuarios
   static const adminGetUsers = ApiEndpoint(HttpMethod.get, '/admin/users');

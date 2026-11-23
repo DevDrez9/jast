@@ -42,51 +42,20 @@ class ChatScreen extends ConsumerWidget {
           ),
         ),
       ),
-      body: isSeller ? const _SellerChatView() : const _BuyerChatView(),
+      body: _ChatStageView(asStore: isSeller),
     );
   }
 }
 
-class _BuyerChatView extends ConsumerWidget {
-  const _BuyerChatView();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final chats = ref.watch(modeChatsProvider);
-
-    if (chats.isEmpty) {
-      return EmptyState(
-        icon: Icons.chat_bubble_outline,
-        title: 'Sin conversaciones',
-        message: 'Cuando escribas a una tienda desde un producto, la conversación aparecerá aquí.',
-        actionText: 'Explorar productos',
-        onAction: () => context.go('/home'),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      itemCount: chats.length,
-      separatorBuilder: (context, index) => const Divider(
-        color: AppColors.border,
-        height: 1,
-        thickness: 1,
-        indent: 80,
-      ),
-      itemBuilder: (context, index) {
-        return _ChatTile(chat: chats[index]);
-      },
-    );
-  }
-}
-
-class _SellerChatView extends ConsumerWidget {
-  const _SellerChatView();
+class _ChatStageView extends ConsumerWidget {
+  const _ChatStageView({required this.asStore});
+  final bool asStore;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
       length: 3,
+      animationDuration: Duration.zero,
       child: Column(
         children: [
           Container(
@@ -98,18 +67,19 @@ class _SellerChatView extends ConsumerWidget {
               // Con «En negociación» las tres pestañas no entran en 360 dp.
               labelPadding: EdgeInsets.symmetric(horizontal: 8),
               tabs: [
-                Tab(text: 'Nuevos'),
+                Tab(text: 'Nuevo'),
                 Tab(text: 'Negociando'),
-                Tab(text: 'Concretadas'),
+                Tab(text: 'Concretado'),
               ],
             ),
           ),
-          const Expanded(
+          Expanded(
             child: TabBarView(
+              physics: const NeverScrollableScrollPhysics(),
               children: [
-                _SellerChatList(tab: SellerChatTab.nuevos),
-                _SellerChatList(tab: SellerChatTab.negociacion),
-                _SellerChatList(tab: SellerChatTab.concretadas),
+                _SellerChatList(tab: SellerChatTab.nuevos, asStore: asStore),
+                _SellerChatList(tab: SellerChatTab.negociacion, asStore: asStore),
+                _SellerChatList(tab: SellerChatTab.concretadas, asStore: asStore),
               ],
             ),
           ),
@@ -122,12 +92,22 @@ class _SellerChatView extends ConsumerWidget {
 class _SellerChatList extends ConsumerWidget {
   final SellerChatTab tab;
 
-  const _SellerChatList({required this.tab});
+  const _SellerChatList({required this.tab, required this.asStore});
+  final bool asStore;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chats = ref.watch(sellerChatsByTabProvider(tab));
 
+    if (chats.isEmpty && !asStore && tab == SellerChatTab.nuevos) {
+      return EmptyState(
+        icon: Icons.chat_bubble_outline,
+        title: 'Sin conversaciones nuevas',
+        message: 'Abre la ficha de un producto para escribirle a la tienda.',
+        actionText: 'Explorar productos',
+        onAction: () => context.go('/home'),
+      );
+    }
     if (chats.isEmpty) {
       return Center(
         child: Text(
@@ -213,7 +193,10 @@ class _ChatTile extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  ChatFilter.preview(chat.preview),
+                  chat.activeOffer != null
+                      ? 'Tarjeta de venta activa'
+                      : chat.isNew && chat.lastMessage.isEmpty
+                          ? 'Consulta nueva' : ChatFilter.preview(chat.preview),
                   style: AppTypography.textTheme.bodyMedium?.copyWith(
                     color: hasUnread ? AppColors.textPrimary : AppColors.textSecondary,
                     fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w400,

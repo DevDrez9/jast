@@ -1,10 +1,13 @@
 import '../../../../core/constants/app_enums.dart';
+import '../../../../core/network/dto/sale_offer.dart';
 
 /// Rol del usuario en la conversación (`myRole` de `GET /chat/sessions`):
 /// comprador, o tienda (dueño o encargado, que comparten la marca de lectura).
 enum ChatRole { buyer, seller }
 
 class ChatSessionModel {
+  final bool isNew;
+  final SaleOfferDto? activeOffer;
   final String id;
 
   /// `myRole`.
@@ -43,10 +46,13 @@ class ChatSessionModel {
     this.lastMessageKind,
     this.lastMessageIsMine = false,
     this.assignedStaffName,
+    this.isNew = false,
+    this.activeOffer,
   });
 
   /// Vista previa de la bandeja: «Tú: …» o «Respuesta automática: …».
   String get preview {
+    if (lastMessageKind == MessageKind.saleOffer) return 'Tarjeta de venta';
     if (lastMessage.isEmpty) return productTitle;
     if (lastMessageIsMine) return 'Tú: $lastMessage';
     if (lastMessageKind == MessageKind.autoReply) return 'Respuesta automática: ${lastMessage.split('\n').first}';
@@ -68,9 +74,15 @@ class ChatSessionModel {
     MessageKind? lastMessageKind,
     bool? lastMessageIsMine,
     String? assignedStaffName,
+    bool? isNew,
+    SaleOfferDto? activeOffer,
+    bool clearActiveOffer = false,
+    bool clearOrder = false,
   }) {
     return ChatSessionModel(
       id: id ?? this.id,
+      isNew: isNew ?? this.isNew,
+      activeOffer: clearActiveOffer ? null : activeOffer ?? this.activeOffer,
       myRole: myRole ?? this.myRole,
       lastMessageKind: lastMessageKind ?? this.lastMessageKind,
       lastMessageIsMine: lastMessageIsMine ?? this.lastMessageIsMine,
@@ -78,7 +90,7 @@ class ChatSessionModel {
       counterpartId: counterpartId ?? this.counterpartId,
       counterpartName: counterpartName ?? this.counterpartName,
       productId: productId ?? this.productId,
-      orderId: orderId ?? this.orderId,
+      orderId: clearOrder ? null : orderId ?? this.orderId,
       productTitle: productTitle ?? this.productTitle,
       lastMessage: lastMessage ?? this.lastMessage,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
@@ -90,6 +102,9 @@ class ChatSessionModel {
   factory ChatSessionModel.fromJson(Map<String, dynamic> json) {
     return ChatSessionModel(
       id: json['id'] as String? ?? '',
+      isNew: json['isNew'] == true,
+      activeOffer: json['activeOffer'] is Map<String, dynamic>
+          ? SaleOfferDto.fromJson(json['activeOffer'] as Map<String, dynamic>) : null,
       counterpartId: json['counterpartId'] as String? ?? '',
       counterpartName: json['counterpartName'] as String? ?? '',
       productId: json['productId'] as String?,
@@ -109,6 +124,7 @@ class ChatSessionModel {
 
 /// Mensaje de una conversación. En el backend llega por Socket.io.
 class ChatMessage {
+  final SaleOfferDto? offer;
   final String id;
   final String text;
   final bool isMine;
@@ -132,6 +148,7 @@ class ChatMessage {
     this.kind = MessageKind.buyer,
     this.senderName,
     this.meta,
+    this.offer,
     this.showDisclaimer = false,
     this.strikes,
   });

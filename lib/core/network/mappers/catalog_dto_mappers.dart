@@ -97,6 +97,7 @@ Product _product({
   required String id,
   required String title,
   required String description,
+  String? chatGreeting,
   required double price,
   required int stockAvailable,
   required List<String> imageUrls,
@@ -121,6 +122,7 @@ Product _product({
     id: id,
     title: title,
     description: description,
+    chatGreeting: chatGreeting,
     price: price,
     imageUrls: imageUrls,
     sellerId: sellerId,
@@ -199,7 +201,7 @@ extension HomeFeaturedItemDtoMapper on HomeFeaturedItemDto {
 extension ProductDetailDtoMapper on ProductDetailDto {
   Product toDomain() => _product(
         sellerFollowersCount: seller.followersCount,
-        id: id, title: title, description: description, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: offers,
       );
@@ -210,7 +212,7 @@ extension ProductDetailDtoMapper on ProductDetailDto {
 /// `Product.profitWith`, con la misma fórmula que el backend).
 extension OwnProductDtoMapper on OwnProductDto {
   Product toDomain() => _product(
-        id: id, title: title, description: description, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: offers,
         costPrice: costPrice, commissionPercentage: commissionPercentage,
@@ -220,7 +222,7 @@ extension OwnProductDtoMapper on OwnProductDto {
 /// Respuesta de `DELETE /products/:id` y `PATCH /products/:id/status`.
 extension ProductWithSubcategoryDtoMapper on ProductWithSubcategoryDto {
   Product toDomain() => _product(
-        id: id, title: title, description: description, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: const [],
       );
@@ -230,7 +232,7 @@ extension ProductWithSubcategoryDtoMapper on ProductWithSubcategoryDto {
 /// `costPrice` y la ganancia por unidad).
 extension OwnerProductDtoMapper on OwnerProductDto {
   Product toDomain() => _product(
-        id: id, title: title, description: description, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: const [],
         costPrice: costPrice, commissionPercentage: commissionPercentage,
@@ -249,6 +251,7 @@ ProductVariantDto productVariantDtoFrom(ProductVariant variant, {bool includeId 
 CreateProductDto createProductDtoFrom(Product p) => CreateProductDto(
       title: p.title,
       description: p.description,
+      chatGreeting: p.chatGreeting,
       price: p.price,
       stockAvailable: p.stockAvailable,
       department: _departmentFromLabel(p.department),
@@ -262,8 +265,10 @@ CreateProductDto createProductDtoFrom(Product p) => CreateProductDto(
 
 /// Producto (de la app) → `UpdateProductDto` (manda todos los campos editables).
 UpdateProductDto updateProductDtoFrom(Product p) => UpdateProductDto(
+      clearChatGreeting: p.chatGreeting == null,
       title: p.title,
       description: p.description,
+      chatGreeting: p.chatGreeting,
       price: p.price,
       stockAvailable: p.stockAvailable,
       department: _departmentFromLabel(p.department),

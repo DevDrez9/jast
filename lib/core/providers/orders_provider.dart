@@ -40,7 +40,6 @@ import '../realtime/realtime_events.dart';
 import '../utils/formatters.dart';
 import '../utils/status_labels.dart';
 import '../../features/logistics/data/delivery_repository.dart' show deliveryReportByQueryProvider;
-import 'cart_provider.dart';
 import 'catalog_provider.dart';
 import 'chat_provider.dart';
 import 'featured_provider.dart';
@@ -73,6 +72,14 @@ String get currentBuyerKey => AppEnv.useApi ? (Session.buyerId ?? '') : kCurrent
 
 /// v4: tarifa de servicio por producto distinto (`SERVICE_FEE_PER_PRODUCT`).
 const double kServiceFeePerProduct = 1;
+
+String? _validateSize(Product product, String? size) {
+  final sizes = product.sizes;
+  if (sizes.isEmpty) return size == null ? null : '"${product.title}" no tiene tallas';
+  if (size == null || size.trim().isEmpty) return 'Elige una talla de "${product.title}"';
+  if (!sizes.contains(size)) return 'La talla $size no existe para "${product.title}"';
+  return null;
+}
 
 /// Vigencia del QR (backend: 15 min).
 const Duration kOrderQrLifetime = Duration(minutes: 5);
@@ -258,11 +265,20 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
   }
 
   /// Reserva (delta negativo) o devuelve (delta positivo) stock.
-  void _adjustStock(String productId, int delta) {
+  void _adjustStock(String productId, int delta, {String? size}) {
     final products = _ref.read(productsProvider);
     for (final p in products) {
       if (p.id == productId) {
-        _ref.read(productsProvider.notifier).update(p.copyWith(stockAvailable: p.stockAvailable + delta));
+        final variants = size == null ? p.productVariants : [
+          for (final variant in p.productVariants)
+            if (variant.size == size)
+              ProductVariant(id: variant.id, size: variant.size, price: variant.price,
+                stockAvailable: variant.stockAvailable + delta)
+            else variant,
+        ];
+        _ref.read(productsProvider.notifier).update(p.copyWith(
+          stockAvailable: p.stockAvailable + delta, productVariants: variants,
+        ));
         return;
       }
     }
@@ -316,7 +332,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
   }
 
   CheckoutQuote _buildQuote(List<PurchaseLine> lines, Address? address,
-      [DeliveryType deliveryType = DeliveryType.standard, ReceptionWindow? reception, String? liveId]) {
+      [DeliveryType deliveryType = DeliveryType.standard, ReceptionWindow? reception, String? liveId, double? saleOfferServiceFee]) {
     final auth = _ref.read(authProvider);
     final isSeller = auth is AuthAuthenticated && auth.isSeller;
     final errors = <QuoteError>[];
@@ -327,7 +343,9 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
     final valid = <PurchaseLine>[];
     for (final l in lines) {
       final current = _liveProduct(l.product.id);
-      final p = liveId == null || current == null
+      final p = saleOfferServiceFee != null
+          ? (current ?? l.product).copyWith(price: l.product.price, clearOffer: true)
+          : liveId == null || current == null
           ? current ?? (liveId == null ? l.product : l.product.copyWith(
               stockAvailable: _ref.read(mockLiveStockProvider)[l.product.id],
             ))
@@ -337,7 +355,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
         problem = 'No puedes comprar tu propio producto';
       } else if (p.status != ProductStatus.active || (liveId != null && !p.purchasable)) {
         problem = '"${p.title}" no está disponible para compra';
-      } else if (validateSize(p, l.size) case final sizeError?) {
+      } else if (_validateSize(p, l.size) case final sizeError?) {
         problem = sizeError;
       } else if ((unitsByProduct[p.id] ?? 0) > p.stockAvailable) {
         problem = 'Stock insuficiente para "${p.title}"';
@@ -360,7 +378,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
             sellerId: entry.key,
             storeName: CatalogMockData.sellerOf(entry.key)?.storeName ?? 'Tienda',
             itemsAmount: entry.value,
-            serviceFeeAmount: config.serviceFeeTiers.firstWhere(
+            serviceFeeAmount: saleOfferServiceFee ?? config.serviceFeeTiers.firstWhere(
               (tier) => tier.upTo == null || entry.value <= tier.upTo!,
             ).fee.toDouble(),
           ),
@@ -473,15 +491,15 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
   CheckoutResult checkout({
     required List<PurchaseLine> lines,
     required Address? address,
-    bool fromCart = false,
     DeliveryType deliveryType = DeliveryType.standard,
     ReceptionWindow? reception,
     String? liveId,
+    double? saleOfferServiceFee,
   }) {
-    if (lines.isEmpty) return const CheckoutResult(error: 'El carrito está vacío');
+    if (lines.isEmpty) return const CheckoutResult(error: 'No hay productos para comprar');
     final addressError = address == null ? null : addressProblem(address);
     if (addressError != null) return CheckoutResult(error: addressError);
-    final quote = _buildQuote(lines, address, deliveryType, reception, liveId);
+    final quote = _buildQuote(lines, address, deliveryType, reception, liveId, saleOfferServiceFee);
     if (!quote.canCheckout) {
       return CheckoutResult(
         error: quote.errors.isNotEmpty
@@ -593,19 +611,15 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
     }
     state = [...orders, ...state];
     for (final l in quote.items) {
-      _adjustStock(l.product.id, -l.quantity);
+      _adjustStock(l.product.id, -l.quantity, size: l.size);
       // La compra vincula (o crea) el chat comprador-tienda del producto.
-      _ref.read(chatSessionsProvider.notifier).openOrCreate(
-            counterpartId: l.product.sellerId,
-            counterpartName: CatalogMockData.sellerOf(l.product.sellerId)?.storeName ?? 'Tienda',
-            productId: l.product.id,
-            productTitle: l.product.title,
-          );
-    }
-    if (fromCart) {
-      final cart = _ref.read(cartProvider.notifier);
-      for (final l in quote.items) {
-        cart.removeLine(l.product.id, l.size);
+      if (saleOfferServiceFee == null) {
+        _ref.read(chatSessionsProvider.notifier).openOrCreate(
+              counterpartId: l.product.sellerId,
+              counterpartName: CatalogMockData.sellerOf(l.product.sellerId)?.storeName ?? 'Tienda',
+              productId: l.product.id,
+              productTitle: l.product.title,
+            );
       }
     }
     return CheckoutResult(intent: intent, orders: orders, shipments: shipments);
@@ -698,7 +712,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
       if (!o.isAwaitingPayment) continue;
       _replace(o.copyWith(paymentStatus: PaymentStatus.refunded));
       for (final i in o.items) {
-        _adjustStock(i.product.id, i.quantity);
+        _adjustStock(i.product.id, i.quantity, size: i.size);
       }
     }
   }
@@ -785,7 +799,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
     }
     if (intent.purpose == PaymentPurpose.checkout) {
       for (final o in _ordersOfIntent(intent.id)) {
-        _adjustStock(o.items.first.product.id, -o.unitCount);
+        _adjustStock(o.items.first.product.id, -o.unitCount, size: o.items.first.size);
       }
       state = [
         for (final o in state) o.paymentIntentId == intent.id ? o.copyWith(paymentStatus: PaymentStatus.awaitingQr) : o,
@@ -1266,7 +1280,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
         }
         _replace(o.copyWith(paymentStatus: PaymentStatus.refunded));
         for (final i in o.items) {
-          _adjustStock(i.product.id, i.quantity);
+          _adjustStock(i.product.id, i.quantity, size: i.size);
         }
         if (intent != null) _addRefund(intent, refund);
       case ResolutionAction.partialRefund:
@@ -1519,7 +1533,7 @@ class OrdersNotifier extends StateNotifier<List<Order>> {
     final refund = result['paymentStatus'] == 'REFUNDED';
     if (refund) {
       for (final item in order.items) {
-        _adjustStock(item.product.id, item.quantity);
+        _adjustStock(item.product.id, item.quantity, size: item.size);
       }
     }
     final updated = order.copyWith(

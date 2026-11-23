@@ -41,7 +41,6 @@ import '../../features/lives/presentation/seller/live_host_screen.dart';
 import '../../features/lives/presentation/seller/live_summary_screen.dart';
 
 // Cart & Checkout
-import '../../features/cart_checkout/presentation/screens/cart_screen.dart';
 import '../../features/cart_checkout/presentation/screens/my_purchases_screen.dart';
 import '../../features/cart_checkout/presentation/screens/my_sales_screen.dart';
 import '../../features/cart_checkout/presentation/screens/checkout_screen.dart';
@@ -470,11 +469,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) => PendingHandoffScreen(initialRole: state.uri.queryParameters['role']),
       ),
-      GoRoute(path: '/cart', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CartScreen()),
+      GoRoute(path: '/cart', redirect: (_, _) => '/home'),
+      GoRoute(path: '/cart/checkout', redirect: (_, _) => '/home'),
       GoRoute(
         path: '/checkout',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => CheckoutScreen(buyNow: state.extra is BuyNowRequest ? state.extra as BuyNowRequest : null),
+        redirect: (_, state) => switch (state.extra) {
+          BuyNowRequest(:final liveId) when liveId != null && liveId.isNotEmpty => null,
+          BuyNowRequest(:final product) => '/product/${Uri.encodeComponent(product.id)}',
+          _ => '/home',
+        },
+        builder: (context, state) => CheckoutScreen(buyNow: state.extra as BuyNowRequest),
       ),
       GoRoute(
         path: '/checkout/payment',

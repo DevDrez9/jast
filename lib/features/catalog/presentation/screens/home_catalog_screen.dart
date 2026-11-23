@@ -10,7 +10,6 @@ import '../../../../core/auth/auth_state.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../lives/presentation/seller/seller_live_access.dart';
 import '../../../../core/auth/require_login.dart';
-import '../../../../core/providers/cart_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/utils/status_labels.dart';
 import '../../../../core/providers/home_location_provider.dart';
@@ -159,7 +158,6 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
         title: _SearchBar(controller: _searchController, onChanged: _onSearchChanged),
         actions: const [
           _NotificationsAction(),
-          _CartAction(),
           SizedBox(width: AppSpacing.xs),
         ],
       ),
@@ -379,33 +377,6 @@ class _NotificationsAction extends ConsumerWidget {
           isLabelVisible: unread > 0,
           label: Text(unread > 9 ? '9+' : '$unread'),
           child: const Icon(Icons.notifications_outlined, color: AppColors.textPrimary),
-        ),
-      ),
-    );
-  }
-}
-
-class _CartAction extends ConsumerWidget {
-  const _CartAction();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final logged = ref.watch(authProvider) is AuthAuthenticated;
-    final count = logged ? ref.watch(cartCountProvider) : 0;
-    return IconButton(
-      tooltip: 'Carrito',
-      onPressed: () async {
-        if (await requireLogin(context, ref, reason: 'Inicia sesión para ver tu carrito y comprar.') && context.mounted) {
-          context.push('/cart');
-        }
-      },
-      icon: BumpOnIncrease(
-        value: count,
-        child: Badge(
-          isLabelVisible: count > 0,
-          backgroundColor: AppColors.primary,
-          label: Text(count > 9 ? '9+' : '$count'),
-          child: const Icon(Icons.shopping_cart_outlined, color: AppColors.textPrimary),
         ),
       ),
     );

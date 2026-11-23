@@ -612,7 +612,7 @@ PaymentIntentDetail _checkoutDetail({
   required String buyerName,
   ProductOf? productOf,
 }) {
-  final intent = paymentIntent.toDomain(qrImage: qrData.qrImageBase64);
+  final intent = paymentIntent.toDomain(qrImage: qrData.qrImageBase64.isEmpty ? null : qrData.qrImageBase64);
   final types = {for (final s in shipments) s.id: s.deliveryType};
   return PaymentIntentDetail(
     intent: intent,

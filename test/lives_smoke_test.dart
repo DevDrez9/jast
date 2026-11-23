@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
+import 'package:jota_store/core/storage/storage_provider.dart';
 import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_buyer_overlay.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_glass.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
@@ -14,6 +16,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> openLive(WidgetTester tester, Size size) async {
+    final prefs = await SharedPreferences.getInstance();
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     tester.view.systemGestureInsets = const FakeViewPadding(
@@ -23,6 +26,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
         child: MaterialApp(
           home: LiveFeedScreen(initialId: MockSeeds.lives.first.id),
         ),
@@ -47,6 +51,84 @@ void main() {
       (widget) => widget is Semantics && widget.properties.selected == true,
     ),
   );
+
+  void expectRoomSurfaces(WidgetTester tester, {required bool open}) {
+    final comments = tester
+        .widget<LiveRoomComposer>(find.byType(LiveRoomComposer))
+        .commentsProgress! as AnimationController;
+    final panel = tester.widget<AnimatedBuilder>(
+      find.descendant(
+        of: find.byKey(const ValueKey('live-side-panel')),
+        matching: find.byType(AnimatedBuilder),
+      ).first,
+    ).animation as AnimationController;
+    for (final controller in [comments, panel]) {
+      expect(controller.value, open ? 1.0 : 0.0);
+      expect(controller.isAnimating, isFalse);
+    }
+    final count = open ? findsOneWidget : findsNothing;
+    expect(find.byType(LiveComments), count);
+    expect(find.byType(LiveRoomStoreCard), count);
+    expect(find.text('Regalos').hitTestable(), count);
+  }
+
+  testWidgets('las salas y una nueva entrada restauran las superficies', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
+    const size = Size(932, 430);
+    await openLive(tester, size);
+    final first = currentLive(tester);
+
+    await tester.tap(find.text('Regalos'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Ocultar panel'));
+    await tester.tap(find.byTooltip('Ocultar comentarios'));
+    final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+    pages.jumpToPage(1);
+    await tester.pump();
+    expect(currentLive(tester), isNot(first));
+    expectRoomSurfaces(tester, open: false);
+
+    // La sala montó cerrada y su zona de reapertura cede el arrastre vertical.
+    await tester.timedDragFrom(
+      const Offset(64, 150),
+      const Offset(0, 260),
+      const Duration(milliseconds: 450),
+    );
+    await finishMotion(tester);
+    expect(currentLive(tester), first);
+    expectRoomSurfaces(tester, open: false);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    expect(prefs.getBool('live_viewer_comments_open'), isFalse);
+    expect(prefs.getBool('live_viewer_panel_open'), isFalse);
+    expect(prefs.getString('live_viewer_panel_tab'), 'gifts');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openLive(tester, size);
+    expectRoomSurfaces(tester, open: false);
+
+    tester.view.physicalSize = const Size(430, 780);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live-side-panel')), findsNothing);
+    tester.view.physicalSize = size;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live-side-panel')), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pump();
+    expectRoomSurfaces(tester, open: false);
+
+    await tester.tap(find.byTooltip('Abrir panel de catálogo y regalos'));
+    await tester.tap(find.byTooltip('Mostrar comentarios'));
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(1);
+    await tester.pump();
+    expect(currentLive(tester), isNot(first));
+    expectRoomSurfaces(tester, open: true);
+    expect(selectedTab('Regalos'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final size in [
     const Size(360, 780),
@@ -145,6 +227,10 @@ void main() {
       );
       await finishMotion(tester);
       expect(currentLive(tester), first);
+      expectRoomSurfaces(tester, open: false);
+      await tester.tap(find.byTooltip('Abrir panel de catálogo y regalos'));
+      await tester.tap(find.byTooltip('Mostrar comentarios'));
+      await finishMotion(tester);
     }
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -172,7 +258,7 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       expect(store, findsNothing);
       expect(find.text('En vivo'), findsOneWidget);
-      expect(find.byTooltip('Carrito').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Carrito'), findsNothing);
       await tester.tap(find.byTooltip('Mostrar comentarios'));
       await finishMotion(tester);
       expect(find.byType(LiveComments), findsOneWidget);
@@ -220,7 +306,7 @@ void main() {
       );
       await finishMotion(tester);
       expect(currentLive(tester), isNot(first));
-      expect(selectedTab('Catálogo'), findsOneWidget);
+      expect(selectedTab('Regalos'), findsOneWidget);
       expect(find.textContaining('Desliza ↑ otro live'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

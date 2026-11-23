@@ -36,6 +36,8 @@ extension ChatSessionListItemDtoMapper on ChatSessionListItemDto {
       lastMessageIsMine: last?.senderId != null && last?.senderId == myUserId,
       unread: unreadCount,
       stage: stage,
+      isNew: isNew,
+      activeOffer: activeOffer,
       assignedStaffName: assignedStaff?.displayName,
     );
   }
@@ -55,6 +57,7 @@ extension MessageEntityMapper on MessageEntity {
         isMine: senderId != null && senderId == myUserId,
         sentAt: createdAt,
         meta: meta,
+        offer: offer,
         showDisclaimer: showDisclaimer || flaggedByFilter,
         strikes: strikes,
         kind: kind,

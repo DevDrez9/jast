@@ -15,13 +15,22 @@ class SkeletonPulse extends StatefulWidget {
 
 class _SkeletonPulseState extends State<SkeletonPulse>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
+  // Se crea en initState (no `late` perezoso): con movimiento reducido el
+  // build nunca lo usa y crearlo recién en dispose() falla porque el widget ya
+  // está desactivado.
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
 
-  late final Animation<double> _opacity = Tween<double>(begin: 0.55, end: 1.0)
-      .animate(CurvedAnimation(parent: _controller, curve: AppMotion.easeInOut));
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+    _opacity = Tween<double>(begin: 0.55, end: 1.0)
+        .animate(CurvedAnimation(parent: _controller, curve: AppMotion.easeInOut));
+  }
 
   @override
   void dispose() {

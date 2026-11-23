@@ -11,6 +11,7 @@ import '../../constants/enum_codec.dart';
 import '../api_client.dart';
 import '../api_endpoints.dart';
 import '../dto/dto.dart';
+import '../dto/sale_offer.dart';
 import '../json_utils.dart';
 
 final chatApiProvider = Provider<ChatApi>((ref) => ChatApi(ref.watch(apiClientProvider)));
@@ -19,6 +20,23 @@ final chatApiProvider = Provider<ChatApi>((ref) => ChatApi(ref.watch(apiClientPr
 class ChatApi {
   ChatApi(this._api);
   final ApiClient _api;
+
+  Future<SaleOfferDto> createOffer(String sessionId, int quantity, {String? variantId}) async =>
+      SaleOfferDto.fromJson(asJson(await _api.send(ApiEndpoints.chatOffers(sessionId, method: HttpMethod.post), data: {
+        'quantity': quantity,
+        if (variantId != null) 'variantId': variantId,
+      })));
+
+  Future<List<SaleOfferDto>> offers(String sessionId) async => [
+    for (final item in asJsonList(await _api.send(ApiEndpoints.chatOffers(sessionId, method: HttpMethod.get))))
+      SaleOfferDto.fromJson(item),
+  ];
+
+  Future<SaleOfferDto> cancelOffer(String offerId) async =>
+      SaleOfferDto.fromJson(asJson(await _api.send(ApiEndpoints.chatCancelOffer(offerId))));
+
+  Future<OrderWithQrDto> payOffer(String offerId) async =>
+      OrderWithQrDto.fromSaleOfferJson(asJson(await _api.send(ApiEndpoints.chatPayOffer(offerId))));
 
   Future<MessageEntity> sendLocation(String id, {required double lat, required double lng, String? label}) async =>
       MessageEntity.fromJson(asJson(await _api.post('/chat/$id/location', data: {

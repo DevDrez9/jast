@@ -13,6 +13,7 @@ import '../mock/mock_seeds.dart';
 import '../network/api/chat_api.dart';
 import '../network/api_call.dart';
 import '../network/dto/dto.dart';
+import '../network/dto/sale_offer.dart';
 import '../network/mappers/social_dto_mappers.dart';
 import '../realtime/realtime_events.dart';
 import '../realtime/socket_service.dart';
@@ -116,10 +117,6 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         error: null,
       );
     }
-    for (final chat in state) {
-      final sameProduct = productId == null || chat.productId == productId;
-      if (chat.counterpartId == counterpartId && sameProduct) return (id: chat.id, error: null);
-    }
     // La tienda inicia el chat desde la venta (`{ orderId }`, orden pagada).
     if (_actingAsStore) {
       if (orderId == null || orderId.isEmpty) {
@@ -139,6 +136,9 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     try {
       final session = await _api.createSession(CreateChatSessionDto(productId: productId));
       await load();
+      if (mounted && session.isNew) {
+        state = [for (final chat in state) if (chat.id == session.id) chat.copyWith(isNew: true) else chat];
+      }
       return (id: session.id, error: null);
     } catch (e) {
       return (id: null, error: apiErrorText(e));
@@ -148,6 +148,30 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   bool get _actingAsStore {
     final auth = _ref.read(authProvider);
     return auth is AuthAuthenticated && (auth.activeRole == AppRole.seller || auth.activeRole == AppRole.storeManager);
+  }
+
+  void applyMockOffer(SaleOfferDto offer, {bool created = false, bool clearOrder = false}) {
+    final active = offer.status == SaleOfferStatus.pending || offer.status == SaleOfferStatus.paying;
+    state = [
+      for (final chat in state)
+        if (chat.id == offer.chatSessionId)
+          chat.copyWith(
+            activeOffer: offer,
+            clearActiveOffer: !active,
+            orderId: offer.orderId,
+            clearOrder: clearOrder,
+            stage: created ? ChatStage.porConcretar : chat.stage,
+            lastMessageKind: created ? MessageKind.saleOffer : null,
+            lastMessageAt: created ? offer.createdAt : null,
+          )
+        else chat,
+    ];
+    if (created) {
+      _ref.read(chatMessagesProvider.notifier).add(
+        offer.chatSessionId, 'Tarjeta de venta', isMine: true,
+        kind: MessageKind.saleOffer, offer: offer, meta: {'offerId': offer.id},
+      );
+    }
   }
 
   /// Mensaje que llegó por el socket (`newMessage`, `inboxMessage`,
@@ -167,6 +191,10 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         if (c.id == m.chatSessionId)
           c.copyWith(
             lastMessage: m.content,
+            activeOffer: m.offer,
+            stage: c.stage == ChatStage.consultaNueva &&
+                (m.offer != null || m.kind == MessageKind.seller || m.kind == MessageKind.staff)
+                ? ChatStage.porConcretar : c.stage,
             lastMessageAt: m.createdAt,
             lastMessageKind: m.kind,
             lastMessageIsMine: mine,
@@ -187,7 +215,10 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   }) {
     for (final chat in state) {
       final sameProduct = productId == null || chat.productId == productId;
-      if (chat.counterpartId == counterpartId && sameProduct) return chat.id;
+      if (chat.counterpartId == counterpartId && sameProduct &&
+          (chat.stage == ChatStage.consultaNueva || chat.stage == ChatStage.porConcretar)) {
+        return chat.id;
+      }
     }
     final id = 'chat_${DateTime.now().millisecondsSinceEpoch}';
     state = [
@@ -201,6 +232,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         lastMessageAt: DateTime.now(),
         unread: 0,
         stage: ChatStage.consultaNueva,
+        isNew: true,
       ),
       ...state,
     ];
@@ -219,6 +251,8 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   /// Texto del AUTO_REPLY: saludo + precio, oferta, stock, tallas, medidas y
   /// envío estimado a la dirección predeterminada.
   String? _autoReplyFor(String sellerId, String? productId) {
+    final productGreeting = productId == null ? null : _ref.read(productByIdProvider(productId))?.chatGreeting;
+    if (productGreeting != null && productGreeting.trim().isNotEmpty) return productGreeting;
     final isMine = sellerId == CatalogMockData.currentSellerId;
     final profile = _ref.read(storeProfileProvider);
     // Mock: la tienda propia usa su configuración; TechZone, MacCenter y
@@ -322,7 +356,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
           kind: kind,
           forStore: kind == MessageKind.buyer,
         ));
-    _advanceStageByCount(chatId);
+    _advanceAfterStoreReply(chatId, kind);
 
     String? warning;
     if (hiddenReason != null) {
@@ -347,22 +381,20 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
       Timer(const Duration(seconds: 2), () {
         if (!mounted) return;
         final reply = 'Hola, soy de ${chat?.counterpartName ?? 'la tienda'}. Sí, lo tenemos. '
-            'Puedes pagarlo con QR en Jast y te lo lleva un repartidor.';
+            'Coordinemos la entrega por aquí y te envío la tarjeta para pagar en Jast.';
         messages.add(chatId, reply, isMine: false, kind: MessageKind.staff, senderName: 'Rodrigo');
         _touch(chatId, reply, incrementUnread: true, kind: MessageKind.staff);
         state = [for (final c in state) c.id == chatId ? c.copyWith(assignedStaffName: 'Rodrigo Aliaga') : c];
         _ref.read(realtimeBusProvider).emit(ChatInboxEvent(chatSessionId: chatId, content: reply, kind: MessageKind.staff));
-        _advanceStageByCount(chatId);
+        _advanceAfterStoreReply(chatId, MessageKind.staff);
       });
     }
     return warning;
   }
 
-  /// CONSULTA_NUEVA → POR_CONCRETAR al 5º mensaje. Solo avanza.
-  void _advanceStageByCount(String chatId) {
-    final count = _ref.read(chatMessagesProvider.notifier).messagesOf(chatId).length;
-    final chat = byId(chatId);
-    if (chat != null && chat.stage == ChatStage.consultaNueva && count >= 5) {
+  void _advanceAfterStoreReply(String chatId, MessageKind kind) {
+    if ((kind == MessageKind.seller || kind == MessageKind.staff) &&
+        byId(chatId)?.stage == ChatStage.consultaNueva) {
       _setStage(chatId, ChatStage.porConcretar);
     }
   }
@@ -370,8 +402,11 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   /// Al pagarse una orden (HELD_IN_ESCROW) el chat de ese producto pasa a
   /// VENTA_CONCLUIDA.
   void markSaleConcluded(String sellerId, String productId, {String? orderId}) {
+    final linkedId = orderId == null ? null : state.where((chat) => chat.orderId == orderId).firstOrNull?.id;
     for (final chat in state) {
-      if (chat.counterpartId == sellerId && chat.productId == productId) {
+      if (linkedId != null ? chat.id == linkedId :
+          chat.counterpartId == sellerId && chat.productId == productId &&
+          (chat.stage == ChatStage.consultaNueva || chat.stage == ChatStage.porConcretar)) {
         _setStage(chat.id, ChatStage.ventaConcluida);
         if (orderId != null) {
           state = [for (final item in state) if (item.id == chat.id) item.copyWith(orderId: orderId) else item];
@@ -525,7 +560,7 @@ class ChatMessagesNotifier extends StateNotifier<Map<String, List<ChatMessage>>>
     }
   }
 
-  void add(String chatId, String text, {required bool isMine, MessageKind kind = MessageKind.buyer, String? senderName, Map<String, dynamic>? meta}) {
+  void add(String chatId, String text, {required bool isMine, MessageKind kind = MessageKind.buyer, String? senderName, Map<String, dynamic>? meta, SaleOfferDto? offer}) {
     final message = ChatMessage(
       id: '${chatId}_${DateTime.now().microsecondsSinceEpoch}',
       text: text,
@@ -534,6 +569,7 @@ class ChatMessagesNotifier extends StateNotifier<Map<String, List<ChatMessage>>>
       kind: kind,
       senderName: senderName,
       meta: meta,
+      offer: offer,
     );
     state = {
       ...state,

@@ -7,7 +7,6 @@ import '../constants/app_enums.dart';
 import '../network/api/admin_orders_api.dart';
 import '../network/api_call.dart';
 import '../network/dto/dto.dart';
-import 'cart_provider.dart';
 import 'catalog_provider.dart';
 import 'notifications_provider.dart';
 import 'store_provider.dart';
@@ -17,7 +16,7 @@ typedef ModerationResult = ({String? error, ProductStatus? status});
 
 /// Moderación de publicaciones del admin:
 /// `PATCH /admin/products/:id/status { status: BANNED | ACTIVE, reason }`.
-/// - BANNED: sale del catálogo, del buscador y de los carritos; la tienda no
+/// - BANNED: sale del catálogo, y del buscador; la tienda no
 ///   lo puede reactivar. Las órdenes ya pagadas siguen normal.
 /// - ACTIVE (solo desde BANNED): vuelve a publicarse si la tienda cumple
 ///   (KYC, cuenta bancaria, cupo); si no, queda PAUSED.
@@ -44,7 +43,6 @@ class ProductModeration {
               AdminProductStatusDto(status: ban ? ProductStatus.banned : ProductStatus.active, reason: text),
             );
         products.update(product.copyWith(status: dto.status));
-        if (dto.status == ProductStatus.banned) _ref.read(cartProvider.notifier).dropProduct(product.id);
         return (error: null, status: dto.status);
       } catch (e) {
         return (error: apiErrorText(e), status: null);
@@ -62,7 +60,6 @@ class ProductModeration {
         ? ProductStatus.banned
         : (mine && !_ref.read(hasBankAccountProvider) ? ProductStatus.paused : ProductStatus.active);
     products.update(product.copyWith(status: next));
-    if (ban) _ref.read(cartProvider.notifier).dropProduct(product.id);
     if (mine) {
       _ref.read(notificationsProvider.notifier).notify(
             ban ? 'Publicación dada de baja' : 'Publicación restituida',

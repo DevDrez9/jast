@@ -1366,6 +1366,23 @@ class OrderWithQrDto {
     required this.orders,
   });
 
+  factory OrderWithQrDto.fromSaleOfferJson(Json json) {
+    if (json['orders'] is List) return OrderWithQrDto.fromJson(json);
+    final intent = asJson(json['paymentIntent']);
+    return OrderWithQrDto.fromJson({
+      ...json,
+      'fulfillmentMode': 'COORDINATED',
+      'orders': [
+        if (json['order'] is Map)
+          {'fulfillmentMode': 'COORDINATED', ...asJson(json['order'])},
+      ],
+      'qrData': json['qrData'] ?? {
+        'qrImageBase64': intent['qrCodeUrl'],
+        'expirationDate': intent['qrExpiresAt'],
+      },
+    });
+  }
+
   factory OrderWithQrDto.fromJson(Json json) => OrderWithQrDto(
         fulfillmentMode: asStringOrNull(json['fulfillmentMode']) ?? 'PLATFORM_DELIVERY',
         paymentIntent: PaymentIntentEntity.fromJson(asJson(json['paymentIntent'])),

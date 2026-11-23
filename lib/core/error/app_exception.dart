@@ -5,6 +5,13 @@ abstract class AppException implements Exception {
 
   AppException(this.message, {this.statusCode, this.errorDetails});
 
+  String? get code {
+    final details = errorDetails;
+    return details is Map ? details['code']?.toString() : null;
+  }
+
+  bool get isMarketplaceChatOnly => statusCode == 400 && code == 'MARKETPLACE_CHAT_ONLY';
+
   @override
   String toString() {
     return message;

@@ -11,25 +11,19 @@ import '../network/dto/dto.dart';
 import 'commerce_models.dart';
 import 'paged.dart';
 
-/// Cotización o checkout: `POST /cart/quote|checkout { addressId,
-/// deliveryType?, receptionFrom?, receptionTo? }` o `POST /orders/quote|orders
-/// { productId, quantity, addressId, size?, deliveryType?, receptionFrom?,
-/// receptionTo? }` («Comprar ahora»).
+/// Cotización y checkout de un producto del live.
 class CheckoutRequest {
-  const CheckoutRequest({this.addressId, this.deliveryType = DeliveryType.standard, this.buyNow, this.reception, this.liveId});
+  const CheckoutRequest({this.addressId, this.deliveryType = DeliveryType.standard, required this.buyNow, this.reception, this.liveId});
 
   final String? addressId;
   final DeliveryType deliveryType;
 
-  /// «Comprar ahora» (un producto); null = todo el carrito.
-  final PurchaseLine? buyNow;
+  final PurchaseLine buyNow;
   final String? liveId;
 
   /// v4: horario de recepción solo para esta compra (reemplaza al de la
   /// dirección). null = el de la dirección.
   final ReceptionWindow? reception;
-
-  bool get fromCart => buyNow == null;
 
   /// STANDARD es el valor por defecto del backend: solo se manda PRIORITY
   /// (retrocompatible con un backend sin el campo).
@@ -41,15 +35,8 @@ class CheckoutRequest {
   CheckoutRequest withReception(ReceptionWindow? window) =>
       CheckoutRequest(addressId: addressId, deliveryType: deliveryType, buyNow: buyNow, reception: window, liveId: liveId);
 
-  CheckoutCartDto toCartDto() => CheckoutCartDto(
-        addressId: addressId,
-        deliveryType: bodyDeliveryType,
-        receptionFrom: addressId == null ? null : reception?.from,
-        receptionTo: addressId == null ? null : reception?.to,
-      );
-
   QuoteOrderDto toQuoteOrderDto() {
-    final l = buyNow!;
+    final l = buyNow;
     return QuoteOrderDto(
       productId: l.product.id,
       quantity: l.quantity,
@@ -62,7 +49,7 @@ class CheckoutRequest {
   }
 
   CreateOrderDto toCreateOrderDto() {
-    final l = buyNow!;
+    final l = buyNow;
     return CreateOrderDto(
       liveId: liveId,
       productId: l.product.id,
@@ -82,13 +69,13 @@ class CheckoutRequest {
       other.deliveryType == deliveryType &&
       other.reception == reception &&
       other.liveId == liveId &&
-      (liveId == null || other.buyNow?.product.finalPrice == buyNow?.product.finalPrice) &&
-      other.buyNow?.product.id == buyNow?.product.id &&
-      other.buyNow?.quantity == buyNow?.quantity &&
-      other.buyNow?.size == buyNow?.size;
+      (liveId == null || other.buyNow.product.finalPrice == buyNow.product.finalPrice) &&
+      other.buyNow.product.id == buyNow.product.id &&
+      other.buyNow.quantity == buyNow.quantity &&
+      other.buyNow.size == buyNow.size;
 
   @override
-  int get hashCode => Object.hash(addressId, deliveryType, reception, buyNow?.product.id, buyNow?.quantity, buyNow?.size, liveId, liveId == null ? null : buyNow?.product.finalPrice);
+  int get hashCode => Object.hash(addressId, deliveryType, reception, buyNow.product.id, buyNow.quantity, buyNow.size, liveId, liveId == null ? null : buyNow.product.finalPrice);
 }
 
 /// `GET /orders/my-sales?page=&limit=&deliveryType=`.

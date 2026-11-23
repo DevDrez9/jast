@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/auth/require_login.dart';
 import '../../../../core/network/dto/lives.dart';
-import '../../../../core/providers/cart_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/share_provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -133,11 +132,6 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     }
     _controller.like();
     setState(() => _localLikes++);
-  }
-
-  Future<void> _openCart() async {
-    if (!await _login('Inicia sesión para ver tu carrito.') || !mounted) return;
-    await widget.inPortrait(() => context.push<void>('/cart'));
   }
 
   Future<void> _share() async {
@@ -295,7 +289,6 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     final error = room.error?.code == 'OPEN_FAILED';
     final terminal = room.ended || room.kicked || live?.status == 'SCHEDULED';
     final replay = !room.kicked ? room.detail?.replayUrl : null;
-    final cartCount = ref.watch(cartCountProvider);
     final showRoom = !terminal && !error && live != null;
     final sideInset = showRoom ? 0.0 : AppSpacing.sm;
     final tabs = widget.tabs;
@@ -372,12 +365,10 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                         showHint: widget.showHint,
                         tabs: tabs,
                         likes: _localLikes,
-                        cartCount: cartCount,
                         exit: widget.exit,
                         report: _report,
                         share: _share,
                         like: _like,
-                        cart: _openCart,
                         send: _sendComment,
                         login: _login,
                         coins: () => widget.inPortrait(

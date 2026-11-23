@@ -43,6 +43,8 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     if (old == null || !incoming.isSummary || old.isSummary) return incoming;
     return incoming.copyWith(
       description: old.description,
+      chatGreeting: old.chatGreeting,
+      productVariants: incoming.productVariants.isEmpty ? old.productVariants : null,
       measurements: old.measurements,
       variants: old.variants,
       imageUrls: old.imageUrls.length > incoming.imageUrls.length ? old.imageUrls : null,

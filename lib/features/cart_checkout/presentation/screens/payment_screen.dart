@@ -2,10 +2,10 @@ import '../../../chat/open_chat.dart';
 import '../widgets/qr_countdown.dart';
 import '../../../../core/config/app_features.dart';
 import '../../../../core/models/delivery_profit_requests.dart';
-import '../../../../core/providers/cart_provider.dart';
+import '../../../../core/error/app_exception.dart';
+import '../../../catalog/presentation/models/catalog_mock_data.dart';
 import '../../../../core/providers/chat_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
-import '../../data/orders_repository.dart';
 import '../../data/checkout_quote_repository.dart';
 import 'dart:async';
 
@@ -107,6 +107,10 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pago recibido: tu plan ya está activo')));
         context.go('/subscriptions/mine');
       } else {
+        if (widget.args?.chatId != null && context.canPop()) {
+          context.pop();
+          return;
+        }
         final orders = ref.read(ordersOfIntentProvider(intent.id));
         final coordinated = orders.where((order) => order.isCoordinated).firstOrNull;
         if (coordinated != null) {
@@ -151,8 +155,6 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final lines = [for (final order in orders) ...order.items];
     if (lines.isEmpty) return;
     setState(() => _regenerating = true);
-    final cart = ref.read(cartProvider.notifier);
-    final repository = ref.read(cartRepositoryProvider);
     final checkout = ref.read(checkoutQuoteRepositoryProvider);
     final notifier = ref.read(ordersProvider.notifier);
     try {
@@ -166,47 +168,31 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         }
       }
       final liveId = widget.args?.liveId;
+      if (widget.args?.chatId != null && context.canPop()) {
+        context.pop();
+        return;
+      }
+      if (liveId == null) {
+        final line = lines.first;
+        final product = line.product;
+        await openChat(context, ref, counterpartId: product.sellerId,
+          counterpartName: CatalogMockData.sellerOf(product.sellerId)?.storeName ?? 'Tienda',
+          productId: product.id, productTitle: product.title, replace: true);
+        return;
+      }
       final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
       final line = lines.singleOrNull;
       final product = line == null ? null : (ref.read(productByIdProvider(line.product.id)) ?? line.product);
       final buyNow = line == null || product == null ? null :
           BuyNowRequest(product: product, quantity: line.quantity, size: line.size, liveId: liveId);
-      if (buyNow == null) {
-        if (AppEnv.useApi) await cart.reload();
-        if (!mounted) return;
-        for (final line in lines) {
-          final existing = ref.read(cartProvider).where(
-            (item) => item.product.id == line.product.id && item.size == line.size,
-          ).firstOrNull;
-          final quantity = line.quantity - (existing?.quantity ?? 0);
-          if (quantity <= 0) continue;
-          if (AppEnv.useApi) {
-            await repository.add(line.product.id, quantity, size: line.size);
-          } else {
-            final product = ref.read(productByIdProvider(line.product.id)) ?? line.product;
-            final error = cart.addItem(product, quantity: quantity, size: line.size);
-            if (error != null) throw StateError(error);
-          }
-          if (!mounted) return;
-        }
-        if (AppEnv.useApi) await cart.reload();
-        if (!mounted) return;
-        final current = ref.read(cartProvider);
-        final sameItems = current.length == lines.length && lines.every((line) =>
-            current.any((item) => item.product.id == line.product.id &&
-                item.size == line.size && item.quantity == line.quantity));
-        if (!sameItems) {
-          context.pushReplacement('/cart');
-          return;
-        }
-      }
+      if (buyNow == null) return;
       if (deliveryEnabled) {
         context.pushReplacement('/checkout', extra: buyNow);
         return;
       }
       final request = CheckoutRequest(
         liveId: liveId,
-        buyNow: buyNow == null ? null : PurchaseLine(
+        buyNow: PurchaseLine(
           product: buyNow.product, quantity: buyNow.quantity, size: buyNow.size,
         ),
       );
@@ -222,7 +208,18 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         intentId: result.intent.id, returnToLive: widget.args?.returnToLive ?? false, liveId: liveId,
       ));
     } catch (error) {
-      if (AppEnv.useApi) await cart.reload();
+      if (error is AppException && error.isMarketplaceChatOnly && mounted) {
+        final product = lines.first.product;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.message),
+          action: SnackBarAction(label: 'Abrir chat', onPressed: () => openChat(
+            context, ref, counterpartId: product.sellerId,
+            counterpartName: CatalogMockData.sellerOf(product.sellerId)?.storeName ?? 'Tienda',
+            productId: product.id, productTitle: product.title,
+          )),
+        ));
+        return;
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error is StateError ? error.message.toString() : error.toString())));
     } finally {
       if (mounted) setState(() => _regenerating = false);
@@ -473,12 +470,12 @@ class _Breakdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    Widget row(String label, String value, {bool strong = false}) => Padding(
+    Widget row(String label, String value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(
             children: [
-              Expanded(child: Text(label, style: strong ? textTheme.labelLarge : textTheme.bodyMedium)),
-              Text(value, style: (strong ? AppTypography.price : AppTypography.priceSm).copyWith(color: AppColors.textPrimary)),
+              Expanded(child: Text(label, style: textTheme.bodyMedium)),
+              Text(value, style: AppTypography.priceSm.copyWith(color: AppColors.textPrimary)),
             ],
           ),
         );
@@ -506,7 +503,6 @@ class _Breakdown extends StatelessWidget {
           if (intent.serviceFeeAmount > 0)
             row(orders.any((order) => order.isCoordinated) ? 'Tarifa por uso de la app' : 'Tarifa de servicio', formatBs(intent.serviceFeeAmount)),
           const Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.sm), child: Divider()),
-          row('Total', formatBs(intent.totalAmount), strong: true),
         ],
       ),
     );

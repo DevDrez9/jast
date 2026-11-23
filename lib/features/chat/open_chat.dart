@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/providers/chat_provider.dart';
 
+const chatPurchaseNotice = 'Coordina la entrega con la tienda; cuando esté lista te enviará la tarjeta para pagar';
+
 /// Abre (o crea) la conversación con un vendedor/comprador y navega a ella.
 /// Usar en "Contactar", "Chatear con la tienda", "Escribir al comprador".
 /// Con la API crea la sesión con `POST /chat/sessions { productId }`

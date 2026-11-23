@@ -7,11 +7,9 @@ import '../../../../core/auth/require_login.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/auth/auth_state.dart';
-import '../../../../core/providers/cart_provider.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/analytics_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
-import '../../../../core/providers/logistics_provider.dart';
 import '../../../../core/providers/favorites_provider.dart';
 import '../../../../core/providers/moderation_provider.dart';
 import '../../../../core/providers/share_provider.dart';
@@ -22,24 +20,17 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
-import '../../../../core/widgets/bump_on_increase.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/favorite_button.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../../core/widgets/product_card.dart';
-import '../../../../core/widgets/secondary_button.dart';
 import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
 import '../widgets/measurements_editor.dart';
 import '../../../chat/open_chat.dart';
-import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
 import '../../../../core/providers/reviews_provider.dart';
 import '../../../reviews/presentation/widgets/reviews_list_widget.dart';
-import '../../../cart_checkout/data/checkout_quote_repository.dart';
-import '../../../../core/models/delivery_profit_requests.dart';
 
-/// Detalle de producto. Un CTA primario ("Comprar ahora"); agregar al carrito
-/// es secundario tonal; contactar es un ícono.
 class ProductDetailScreen extends ConsumerStatefulWidget {
   const ProductDetailScreen({
     super.key,
@@ -56,6 +47,7 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   int _imageIndex = 0;
+  bool _openingChat = false;
   /// Talla elegida. v3: obligatoria si el producto tiene tallas (no se
   /// preselecciona para que el comprador la elija a conciencia).
   String? _size;
@@ -71,7 +63,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     });
   }
 
-  /// El backend no deja comprar ni agregar al carrito un producto propio.
+  /// El comprador debe consultar un producto de otra tienda.
   bool _isOwnProduct(Product product) {
     final auth = ref.read(authProvider);
     final own = auth is AuthAuthenticated && auth.isSeller && product.sellerId == CatalogMockData.currentSellerId;
@@ -82,52 +74,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     }
     return own;
   }
-
-  /// Sin talla no se puede agregar ni comprar un producto con tallas.
-  bool _missingSize(Product product) {
-    if (!product.requiresSize || _size != null) return false;
-    HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Elige tu talla primero')));
-    return true;
-  }
-
-  Future<void> _addToCart(Product product, {bool goToCart = false}) async {
-    if (_isOwnProduct(product) || _missingSize(product)) return;
-    // Sin cuenta se puede mirar; para comprar hay que entrar (y sigue aquí).
-    if (!await requireLogin(context, ref, reason: 'Inicia sesión o crea tu cuenta para agregar productos al carrito y comprar.')) return;
-    if (!mounted) return;
-    final error = ref.read(cartProvider.notifier).addItem(product, size: _size);
-    if (error != null) {
-      HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error)));
-      return;
-    }
-    HapticFeedback.lightImpact();
-    if (goToCart) {
-      context.push('/cart');
-      return;
-    }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('Agregado al carrito'),
-          // Con 4 s el aviso se iba antes de alcanzar a tocar «Ver carrito».
-          duration: const Duration(seconds: 6),
-          action: SnackBarAction(
-            label: 'Ver carrito',
-            onPressed: () {
-              if (mounted) context.push('/cart');
-            },
-          ),
-        ),
-      );
-  }
-
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +129,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               }
             },
           ),
-          const _CartIconButton(),
         ],
       ),
       body: ListView(
@@ -285,19 +230,8 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _StoreRow(
-              seller: seller,
-              onOpenStore: () => context.push('/store-profile/${product.sellerId}'),
-              onContact: () async {
-                if (!await requireLogin(context, ref, reason: 'Inicia sesión para escribirle a la tienda.') || !context.mounted) return;
-                openChat(
-                  context,
-                  ref,
-                  counterpartId: product.sellerId,
-                  counterpartName: seller?.storeName ?? 'Tienda',
-                  productId: product.id,
-                  productTitle: product.title,
-                );
-              },
+                  seller: seller,
+                  onOpenStore: () => context.push('/store-profile/${product.sellerId}'),
                 ),
                 FollowButton(sellerId: product.sellerId, followersCount: product.sellerFollowersCount ?? seller?.followersCount),
               ],
@@ -308,7 +242,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               title: 'Medidas por talla',
               child: MeasurementsTable(measurements: product.measurements!, labelFor: CatalogMockData.measurementLabel),
             ),
-          _ShippingEstimate(product: product),
           if (product.description.isNotEmpty)
             _Section(
               title: 'Descripción',
@@ -333,16 +266,18 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       bottomNavigationBar: _BottomActions(
         disabled: !product.canBuy,
         disabledText: product.isOutOfStock ? 'Producto agotado' : 'No disponible por ahora',
-        onAddToCart: () => _addToCart(product),
-        // POST /orders: compra directa de este producto, sin carrito.
+        openingChat: _openingChat,
         onBuyNow: () async {
-          if (_isOwnProduct(product) || _missingSize(product)) return;
-          if (!await requireLogin(context, ref, reason: 'Inicia sesión o crea tu cuenta para comprar este producto.') || !context.mounted) return;
-          HapticFeedback.lightImpact();
-          context.push(
-            '/checkout',
-            extra: BuyNowRequest(product: product, size: _size),
-          );
+          if (_openingChat || _isOwnProduct(product)) return;
+          setState(() => _openingChat = true);
+          try {
+            if (!await requireLogin(context, ref, reason: 'Inicia sesión para comprar por chat.') || !context.mounted) return;
+            await openChat(context, ref, counterpartId: product.sellerId,
+              counterpartName: seller?.storeName ?? 'Tienda', productId: product.id,
+              productTitle: product.title);
+          } finally {
+            if (mounted) setState(() => _openingChat = false);
+          }
         },
       ),
     );
@@ -419,7 +354,7 @@ class _StockLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final (IconData icon, Color color, String text) = product.isOutOfStock
-        ? (Icons.remove_shopping_cart_outlined, AppColors.errorDark, 'Agotado')
+        ? (Icons.inventory_2_outlined, AppColors.errorDark, 'Agotado')
         : !product.purchasable
             ? (Icons.block_outlined, AppColors.errorDark, product.unavailableReason ?? 'No se puede comprar por ahora')
             : product.isLowStock
@@ -431,110 +366,6 @@ class _StockLine extends StatelessWidget {
         const SizedBox(width: AppSpacing.xs),
         Flexible(child: Text(text, style: textTheme.labelMedium?.copyWith(color: color))),
       ],
-    );
-  }
-}
-
-/// Envío estimado a la dirección predeterminada (lo entrega un repartidor
-/// de JOTA). El costo real se calcula al generar el QR.
-class _ShippingEstimate extends ConsumerWidget {
-  const _ShippingEstimate({required this.product});
-  final Product product;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final address = ref.watch(defaultAddressProvider);
-    final textTheme = Theme.of(context).textTheme;
-    if (address == null) return const SizedBox.shrink();
-    if (AppEnv.useApi) return _RemoteShippingEstimate(product: product, address: address);
-    final quote = quoteShipping(
-      lines: [PurchaseLine(product: product, quantity: 1)],
-      address: address,
-      pickups: ref.watch(storePickupsProvider),
-      rates: ref.watch(deliveryRatesProvider),
-      intercity: ref.watch(intercityRatesProvider),
-    );
-    final q = quote.shipments.isEmpty ? null : quote.shipments.first;
-    return _Section(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(q?.isIntercity ?? false ? Icons.local_shipping_outlined : Icons.delivery_dining_outlined, color: AppColors.primaryDark),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  q == null ? 'Envío no disponible a ${address.city}' : 'Envío a ${address.city}: ${formatBs(q.totalFee)} aprox.',
-                  style: textTheme.labelLarge,
-                ),
-                Text(
-                  q == null
-                      ? (quote.error ?? '')
-                      : q.isIntercity
-                          ? 'Interciudad desde ${q.originCity}, llega en ~${q.estimatedDays ?? 2} días. Lo entrega un repartidor de Jast con tu PIN.'
-                          : quote.priorityTotalFee != null
-                              ? 'Envío local. Prioritario: ${formatBs(quote.priorityTotalFee!)} (se prepara y reparte primero).'
-                              : 'Envío local. Lo entrega un repartidor de Jast con tu PIN.',
-                  style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Con la API las tarifas son del admin: la estimación sale de
-/// `POST /orders/quote { productId, quantity: 1, size?, addressId }`.
-class _RemoteShippingEstimate extends ConsumerWidget {
-  const _RemoteShippingEstimate({required this.product, required this.address});
-  final Product product;
-  final Address address;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final textTheme = Theme.of(context).textTheme;
-    final request = CheckoutRequest(
-      addressId: address.id,
-      buyNow: PurchaseLine(product: product, quantity: 1, size: product.sizes.isEmpty ? null : product.sizes.first),
-    );
-    final quote = ref.watch(checkoutQuoteProvider(request)).value;
-    if (quote == null) return const SizedBox.shrink();
-    final q = quote.shipments.isEmpty ? null : quote.shipments.first;
-    final priority = quote.optionOf(DeliveryType.priority);
-    return _Section(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(q?.isIntercity ?? false ? Icons.local_shipping_outlined : Icons.delivery_dining_outlined, color: AppColors.primaryDark),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  q == null ? 'Envío no disponible a ${address.city}' : 'Envío a ${address.city}: ${formatBs(quote.deliveryAmount)} aprox.',
-                  style: textTheme.labelLarge,
-                ),
-                Text(
-                  q == null
-                      ? (quote.errors.isEmpty ? '' : quote.errors.first.message)
-                      : q.isIntercity
-                          ? 'Interciudad desde ${q.originCity}, llega en ~${q.estimatedDays ?? 2} días. Lo entrega un repartidor de Jast con tu PIN.'
-                          : priority != null && priority.available && priority.deliveryAmount != null
-                              ? 'Envío local. Prioritario: ${formatBs(priority.deliveryAmount!)} (se prepara y reparte primero).'
-                              : 'Envío local. Lo entrega un repartidor de Jast con tu PIN.',
-                  style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -572,10 +403,9 @@ class _Section extends StatelessWidget {
 }
 
 class _StoreRow extends StatelessWidget {
-  const _StoreRow({required this.seller, required this.onOpenStore, required this.onContact});
+  const _StoreRow({required this.seller, required this.onOpenStore});
   final SellerData? seller;
   final VoidCallback onOpenStore;
-  final VoidCallback onContact;
 
   @override
   Widget build(BuildContext context) {
@@ -612,37 +442,8 @@ class _StoreRow extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Chatear con la tienda',
-          onPressed: onContact,
-          icon: const Icon(Icons.chat_bubble_outline, color: AppColors.primary),
-        ),
         TextButton(onPressed: onOpenStore, child: const Text('Ver tienda')),
       ],
-    );
-  }
-}
-
-class _CartIconButton extends ConsumerWidget {
-  const _CartIconButton();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(authProvider) is AuthAuthenticated ? ref.watch(cartCountProvider) : 0;
-    return IconButton(
-      tooltip: 'Carrito',
-      onPressed: () async {
-        if (await requireLogin(context, ref, reason: 'Inicia sesión para ver tu carrito y comprar.') && context.mounted) context.push('/cart');
-      },
-      icon: BumpOnIncrease(
-        value: count,
-        child: Badge(
-          isLabelVisible: count > 0,
-          backgroundColor: AppColors.primary,
-          label: Text(count > 9 ? '9+' : '$count'),
-          child: const Icon(Icons.shopping_cart_outlined),
-        ),
-      ),
     );
   }
 }
@@ -651,14 +452,14 @@ class _BottomActions extends StatelessWidget {
   const _BottomActions({
     required this.disabled,
     this.disabledText = 'Producto agotado',
-    required this.onAddToCart,
     required this.onBuyNow,
+    required this.openingChat,
   });
 
   final bool disabled;
   final String disabledText;
-  final VoidCallback onAddToCart;
   final VoidCallback onBuyNow;
+  final bool openingChat;
 
   @override
   Widget build(BuildContext context) {
@@ -672,19 +473,17 @@ class _BottomActions extends StatelessWidget {
         top: false,
         child: disabled
             ? PrimaryButton(text: disabledText)
-            : Row(
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: SecondaryButton(
-                      text: 'Al carrito',
-                      icon: Icons.add_shopping_cart,
-                      isTonal: true,
-                      onPressed: onAddToCart,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: PrimaryButton(text: 'Comprar ahora', onPressed: onBuyNow),
+                  Text(chatPurchaseNotice, style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: AppSpacing.sm),
+                  PrimaryButton(
+                    text: 'Comprar por chat',
+                    icon: Icons.chat_bubble_outline,
+                    isLoading: openingChat,
+                    onPressed: onBuyNow,
                   ),
                 ],
               ),

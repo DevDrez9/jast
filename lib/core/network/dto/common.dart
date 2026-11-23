@@ -9,12 +9,14 @@ class ApiErrorResponseDto {
     required this.statusCode,
     this.message,
     this.error,
+    this.code,
   });
 
   factory ApiErrorResponseDto.fromJson(Json json) => ApiErrorResponseDto(
         statusCode: asInt(json['statusCode']),
         message: json['message'],
         error: asStringOrNull(json['error']),
+        code: asStringOrNull(json['code']),
       );
 
   /// Código HTTP (igual al status de la respuesta) Ej.: `400`.
@@ -23,11 +25,13 @@ class ApiErrorResponseDto {
   final Object? message;
   /// Texto del status HTTP. Ej.: `Bad Request`.
   final String? error;
+  final String? code;
 
   Json toJson() => {
         'statusCode': statusCode,
         'message': message,
         'error': error,
+        if (code != null) 'code': code,
       };
 
   /// `message` como texto (si es un array de validación, unido por saltos de línea).

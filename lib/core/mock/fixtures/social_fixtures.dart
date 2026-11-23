@@ -2,6 +2,7 @@ import '../../network/json_utils.dart';
 import '../mock_clock.dart';
 import 'account_fixtures.dart';
 import 'catalog_fixtures.dart';
+import 'sale_offer_fixtures.dart';
 
 /// Chat, notificaciones, reseñas y soporte con la forma del backend v3.
 abstract final class SocialFixtures {
@@ -25,6 +26,8 @@ abstract final class SocialFixtures {
     return {
       'id': id,
       'stage': stage,
+      'isNew': stage == 'CONSULTA_NUEVA',
+      if (id == 'chat_3') 'activeOffer': saleOfferFixtures.first,
       'messageCount': messages,
       'buyerId': 'user_1',
       'sellerId': sellerId,
@@ -81,6 +84,12 @@ abstract final class SocialFixtures {
     _msg('2a', 'chat_2', 'user_1', 'BUYER', '¿Ya enviaron mi MacBook?', ago(days: 1, hours: 2)),
     _msg('2b', 'chat_2', 'user_45', 'SELLER', 'Ya lo marcamos como listo: un repartidor de Jast lo recoge hoy.', ago(days: 1), responseTimeSec: 7200),
     _msg('3a', 'chat_3', 'user_1', 'BUYER', '¿La talla M le queda a alguien de 1,70?', ago(days: 2)),
+    for (final offer in saleOfferFixtures.reversed)
+      {
+        ..._msg('message-${offer['id']}', 'chat_3', 'user_44', 'SALE_OFFER', 'Tarjeta de venta', offer['createdAt'] as String),
+        'meta': {'offerId': offer['id']},
+        'offer': offer,
+      },
   ];
 
   // ── Notificaciones (`NotificationEntity`) de user_1 ─────────────────

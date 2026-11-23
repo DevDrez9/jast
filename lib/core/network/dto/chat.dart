@@ -148,6 +148,8 @@ class ChatSessionCountsDto {
 }
 
 class ChatSessionEntity {
+  final bool isNew;
+  final SaleOfferDto? activeOffer;
   const ChatSessionEntity({
     required this.id,
     required this.stage,
@@ -163,6 +165,8 @@ class ChatSessionEntity {
     this.lastBuyerMessageAt,
     this.buyerLastReadAt,
     this.storeLastReadAt,
+    this.isNew = false,
+    this.activeOffer,
   });
 
   factory ChatSessionEntity.fromJson(Json json) => ChatSessionEntity(
@@ -180,6 +184,8 @@ class ChatSessionEntity {
         lastBuyerMessageAt: asDate(json['lastBuyerMessageAt']),
         buyerLastReadAt: asDate(json['buyerLastReadAt']),
         storeLastReadAt: asDate(json['storeLastReadAt']),
+        isNew: asBool(json['isNew']),
+        activeOffer: json['activeOffer'] is Map ? SaleOfferDto.fromJson(asJson(json['activeOffer'])) : null,
       );
 
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
@@ -225,10 +231,14 @@ class ChatSessionEntity {
         'lastBuyerMessageAt': _dateOut(lastBuyerMessageAt),
         'buyerLastReadAt': _dateOut(buyerLastReadAt),
         'storeLastReadAt': _dateOut(storeLastReadAt),
+        'isNew': isNew,
+        if (activeOffer != null) 'activeOffer': activeOffer!.toJson(),
       };
 }
 
 class ChatSessionListItemDto {
+  final bool isNew;
+  final SaleOfferDto? activeOffer;
   const ChatSessionListItemDto({
     required this.id,
     required this.stage,
@@ -244,6 +254,8 @@ class ChatSessionListItemDto {
     this.lastBuyerMessageAt,
     this.buyerLastReadAt,
     this.storeLastReadAt,
+    this.isNew = false,
+    this.activeOffer,
     required this.product,
     required this.buyer,
     required this.seller,
@@ -268,6 +280,8 @@ class ChatSessionListItemDto {
         lastBuyerMessageAt: asDate(json['lastBuyerMessageAt']),
         buyerLastReadAt: asDate(json['buyerLastReadAt']),
         storeLastReadAt: asDate(json['storeLastReadAt']),
+        isNew: asBool(json['isNew']),
+        activeOffer: json['activeOffer'] is Map ? SaleOfferDto.fromJson(asJson(json['activeOffer'])) : null,
         product: ChatProductDto.fromJson(asJson(json['product'])),
         buyer: ChatBuyerDto.fromJson(asJson(json['buyer'])),
         seller: ChatSellerDto.fromJson(asJson(json['seller'])),
@@ -332,6 +346,8 @@ class ChatSessionListItemDto {
         'lastBuyerMessageAt': _dateOut(lastBuyerMessageAt),
         'buyerLastReadAt': _dateOut(buyerLastReadAt),
         'storeLastReadAt': _dateOut(storeLastReadAt),
+        'isNew': isNew,
+        if (activeOffer != null) 'activeOffer': activeOffer!.toJson(),
         'product': product.toJson(),
         'buyer': buyer.toJson(),
         'seller': seller.toJson(),
@@ -392,6 +408,7 @@ class ChatUnreadSummaryDto {
 }
 
 class MessageEntity {
+  final SaleOfferDto? offer;
   const MessageEntity({
     required this.id,
     required this.content,
@@ -403,6 +420,7 @@ class MessageEntity {
     this.responseTimeSec,
     this.meta,
     this.showDisclaimer = false,
+    this.offer,
     this.strikes,
   });
 
@@ -410,6 +428,7 @@ class MessageEntity {
         id: asString(json['id']),
         content: asString(json['content']),
         meta: json['meta'] is Map ? asJson(json['meta']) : null,
+        offer: json['offer'] is Map ? SaleOfferDto.fromJson(asJson(json['offer'])) : null,
         showDisclaimer: asBool(json['showDisclaimer']),
         strikes: _intN(json['strikes']),
         flaggedByFilter: asBool(json['flaggedByFilter']),
@@ -444,6 +463,7 @@ class MessageEntity {
         'id': id,
         'content': content,
         'meta': meta,
+        if (offer != null) 'offer': offer!.toJson(),
         'showDisclaimer': showDisclaimer,
         if (strikes != null) 'strikes': strikes,
         'flaggedByFilter': flaggedByFilter,

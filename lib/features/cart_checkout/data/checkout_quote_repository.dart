@@ -6,34 +6,25 @@ import '../../../core/config/app_env.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/mock/mock_backend.dart';
 import '../../../core/models/delivery_profit_requests.dart';
-import '../../../core/network/api/cart_api.dart';
 import '../../../core/network/api/orders_api.dart';
 import '../../../core/network/dto/dto.dart';
 import '../../../core/network/mappers/commerce_dto_mappers.dart';
-import '../../../core/providers/cart_provider.dart';
 import '../../../core/providers/catalog_provider.dart';
 import '../../../core/providers/logistics_provider.dart';
 import '../../../core/providers/orders_provider.dart';
 import '../../catalog/presentation/models/catalog_models.dart';
 
-/// Cotización del checkout con tipo de delivery:
-/// `POST /cart/quote { addressId, deliveryType? }` o
-/// `POST /orders/quote { productId, quantity, addressId, size?, deliveryType? }`.
-///
-/// Flujo de la pantalla: cotizar STANDARD → pintar `deliveryOptions` → si
-/// elige PRIORITY, cotizar de nuevo con PRIORITY → pagar con el mismo tipo.
-/// Con la API usa `CartApi` / `OrdersApi`; en mock, `OrdersNotifier.quote` +
-/// `MockBackend.quote`. Las dos pasan por `CheckoutQuoteResponseDto` → mapper.
+/// Cotización y pago del producto seleccionado en un live.
 final checkoutQuoteRepositoryProvider = Provider<CheckoutQuoteRepository>(
   (ref) => AppEnv.useApi
-      ? ApiCheckoutQuoteRepository(ref.watch(cartApiProvider), ref.watch(ordersApiProvider), ref)
+      ? ApiCheckoutQuoteRepository(ref.watch(ordersApiProvider), ref)
       : MockCheckoutQuoteRepository(ref),
 );
 
 abstract interface class CheckoutQuoteRepository {
   Future<CheckoutQuote> quote(CheckoutRequest request);
 
-  /// `POST /cart/checkout` o `POST /orders` con el mismo `deliveryType` que se
+  /// `POST /orders` con el mismo `deliveryType` que se
   /// cotizó. Todo o nada: si falla (400) no reserva stock ni genera QR.
   Future<PaymentIntentDetail> checkout(CheckoutRequest request);
 }
@@ -44,17 +35,14 @@ String _buyerName(Ref ref) {
 }
 
 class ApiCheckoutQuoteRepository implements CheckoutQuoteRepository {
-  ApiCheckoutQuoteRepository(this._cart, this._orders, this._ref);
-  final CartApi _cart;
+  ApiCheckoutQuoteRepository(this._orders, this._ref);
   final OrdersApi _orders;
   final Ref _ref;
 
   @override
   Future<CheckoutQuote> quote(CheckoutRequest request) async {
-    final dto = request.fromCart
-        ? await _cart.quote(request.toCartDto())
-        : await _orders.quoteOrder(request.toQuoteOrderDto(), liveId: request.liveId);
-    final liveProduct = request.liveId == null ? null : request.buyNow?.product;
+    final dto = await _orders.quoteOrder(request.toQuoteOrderDto(), liveId: request.liveId);
+    final liveProduct = request.liveId == null ? null : request.buyNow.product;
     final unitPrice = dto.items.where((item) => item.productId == liveProduct?.id).firstOrNull?.unitPrice;
     if (liveProduct != null && unitPrice != null && unitPrice - liveProduct.finalPrice >= 0.01) {
       throw ValidationException('El precio del live cambió. Vuelve al live y revisa el producto.');
@@ -67,13 +55,10 @@ class ApiCheckoutQuoteRepository implements CheckoutQuoteRepository {
   @override
   Future<PaymentIntentDetail> checkout(CheckoutRequest request) async {
     Product? productOf(String id) => _ref.read(productByIdProvider(id));
-    final detail = request.fromCart
-        ? (await _cart.checkout(request.toCartDto())).toDomain(buyerName: _buyerName(_ref), productOf: productOf)
-        : (await _orders.createOrder(request.toCreateOrderDto())).toDomain(buyerName: _buyerName(_ref), productOf: productOf);
+    final detail = (await _orders.createOrder(request.toCreateOrderDto()))
+        .toDomain(buyerName: _buyerName(_ref), productOf: productOf);
     // La pantalla de pago y «Mis compras» leen el QR del almacén.
     _ref.read(ordersProvider.notifier).applyDetail(detail);
-    // El backend saca del carrito lo que se compró.
-    if (request.fromCart) _ref.read(cartProvider.notifier).reload();
     return detail;
   }
 }
@@ -89,16 +74,13 @@ class MockCheckoutQuoteRepository implements CheckoutQuoteRepository {
     throw ServerException('Dirección no encontrada', statusCode: 404);
   }
 
-  List<PurchaseLine> _lines(CheckoutRequest request) => request.buyNow != null
-      ? [request.buyNow!]
-      : [for (final i in _ref.read(cartProvider)) PurchaseLine(product: i.product, quantity: i.quantity, size: i.size)];
+  List<PurchaseLine> _lines(CheckoutRequest request) => [request.buyNow];
 
   @override
   Future<PaymentIntentDetail> checkout(CheckoutRequest request) async {
     final result = _ref.read(ordersProvider.notifier).checkout(
           lines: _lines(request),
           address: request.addressId == null ? null : _address(request.addressId!),
-          fromCart: request.fromCart,
           deliveryType: request.deliveryType,
           liveId: request.liveId,
           reception: request.reception,
@@ -121,17 +103,16 @@ class MockCheckoutQuoteRepository implements CheckoutQuoteRepository {
     if (address == null) return quote;
     final json = MockBackend.quote(quote, address: address);
     return CheckoutQuoteResponseDto.fromJson(json).toDomain(productOf: (id) =>
-        request.liveId != null && request.buyNow?.product.id == id
-            ? request.buyNow!.product
+        request.liveId != null && request.buyNow.product.id == id
+            ? request.buyNow.product
             : _ref.read(productByIdProvider(id)));
   }
 }
 
-/// Cotización lista para la pantalla. En mock se recalcula cuando cambian el
-/// carrito, el catálogo (stock, precio), el recojo o las tarifas.
+/// Cotización lista para la pantalla. En mock se recalcula al cambiar el
+/// catálogo, el recojo o las tarifas.
 final checkoutQuoteProvider = FutureProvider.family<CheckoutQuote, CheckoutRequest>((ref, request) async {
   if (AppEnv.useMock) {
-    ref.watch(cartProvider);
     ref.watch(productsProvider);
     ref.watch(storePickupsProvider);
     ref.watch(deliveryRatesProvider);
