@@ -152,6 +152,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
 
     final livesIndex = tabs.indexWhere((tab) => tab.path == '/lives');
     void openLives() {
+      FocusManager.instance.primaryFocus?.unfocus();
       HapticFeedback.lightImpact();
       ref.invalidate(livesFeedProvider);
       context.push('/lives');
@@ -180,6 +181,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                 GoRouterState.of(context).uri.path == tabs[idx].path) {
               return;
             }
+            FocusManager.instance.primaryFocus?.unfocus();
             context.go(tabs[idx].path);
           },
           items: [

@@ -8,6 +8,7 @@ import '../../../../core/constants/app_enums.dart';
 import '../../../../core/constants/enum_codec.dart';
 import '../../../../core/network/dto/dto.dart';
 import '../../../../core/providers/admin_orders_provider.dart';
+import '../../../../core/providers/orders_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
@@ -245,15 +246,23 @@ class _FilterChip extends StatelessWidget {
       );
 }
 
-class _OrderRow extends StatelessWidget {
+class _OrderRow extends ConsumerWidget {
   const _OrderRow({required this.row});
   final AdminOrderListItemDto row;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final buyer = row.buyer;
     final seller = row.seller;
+    String? handoffLabel;
+    if (row.deliveryStatus == DeliveryStatus.awaitingHandoff &&
+        row.paymentStatus != PaymentStatus.refunded) {
+      // El listado no incluye las confirmaciones individuales de la entrega.
+      ref.watch(adminOrderDetailProvider(row.id));
+      handoffLabel =
+          ref.watch(orderByIdProvider(row.id))?.coordinatedHandoffPendingLabel;
+    }
     return Material(
       color: AppColors.surface,
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -307,7 +316,11 @@ class _OrderRow extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   StatusBadge.payment(row.paymentStatus),
-                  StatusBadge.delivery(row.deliveryStatus),
+                  if (row.paymentStatus != PaymentStatus.refunded)
+                    StatusBadge(
+                      text: handoffLabel ?? row.deliveryStatus.label,
+                      type: row.deliveryStatus.badge,
+                    ),
                   if (row.shipment.deliveryType == DeliveryType.priority) StatusBadge.priority(),
                   if (row.product.status == ProductStatus.banned) StatusBadge.product(ProductStatus.banned),
                 ],

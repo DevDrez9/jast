@@ -379,10 +379,11 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
   final q = ref.watch(searchQueryProvider).trim();
   final selected = ref.watch(selectedCategoryProvider);
   final sort = ref.watch(catalogSortProvider);
-  String? categoryId;
-  for (final c in ref.watch(categoriesProvider)) {
-    if (c.name == selected) categoryId = c.id;
-  }
+  final categoryId = selected == 'Todos'
+      ? null
+      : ref.watch(categoriesProvider.select(
+          (categories) => categories.where((c) => c.name == selected).firstOrNull?.id,
+        ));
   if (q.isNotEmpty) {
     await Future<void>.delayed(const Duration(milliseconds: 350)); // debounce
     if (!ref.mounted) return;

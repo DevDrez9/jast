@@ -222,6 +222,53 @@ void main() {
     }
   });
 
+  testWidgets('La tarjeta sin tallas se puede enviar sin selector', (tester) async {
+    final product = garment.copyWith(
+      clearMeasurements: true,
+      variants: const [],
+      productVariants: const [],
+      hasSizes: false,
+      stockAvailable: 2,
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SaleOfferSheet(
+      product: product, config: AppConfigDto.defaults,
+    ))));
+
+    expect(find.text('Elige la talla'), findsNothing);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Enviar tarjeta')).onPressed, isNotNull);
+  });
+
+  testWidgets('La tarjeta exige una talla y devuelve la seleccionada', (tester) async {
+    final product = garment.copyWith(
+      measurements: const ProductMeasurements(sizes: {'30': {'cintura': 70}, '32': {'cintura': 74}}),
+      productVariants: const [],
+      stockAvailable: 2,
+    );
+    String? size;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(
+      builder: (context) => TextButton(
+        onPressed: () async {
+          size = (await showSaleOfferSheet(context, product, AppConfigDto.defaults))?.size;
+        },
+        child: const Text('Abrir tarjeta'),
+      ),
+    ))));
+    await tester.tap(find.text('Abrir tarjeta'));
+    await tester.pumpAndSettle();
+
+    final send = find.widgetWithText(ElevatedButton, 'Enviar tarjeta');
+    expect(find.text('Elige la talla'), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(send).onPressed, isNull);
+    await tester.tap(find.widgetWithText(ChoiceChip, '32'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(send).onPressed, isNotNull);
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(size, '32');
+  });
+
   testWidgets('El formulario muestra y previsualiza el mensaje automático', (tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [authProvider.overrideWith(_Buyer.new)],

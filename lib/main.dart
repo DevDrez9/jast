@@ -8,6 +8,7 @@ import 'core/app/app_restart.dart';
 import 'core/auth/auth_provider.dart';
 import 'core/config/app_env.dart';
 import 'core/config/app_features.dart';
+import 'core/platform/ime_reset.dart';
 import 'core/providers/devices_provider.dart';
 import 'core/providers/favorites_provider.dart';
 import 'core/providers/share_provider.dart';
@@ -20,6 +21,7 @@ import 'core/storage/storage_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ImeReset.install();
 
   final sharedPreferences = await SharedPreferences.getInstance();
   // Push (Firebase): se apaga solo si falta google-services.json.

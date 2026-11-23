@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createHmac, randomUUID } from 'node:crypto';
 
 const BACK = process.env.E2E_BACK_URL || 'http://localhost:4000';
@@ -640,6 +642,6 @@ if (selection.length > 1 || (selection.length && !selection[0].startsWith('--sol
   for (const result of results) sum[result.suite][result.resultado]++;
   console.log('\nRESUMEN POR SUITE');
   console.table(sum);
-  writeFileSync(new URL('./e2e-results-2026-11-21.json', import.meta.url), JSON.stringify({ sum, results, notes }, null, 2) + '\n');
+  writeFileSync(join(tmpdir(), 'e2e-results-2026-11-21.json'), JSON.stringify({ sum, results, notes }, null, 2) + '\n');
   process.exitCode = results.some((r) => r.resultado === 'Fallo') ? 1 : 0;
 }

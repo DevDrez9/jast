@@ -26,6 +26,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _termsCheck = false;
   bool _submitting = false;
   final _formKey = GlobalKey<FormState>();
+  bool _validateOnInteraction = false;
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -53,6 +54,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       );
       return;
     }
+    if (!_validateOnInteraction) setState(() => _validateOnInteraction = true);
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _submitting = true);
     final error = await ref.read(authProvider.notifier).register(
@@ -94,6 +96,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xl),
           child: Form(
             key: _formKey,
+            autovalidateMode: _validateOnInteraction ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

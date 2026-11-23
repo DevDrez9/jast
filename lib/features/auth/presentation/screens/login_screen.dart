@@ -28,6 +28,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final formKey = GlobalKey<FormState>();
+  bool _validateOnInteraction = false;
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
@@ -42,6 +43,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// POST /auth/login (mock). El router redirige a /home cuando el estado
   /// pasa a AuthAuthenticated; aquí solo mostramos carga y errores.
   Future<void> _submit() async {
+    if (_isLoading) return;
+    if (!_validateOnInteraction) setState(() => _validateOnInteraction = true);
     if (!(formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
@@ -139,6 +142,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 child: Form(
                   key: formKey,
+                  autovalidateMode: _validateOnInteraction ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -173,6 +177,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               hintText: '77890123',
                               suffixIcon: Icons.phone_iphone,
                               keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.next,
                               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
                               validator: (val) => val == null || val.isEmpty ? 'Requerido' : null,
                             ),
@@ -187,6 +192,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         hintText: '••••••••',
                         prefixIcon: Icons.lock,
                         obscureText: true,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _submit(),
                         validator: (val) => val == null || val.isEmpty ? 'Requerido' : null,
                       ),
                       const SizedBox(height: AppSpacing.sm),

@@ -14,6 +14,8 @@ class CustomTextInput extends StatefulWidget {
   final String? Function(String?)? validator;
   final int maxLines;
   final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
   final List<TextInputFormatter>? inputFormatters;
 
   const CustomTextInput({
@@ -26,6 +28,8 @@ class CustomTextInput extends StatefulWidget {
     this.validator,
     this.maxLines = 1,
     this.keyboardType,
+    this.textInputAction,
+    this.onFieldSubmitted,
     this.inputFormatters,
   });
 
@@ -51,6 +55,8 @@ class _CustomTextInputState extends State<CustomTextInput> {
       validator: widget.validator,
       maxLines: widget.obscureText ? 1 : widget.maxLines,
       keyboardType: widget.keyboardType,
+      textInputAction: widget.textInputAction,
+      onFieldSubmitted: widget.onFieldSubmitted,
       inputFormatters: widget.inputFormatters,
       decoration: InputDecoration(
         hintText: widget.hintText,

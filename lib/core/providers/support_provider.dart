@@ -541,17 +541,56 @@ final supportTicketsProvider = StateNotifierProvider<SupportTicketsNotifier, Lis
 final supportTicketsLoaderProvider = FutureProvider.autoDispose<void>((ref) => ref.read(supportTicketsProvider.notifier).load());
 
 /// Disputas (admin, API): tickets ORDER abiertos y el detalle de cada orden
-/// (`GET /orders/:id`), para que [disputedOrdersProvider] las muestre.
+/// para que [disputedOrdersProvider] las muestre.
 final disputesLoaderProvider = FutureProvider.autoDispose<void>((ref) async {
   if (AppEnv.useMock) return;
+  final auth = ref.watch(authProvider);
+  final asAdmin =
+      auth is AuthAuthenticated && (auth.isAdmin || auth.roles.contains('SUPPORT'));
   final support = ref.read(supportTicketsProvider.notifier);
   await support.load();
+  if (!ref.mounted) return;
   final orders = ref.read(ordersProvider.notifier);
   final ids = {
     for (final t in ref.read(supportTicketsProvider))
       if (t.isOpen && t.orderId != null) t.orderId!,
   };
-  await Future.wait([for (final id in ids) orders.loadOrder(id)]);
+  await Future.wait<void>(ids.map((id) async {
+    if (asAdmin) {
+      final (:order, :tickets) = await orders.loadAdminOrder(id);
+      if (!ref.mounted) return;
+      support.upsert([
+        for (final ticket in tickets)
+          ticket.toDomain(
+            userName: order?.buyerName ?? 'Comprador',
+            shopName: order?.storeName,
+            amount: order?.totalAmount,
+          ),
+      ]);
+    } else {
+      await orders.loadOrder(id);
+    }
+  }));
+});
+
+final openOrderDisputeReasonsProvider = Provider<Map<String, String>>((ref) {
+  final latest = <String, SupportTicket>{};
+  for (final ticket in ref.watch(supportTicketsProvider)) {
+    final id = ticket.orderId;
+    if (id == null || !ticket.isOpen || ticket.entityType != SupportEntityType.order) {
+      continue;
+    }
+    final previous = latest[id];
+    if (previous == null || ticket.createdAt.isAfter(previous.createdAt)) {
+      latest[id] = ticket;
+    }
+  }
+  return {
+    for (final entry in latest.entries)
+      entry.key: entry.value.reason.trim().isNotEmpty
+          ? entry.value.reason.trim()
+          : entry.value.description.trim(),
+  }..removeWhere((_, reason) => reason.isEmpty);
 });
 
 /// `GET /support/stats` (ADMIN): usuarios, órdenes y fondos en custodia.

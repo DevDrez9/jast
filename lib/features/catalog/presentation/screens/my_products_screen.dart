@@ -76,6 +76,8 @@ class MyProductsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final products = ref.watch(myProductsProvider);
+    final plan = ref.watch(storePlanProvider);
+    final planLabel = plan.label.startsWith('Plan') ? plan.label : 'Plan ${plan.label}';
     final active = products.where((p) => p.status == ProductStatus.active).length;
     final textTheme = Theme.of(context).textTheme;
     // `costPrice` / `unitProfit` / `marginPercent` (GET /products/mine): solo el dueño.
@@ -143,9 +145,9 @@ class MyProductsScreen extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.margin, AppSpacing.margin, AppSpacing.sm),
                   child: Text(
-                    ref.watch(storePlanProvider).productLimit == null
-                        ? '$active activos de ${products.length} publicados · Plan ${ref.watch(storePlanProvider).label}'
-                        : '$active de ${ref.watch(storePlanProvider).productLimit} activos permitidos · Plan ${ref.watch(storePlanProvider).label}',
+                    plan.productLimit == null
+                        ? '$active activos de ${products.length} publicados · $planLabel'
+                        : '$active de ${plan.productLimit} activos permitidos · $planLabel',
                     style: textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
                   ),
                 ),

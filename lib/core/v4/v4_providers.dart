@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
 import '../config/app_env.dart';
+import '../config/app_features.dart';
 import '../providers/orders_provider.dart';
 import '../constants/app_enums.dart';
 import '../mock/v4/mock_v4.dart';
@@ -120,6 +121,9 @@ final myVerificationsProvider = FutureProvider.autoDispose<List<IdentityVerifica
 /// No es autoDispose: `LiveServices` lo usa para mandar la ubicación
 /// mientras el repartidor está en turno (se vuelve a pedir cada 60 s).
 final myShiftsProvider = FutureProvider<MyShiftsDto>((ref) {
+  if (!ref.watch(AppFeatures.deliveryEnabled)) {
+    return const MyShiftsDto(onDuty: false, shifts: []);
+  }
   ref.watch(v4RefreshProvider);
   ref.watch(sessionScopeProvider);
   return ref.read(v4RepositoryProvider).myShifts();

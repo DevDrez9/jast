@@ -59,6 +59,7 @@ class _CoordinatedHandoffState extends ConsumerState<CoordinatedHandoff> {
       if (AppEnv.useApi) {
         await ref.read(ordersApiProvider).updateHandoff(id, action, reason: reason);
         await notifier.loadOrder(id);
+        notifier.salesChanged();
       } else {
         notifier.applyMockHandoff(id, action);
       }
@@ -94,6 +95,24 @@ class _CoordinatedHandoffState extends ConsumerState<CoordinatedHandoff> {
       builder: (_) => const _RejectReceiptSheet(),
     );
     if (mounted && reason != null) await _apply(CoordinatedAction.rejectReceipt, reason: reason);
+  }
+
+  Future<void> _markDelivered() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Marcar como entregado?'),
+        content: const Text('Confirma que entregaste el pedido al comprador.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Volver')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmar entrega'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await _apply(CoordinatedAction.markDelivered);
   }
 
   Future<void> _refund() async {
@@ -195,7 +214,7 @@ class _CoordinatedHandoffState extends ConsumerState<CoordinatedHandoff> {
               ],
               if (seller && order.sellerDeliveredAt == null)
                 FilledButton(
-                  onPressed: _working ? null : () => _apply(CoordinatedAction.markDelivered),
+                  onPressed: _working ? null : _markDelivered,
                   child: const Text('Marcar como entregado'),
                 ),
               if (seller && order.buyerConfirmedAt == null)

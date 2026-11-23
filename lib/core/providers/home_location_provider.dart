@@ -52,7 +52,11 @@ const double _kMaxDistanceM = 400 * 1000;
 class HomeLocationNotifier extends StateNotifier<HomeLocation> {
   HomeLocationNotifier(this._ref) : super(_initial(_ref)) {
     // Si no la eligió a mano, se vuelve a ubicar en cada apertura.
-    if (state.source != HomeLocationSource.manual) Future(detect);
+    if (state.source != HomeLocationSource.manual) {
+      Future<void>(() async {
+        if (mounted && state.source != HomeLocationSource.manual) await detect();
+      });
+    }
   }
 
   final Ref _ref;
@@ -71,7 +75,7 @@ class HomeLocationNotifier extends StateNotifier<HomeLocation> {
     return _fallback();
   }
 
-  /// Ciudad preferida del comprador (`/users/me`) o La Paz.
+  /// Ciudad preferida del comprador (`/users/me`) o Todo Bolivia.
   static HomeLocation _fallback() {
     final preferred = Session.preferredCity;
     if (preferred != null && preferred.isNotEmpty) {
@@ -80,7 +84,7 @@ class HomeLocationNotifier extends StateNotifier<HomeLocation> {
         if (entry.value.contains(city)) return HomeLocation(department: entry.key, city: city, source: HomeLocationSource.profile);
       }
     }
-    return const HomeLocation(department: BolivianDepartment.laPaz, city: 'La Paz', source: HomeLocationSource.fallback);
+    return const HomeLocation(department: null, city: '', source: HomeLocationSource.fallback);
   }
 
   Future<void> _save() async {
@@ -97,10 +101,12 @@ class HomeLocationNotifier extends StateNotifier<HomeLocation> {
   /// Pide la ubicación y elige la ciudad más cercana. Devuelve un aviso si
   /// no se pudo (sin permiso, GPS apagado o fuera de Bolivia) o null.
   Future<String?> detect() async {
+    if (_ref.read(homeLocationDetectingProvider)) return null;
+    final initial = state;
     _ref.read(homeLocationDetectingProvider.notifier).state = true;
     try {
       final here = await LocationService.current();
-      if (!mounted) return null;
+      if (!mounted || !identical(state, initial)) return null;
       if (here == null) {
         if (state.source == HomeLocationSource.gps) return null; // se queda la última
         return 'No pudimos leer tu ubicación. Elige tu ciudad.';

@@ -71,6 +71,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   }
 
   void _openProduct(Product product) {
+    FocusScope.of(context).unfocus();
     context.push('/product/${product.id}', extra: 'catalog');
   }
 

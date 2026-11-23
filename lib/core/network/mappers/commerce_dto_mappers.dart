@@ -132,6 +132,7 @@ extension PaymentIntentEntityMapper on PaymentIntentEntity {
         featuredPlacementId: featuredPlacementId,
         serviceFeeAmount: serviceFeeAmount,
         subscriptionId: subscriptionId,
+        checkoutTotalAmount: totalAmount > 0 ? totalAmount : null,
       );
 }
 

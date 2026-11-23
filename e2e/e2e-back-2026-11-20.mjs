@@ -1,8 +1,10 @@
 // E2E por API + Socket.IO del back de Jast (BackJast :4001 + microlive :4100).
 // Uso: node e2e-back-2026-11-20.mjs   (SEED_TEST_PASSWORD opcional; por defecto la del seed)
-// No imprime ni guarda la contraseña. Resultados en e2e-results-2026-11-20.json
+// No imprime ni guarda la contraseña. Resultados en e2e-results-2026-11-20.json dentro de os.tmpdir()
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 const require = createRequire('C:/Proyectos/Jast/microlive/package.json');
 const { io } = require('socket.io-client');
@@ -367,5 +369,5 @@ for (const f of steps) {
 const sum = { OK: 0, Fallo: 0, 'Sin probar': 0 };
 for (const r of results) sum[r.resultado]++;
 console.log('\nRESUMEN', sum);
-writeFileSync(new URL('./e2e-results-2026-11-20.json', import.meta.url), JSON.stringify({ sum, results, notes }, null, 1));
+writeFileSync(join(tmpdir(), 'e2e-results-2026-11-20.json'), JSON.stringify({ sum, results, notes }, null, 1));
 process.exit(0);

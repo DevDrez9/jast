@@ -185,10 +185,19 @@ class MeasurementsTable extends StatelessWidget {
             headingRowHeight: 36,
             dataRowMinHeight: 32,
             dataRowMaxHeight: 40,
-            columnSpacing: AppSpacing.xl,
+            horizontalMargin: AppSpacing.sm,
+            columnSpacing: AppSpacing.md,
             columns: [
               const DataColumn(label: Text('Talla')),
-              for (final f in fields) DataColumn(label: Text(labelFor(f)), numeric: true),
+              for (final f in fields)
+                DataColumn(
+                  label: Text(
+                    labelFor(f) == 'Ancho de pecho' ? 'Pecho' : labelFor(f),
+                    softWrap: false,
+                  ),
+                  numeric: true,
+                  tooltip: labelFor(f),
+                ),
             ],
             rows: [
               for (final size in sortSizes(measurements.sizes.keys))

@@ -1,2 +1,5 @@
--- Solo para E2E: baja el minimo de seguidores a 1.
-UPDATE "AppSetting" SET "value" = '1'::jsonb, "updatedAt" = CURRENT_TIMESTAMP WHERE "key" = 'lives.minFollowers';
+-- Establece el minimo de seguidores incluso si el ajuste todavia no existe.
+INSERT INTO "AppSetting" ("key", "value", "updatedAt")
+VALUES ('lives.minFollowers', '1'::jsonb, CURRENT_TIMESTAMP)
+ON CONFLICT ("key") DO UPDATE
+SET "value" = EXCLUDED."value", "updatedAt" = EXCLUDED."updatedAt";

@@ -74,7 +74,10 @@ class FeaturedStoresWidget extends ConsumerWidget {
             itemBuilder: (context, index) {
               final store = stores[index];
               return JotaPressable(
-                onTap: () => context.push('/store-profile/${store.sellerId}'),
+                  onTap: () {
+                    FocusScope.of(context).unfocus();
+                    context.push('/store-profile/${store.sellerId}');
+                  },
                 semanticLabel: store.storeName,
                 child: Container(
                   width: 124,

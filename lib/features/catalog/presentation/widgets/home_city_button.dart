@@ -90,7 +90,7 @@ class HomeCityButton extends ConsumerWidget {
             ),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              detecting ? 'Buscando tu ciudad…' : 'Mostrando ${location.label}',
+              'Mostrando ${location.label}',
               style: textTheme.labelMedium?.copyWith(color: AppColors.primaryDark),
             ),
             if (detecting) ...[

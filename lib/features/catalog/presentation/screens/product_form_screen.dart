@@ -357,7 +357,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               controller: _titleCtrl,
               textCapitalization: TextCapitalization.sentences,
               maxLength: 80,
-              decoration: const InputDecoration(hintText: 'Ej. Licuadora Oster 10 velocidades'),
+              decoration: const InputDecoration(
+                hintText: 'Ej. Licuadora Oster 10 velocidades',
+                errorMaxLines: 3,
+              ),
               validator: (v) => (v == null || v.trim().length < 5) ? 'Escribe un título de al menos 5 caracteres' : null,
             ),
             const SizedBox(height: AppSpacing.sm),

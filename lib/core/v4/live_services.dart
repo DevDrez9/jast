@@ -222,7 +222,8 @@ class _LiveServicesState extends ConsumerState<LiveServices> {
       if (e != null) _onEvent(e);
     });
     final auth = ref.watch(authProvider);
-    if (AppEnv.useApi && auth is AuthAuthenticated && auth.activeRole == AppRole.delivery) {
+    if (ref.watch(AppFeatures.deliveryEnabled) &&
+        AppEnv.useApi && auth is AuthAuthenticated && auth.activeRole == AppRole.delivery) {
       // Se vuelve a evaluar cuando cambian las rutas o los envíos del repartidor.
       ref.listen(myRunsProvider(false), (_, __) => _syncGps());
       ref.listen(riderShipmentsProvider, (_, __) => _syncGps());

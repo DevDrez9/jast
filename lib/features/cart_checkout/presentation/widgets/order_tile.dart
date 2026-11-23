@@ -157,9 +157,7 @@ class OrderTile extends StatelessWidget {
                     child: order.wasPaid
                         ? StatusBadge(
                             text: asSeller
-                                ? (showDelivery && order.paymentStatus == PaymentStatus.heldInEscrow && order.readyAt != null
-                                    ? 'Listo: espera al repartidor'
-                                    : order.paymentStatus.storeLabel)
+                                ? order.storeStatusLabel(showDelivery: showDelivery)
                                 : order.paymentStatus.label,
                             type: order.paymentStatus.badge,
                           )

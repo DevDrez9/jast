@@ -48,7 +48,11 @@ class SaleOfferBubble extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: offer.imageUrl == null ? null : AppNetworkImage(url: offer.imageUrl, width: 48, height: 48),
               title: Text(offer.productTitle),
-              subtitle: Text([if (offer.variantLabel != null) offer.variantLabel!, 'Cantidad: ${offer.quantity}'].join(' · ')),
+              subtitle: Text([
+                if (offer.variantLabel != null) offer.variantLabel!,
+                if (offer.size != null) 'Talla ${offer.size}',
+                'Cantidad: ${offer.quantity}',
+              ].join(' · ')),
             ),
             _PriceRow('Subtotal', offer.subtotal),
             _PriceRow('Tarifa por uso de la app', offer.serviceFeeAmount),
@@ -67,9 +71,9 @@ class SaleOfferBubble extends StatelessWidget {
   }
 }
 
-Future<({int quantity, ProductVariant? variant})?> showSaleOfferSheet(
+Future<({int quantity, ProductVariant? variant, String? size})?> showSaleOfferSheet(
   BuildContext context, Product product, AppConfigDto config,
-) => showModalBottomSheet<({int quantity, ProductVariant? variant})>(
+) => showModalBottomSheet<({int quantity, ProductVariant? variant, String? size})>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -89,18 +93,22 @@ class SaleOfferSheet extends StatefulWidget {
 class _SaleOfferSheetState extends State<SaleOfferSheet> {
   int _quantity = 1;
   ProductVariant? _variant;
+  String? _size;
 
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
     final variants = product.productVariants;
+    final sizes = product.sizes;
+    final textTheme = Theme.of(context).textTheme;
     final stock = math.min(product.stockAvailable, _variant?.stockAvailable ?? product.stockAvailable);
     final price = _variant?.price ?? product.price;
     final subtotal = price * _quantity;
     final fee = saleOfferFee(widget.config, subtotal);
     final canCreate = product.status == ProductStatus.active &&
         stock >= _quantity && price <= widget.config.maxProductPrice &&
-        (variants.isEmpty || _variant != null);
+        (variants.isEmpty || _variant != null) &&
+        (sizes.isEmpty || sizes.contains(_size));
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.margin),
@@ -126,6 +134,29 @@ class _SaleOfferSheetState extends State<SaleOfferSheet> {
                   _quantity = 1;
                 }),
               ),
+            if (sizes.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text('Elige la talla', style: textTheme.labelLarge),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final size in sizes)
+                    ChoiceChip(
+                      label: Text(size),
+                      selected: size == _size,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _size = size),
+                      side: BorderSide(
+                        color: size == _size ? AppColors.primary : AppColors.border,
+                      ),
+                      labelStyle: textTheme.labelMedium?.copyWith(
+                        color: size == _size ? AppColors.primaryDark : AppColors.textSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
@@ -144,7 +175,9 @@ class _SaleOfferSheetState extends State<SaleOfferSheet> {
             const SizedBox(height: AppSpacing.md),
             PrimaryButton(
               text: 'Enviar tarjeta',
-              onPressed: canCreate ? () => Navigator.pop(context, (quantity: _quantity, variant: _variant)) : null,
+              onPressed: canCreate
+                  ? () => Navigator.pop(context, (quantity: _quantity, variant: _variant, size: _size))
+                  : null,
             ),
           ],
         ),

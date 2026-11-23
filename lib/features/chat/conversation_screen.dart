@@ -304,11 +304,17 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(AppSpacing.md),
               decoration: const BoxDecoration(color: AppColors.surface, border: Border(bottom: BorderSide(color: AppColors.border))),
-              child: CoordinatedHandoff(
-                key: ValueKey(order.id),
-                order: order,
-                compact: true,
-                role: handoffRole,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (order.size != null) Text('Talla ${order.size}'),
+                  CoordinatedHandoff(
+                    key: ValueKey(order.id),
+                    order: order,
+                    compact: true,
+                    role: handoffRole,
+                  ),
+                ],
               ),
             ),
           if (strikes != null)
@@ -322,9 +328,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               onTap: () => context.push('/product/${chat.productId}', extra: 'chat'),
             ),
           if (chat?.productId != null && order?.isCoordinated != true)
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.sm),
-              child: Text(chatPurchaseNotice),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              child: Text(handoffRole == HandoffRole.seller
+                  ? 'Crea la tarjeta de venta cuando acuerden el pedido'
+                  : chatPurchaseNotice),
             ),
           if (offers?.hasError == true && offers?.value == null)
             TextButton(
@@ -345,7 +353,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     (AppEnv.useApi && offers?.hasValue != true) ? null : () => _offerAction(() async {
                   final selection = await showSaleOfferSheet(context, product, config);
                   if (!mounted || selection == null) return;
-                  await ref.read(saleOfferActionsProvider).create(widget.chatId, product, selection.quantity, selection.variant);
+                  await ref.read(saleOfferActionsProvider).create(
+                    widget.chatId, product, selection.quantity, selection.variant, size: selection.size,
+                  );
                 }),
                 child: const Text('Crear tarjeta de venta'),
               ),
@@ -379,7 +389,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                         }
                       }
                       return _Bubble(
-                        text: m.text, isMine: m.isMine, time: _time(m.sentAt), kind: m.kind,
+                        text: m.text,
+                        isMine: m.isMine || (handoffRole == HandoffRole.seller && m.kind == MessageKind.autoReply),
+                        time: _time(m.sentAt), kind: m.kind,
                         senderName: m.senderName, meta: m.meta, showDisclaimer: m.showDisclaimer,
                       );
                     },

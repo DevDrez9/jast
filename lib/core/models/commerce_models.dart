@@ -163,6 +163,7 @@ class PaymentIntent {
     this.featuredPlacementId,
     this.serviceFeeAmount = 0,
     this.subscriptionId,
+    this.checkoutTotalAmount,
   });
 
   /// v4: tarifa de servicio (1 Bs por producto distinto). No se devuelve en
@@ -192,7 +193,10 @@ class PaymentIntent {
   final String? reportTicketId;
   final String? featuredPlacementId;
 
-  double get totalAmount => itemsAmount + deliveryAmount + serviceFeeAmount;
+  /// Total informado por la API, incluso cuando omite el desglose completo.
+  final double? checkoutTotalAmount;
+
+  double get totalAmount => checkoutTotalAmount ?? itemsAmount + deliveryAmount + serviceFeeAmount;
 
   bool get isAwaiting => status == IntentStatus.awaitingPayment;
 
@@ -223,6 +227,7 @@ class PaymentIntent {
         featuredPlacementId: featuredPlacementId,
         serviceFeeAmount: serviceFeeAmount,
         subscriptionId: subscriptionId,
+        checkoutTotalAmount: checkoutTotalAmount,
       );
 }
 

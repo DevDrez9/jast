@@ -21,11 +21,11 @@ class ChatApi {
   ChatApi(this._api);
   final ApiClient _api;
 
-  Future<SaleOfferDto> createOffer(String sessionId, int quantity, {String? variantId}) async =>
-      SaleOfferDto.fromJson(asJson(await _api.send(ApiEndpoints.chatOffers(sessionId, method: HttpMethod.post), data: {
-        'quantity': quantity,
-        if (variantId != null) 'variantId': variantId,
-      })));
+  Future<SaleOfferDto> createOffer(String sessionId, int quantity, {String? variantId, String? size}) async =>
+      SaleOfferDto.fromJson(asJson(await _api.send(
+        ApiEndpoints.chatOffers(sessionId, method: HttpMethod.post),
+        data: CreateSaleOfferRequest(quantity: quantity, variantId: variantId, size: size).toJson(),
+      )));
 
   Future<List<SaleOfferDto>> offers(String sessionId) async => [
     for (final item in asJsonList(await _api.send(ApiEndpoints.chatOffers(sessionId, method: HttpMethod.get))))

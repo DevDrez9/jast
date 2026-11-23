@@ -104,8 +104,20 @@ class OrderDetailScreen extends ConsumerWidget {
     final notifier = ref.read(ordersProvider.notifier);
     final intent = ref.watch(intentByIdProvider(order.paymentIntentId));
     final deliveryEnabled = !order.isCoordinated && ref.watch(AppFeatures.deliveryEnabled);
-    final shipment = deliveryEnabled ? ref.watch(shipmentByIdProvider(order.shipmentId)) : null;
+    final shipment = !order.isCoordinated && (_isBuyer || deliveryEnabled)
+        ? ref.watch(shipmentByIdProvider(order.shipmentId))
+        : null;
     final siblings = ref.watch(ordersOfIntentProvider(order.paymentIntentId));
+    final sharedPayment = siblings.length > 1 ||
+        (intent != null && intent.itemsAmount - order.totalAmount > 0.005);
+    final shippingAmount = intent != null && intent.deliveryAmount > 0
+        ? intent.deliveryAmount
+        : (sharedPayment ? null : shipment?.totalFee);
+    final serviceFee = !sharedPayment && order.serviceFeeAmount > 0
+        ? order.serviceFeeAmount
+        : intent?.serviceFeeAmount;
+    final purchaseTotal = intent?.checkoutTotalAmount ??
+        (AppEnv.useMock ? intent?.totalAmount : null);
     final testTools = ref.watch(testToolsEnabledProvider) && AppEnv.useMock;
     final awaitingPayment = order.isAwaitingPayment && intent != null && intent.isAwaiting;
     final showTracking = order.wasPaid && shipment != null;
@@ -138,18 +150,18 @@ class OrderDetailScreen extends ConsumerWidget {
                     if (deliveryEnabled && (shipment?.isPriority ?? order.isPriority)) StatusBadge.priority(),
                     StatusBadge(
                       text: viewer == OrderViewer.store
-                          ? (deliveryEnabled && order.paymentStatus == PaymentStatus.heldInEscrow && order.readyAt != null
-                              ? 'Listo: espera al repartidor'
-                              : order.paymentStatus.storeLabel)
+                          ? order.storeStatusLabel(showDelivery: deliveryEnabled)
                           : order.paymentStatus.label,
                       type: order.paymentStatus.badge,
                     ),
+                    if (_isBuyer && !order.isCoordinated && !showTracking)
+                      StatusBadge(text: order.deliveryStatus.label, type: order.deliveryStatus.badge),
                   ],
                 ),
                 if (showTracking) ...[
                   const SizedBox(height: AppSpacing.lg),
                   ShipmentTimeline(shipment: shipment, neutral: !_isBuyer),
-                  if (shipment.status.isActive || shipment.status == DeliveryStatus.delivered) ...[
+                  if (deliveryEnabled && (shipment.status.isActive || shipment.status == DeliveryStatus.delivered)) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -336,6 +348,20 @@ class OrderDetailScreen extends ConsumerWidget {
                 if (viewer == OrderViewer.store) ...[
                   if (!order.isCoordinated) _AmountRow(label: 'Comisión del plan (${order.commissionPercentage.toStringAsFixed(0)} %)', value: '−${formatBs(order.commission)}'),
                   _AmountRow(label: 'Recibes', value: formatBs(order.netForSeller), strong: true),
+                ] else if (_isBuyer) ...[
+                  _AmountRow(label: 'Producto', value: formatBs(order.totalAmount), strong: true),
+                  if (sharedPayment && intent != null) ...[
+                    const Divider(),
+                    const Align(alignment: Alignment.centerLeft, child: Text('Pago compartido con otros pedidos')),
+                    if (intent.itemsAmount > 0)
+                      _AmountRow(label: 'Productos', value: formatBs(intent.itemsAmount)),
+                  ],
+                  if (shippingAmount != null && shippingAmount > 0)
+                    _AmountRow(label: 'Envío', value: formatBs(shippingAmount)),
+                  if (serviceFee != null && serviceFee > 0)
+                    _AmountRow(label: 'Tarifa por uso de la app', value: formatBs(serviceFee)),
+                  if (purchaseTotal != null)
+                    _AmountRow(label: order.wasPaid ? 'Total pagado' : 'Total', value: formatBs(purchaseTotal), strong: true),
                 ] else ...[
                   _AmountRow(label: 'Producto', value: formatBs(order.totalAmount), strong: true),
                   if (order.isCoordinated && order.serviceFeeAmount > 0)
@@ -344,6 +370,10 @@ class OrderDetailScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (_isBuyer && !order.isCoordinated && shipment == null) ...[
+            const SizedBox(height: AppSpacing.md),
+            const _Card(title: 'Entrega', child: Text('Envío con Jast')),
+          ],
           if (shipment != null) ...[
             const SizedBox(height: AppSpacing.md),
             _Card(
@@ -379,14 +409,21 @@ class OrderDetailScreen extends ConsumerWidget {
                         padding: const EdgeInsets.only(left: 32, bottom: AppSpacing.xs),
                         child: ZoneChip(zone: shipment.dropoffZone!),
                       ),
-                    _InfoRow(
-                      icon: Icons.place_outlined,
-                      text: shipment.dropoffLabel,
-                      detail: [
-                        '${shipment.destCity} · ${shipment.dropoffPhone}',
-                        if (shipment.reception != null) 'Recibe de ${shipment.reception!.label}',
-                      ].join('\n'),
-                    ),
+                    if (shipment.dropoffLabel.trim().isNotEmpty)
+                      _InfoRow(
+                        icon: Icons.place_outlined,
+                        text: shipment.dropoffLabel,
+                        detail: [
+                          if (shipment.dropoffPhone.isNotEmpty) shipment.dropoffPhone,
+                          if (shipment.reception != null) 'Recibe de ${shipment.reception!.label}',
+                        ].join('\n'),
+                      ),
+                    if (_isBuyer && (shipment.carrierTrackingCode?.trim().isNotEmpty ?? false))
+                      _InfoRow(
+                        icon: Icons.local_shipping_outlined,
+                        text: 'Número de seguimiento',
+                        detail: shipment.carrierTrackingCode,
+                      ),
                   ]
                   else
                     _InfoRow(
@@ -419,7 +456,8 @@ class OrderDetailScreen extends ConsumerWidget {
                     ),
                   if (_isBuyer || viewer == OrderViewer.admin) ...[
                     const Padding(padding: EdgeInsets.symmetric(vertical: AppSpacing.sm), child: Divider()),
-                    _AmountRow(label: shipment.isPriority ? 'Envío prioritario' : 'Costo de envío', value: formatBs(shipment.totalFee)),
+                    if (!_isBuyer)
+                      _AmountRow(label: shipment.isPriority ? 'Envío prioritario' : 'Costo de envío', value: formatBs(shipment.totalFee)),
                     if (shipment.deliveryFeeRefunded) const _AmountRow(label: 'Envío reembolsado', value: 'Sí'),
                   ],
                 ],

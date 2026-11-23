@@ -1,4 +1,5 @@
 import '../constants/app_enums.dart';
+import '../models/commerce_models.dart';
 import '../widgets/status_badge.dart';
 
 /// Etiquetas en español y tipo de badge para cada enum del backend.
@@ -33,6 +34,28 @@ extension PaymentStatusX on PaymentStatus {
         PaymentStatus.refunded => BadgeType.neutral,
         PaymentStatus.disputed => BadgeType.error,
       };
+}
+
+extension StoreOrderStatusX on Order {
+  String? get coordinatedHandoffPendingLabel {
+    if (!isCoordinated) return null;
+    if (sellerDeliveredAt != null && buyerConfirmedAt == null) {
+      return 'Entregado: espera confirmación';
+    }
+    if (buyerConfirmedAt != null && sellerDeliveredAt == null) {
+      return 'Recibido: espera a la tienda';
+    }
+    return null;
+  }
+
+  String storeStatusLabel({required bool showDelivery}) {
+    if (paymentStatus == PaymentStatus.heldInEscrow) {
+      final handoffLabel = coordinatedHandoffPendingLabel;
+      if (handoffLabel != null) return handoffLabel;
+      if (showDelivery && readyAt != null) return 'Listo: espera al repartidor';
+    }
+    return paymentStatus.storeLabel;
+  }
 }
 
 extension DeliveryStatusX on DeliveryStatus {

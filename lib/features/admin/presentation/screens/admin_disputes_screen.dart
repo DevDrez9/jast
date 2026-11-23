@@ -75,8 +75,9 @@ class AdminDisputesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(disputesLoaderProvider); // API: tickets ORDER + GET /orders/:id
+    ref.watch(disputesLoaderProvider); // API: tickets ORDER + detalle de admin
     final disputes = ref.watch(disputedOrdersProvider);
+    final reasons = ref.watch(openOrderDisputeReasonsProvider);
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -125,7 +126,7 @@ class AdminDisputesScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(AppRadius.md),
                         ),
                         child: Text(
-                          o.disputeReason ?? 'Sin motivo detallado',
+                          o.disputeReason ?? reasons[o.id] ?? 'Sin motivo detallado',
                           style: textTheme.bodyMedium?.copyWith(color: AppColors.errorDark),
                         ),
                       ),

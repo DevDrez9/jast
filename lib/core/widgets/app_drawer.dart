@@ -10,6 +10,8 @@ import '../app/app_restart.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
 import '../config/app_env.dart';
+import '../config/app_features.dart';
+import '../constants/app_enums.dart';
 import '../realtime/socket_service.dart';
 import '../storage/storage_provider.dart';
 import '../theme/app_colors.dart';
@@ -73,6 +75,12 @@ class AppDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
     final user = auth is AuthAuthenticated ? auth : null;
+    final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
+    final activeRole = user?.activeRole;
+    final displayRole = !deliveryEnabled &&
+            (activeRole == AppRole.delivery || activeRole == AppRole.warehouseOperator)
+        ? AppRole.buyer
+        : activeRole;
     final demo = AppEnv.isDemo;
     final textTheme = Theme.of(context).textTheme;
     final socket = AppEnv.useApi ? ref.watch(socketStatusProvider) : SocketStatus.off;
@@ -109,7 +117,7 @@ class AppDrawer extends ConsumerWidget {
                         Text(user?.name ?? 'Jast', style: textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
                         const SizedBox(height: 2),
                         Text(
-                          user == null ? 'Sin sesión' : 'Modo ${user.activeRole.label.toLowerCase()}',
+                          displayRole == null ? 'Sin sesión' : 'Modo ${displayRole.label.toLowerCase()}',
                           style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
                         ),
                       ],

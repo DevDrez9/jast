@@ -1,9 +1,13 @@
 package devdrez.jota_store
 
 import android.os.Build
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -24,6 +28,29 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "devdrez.jota_store/ime"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "restartInput") {
+                findFlutterView(window.decorView)?.let { view ->
+                    getSystemService(InputMethodManager::class.java)?.restartInput(view)
+                }
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    private fun findFlutterView(view: View): FlutterView? {
+        if (view is FlutterView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findFlutterView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

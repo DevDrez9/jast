@@ -38,9 +38,9 @@ class SaleOfferActions {
   SaleOfferActions(this._ref);
   final Ref _ref;
 
-  Future<void> create(String chatId, Product product, int quantity, ProductVariant? variant) async {
+  Future<void> create(String chatId, Product product, int quantity, ProductVariant? variant, {String? size}) async {
     if (AppEnv.useApi) {
-      await _ref.read(chatApiProvider).createOffer(chatId, quantity, variantId: variant?.id);
+      await _ref.read(chatApiProvider).createOffer(chatId, quantity, variantId: variant?.id, size: size);
       await _refresh(chatId);
       return;
     }
@@ -64,7 +64,7 @@ class SaleOfferActions {
     _save(SaleOfferDto(
       id: 'offer-${now.microsecondsSinceEpoch}', chatSessionId: chatId,
       productId: product.id, productTitle: product.title, imageUrl: product.imageUrls.firstOrNull,
-      variantId: variant?.id, variantLabel: variant?.size, quantity: quantity,
+      variantId: variant?.id, variantLabel: variant?.size, size: size, quantity: quantity,
       unitPrice: unitPrice, subtotal: subtotal, serviceFeeAmount: fee,
       totalAmount: subtotal + fee, status: SaleOfferStatus.pending,
       expiresAt: now.add(const Duration(hours: 24)), createdAt: now,
@@ -117,7 +117,7 @@ class SaleOfferActions {
     }
     final result = orders.checkout(
       lines: [PurchaseLine(product: product.copyWith(price: current.unitPrice, clearOffer: true),
-          quantity: current.quantity, size: variant?.size)],
+          quantity: current.quantity, size: current.size ?? variant?.size)],
       address: null,
       saleOfferServiceFee: current.serviceFeeAmount,
     );

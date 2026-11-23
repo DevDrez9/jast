@@ -684,4 +684,19 @@ class UnfocusOnPushObserver extends NavigatorObserver {
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
   }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (newRoute is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
+  }
 }
