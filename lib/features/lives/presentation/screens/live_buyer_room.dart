@@ -24,6 +24,7 @@ import '../../domain/live_room_state.dart';
 import '../widgets/live_buyer_overlay.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_product_sheet.dart';
+import '../widgets/live_room_header.dart';
 import '../widgets/live_room_status.dart';
 import '../widgets/live_video_view.dart';
 
@@ -37,13 +38,13 @@ class LiveBuyerRoom extends ConsumerStatefulWidget {
     required this.checkout,
     required this.inPortrait,
     this.next,
-    this.topOverlayHeight = 0,
+    this.tabs,
   });
 
   final String id;
   final LiveDto? preview;
   final bool showHint;
-  final double topOverlayHeight;
+  final Widget? tabs;
   final VoidCallback exit;
   final VoidCallback? next;
   final Future<void> Function(BuyNowRequest) checkout;
@@ -295,7 +296,9 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     final terminal = room.ended || room.kicked || live?.status == 'SCHEDULED';
     final replay = !room.kicked ? room.detail?.replayUrl : null;
     final cartCount = ref.watch(cartCountProvider);
-    final sideInset = terminal || error || live == null ? AppSpacing.sm : 0.0;
+    final showRoom = !terminal && !error && live != null;
+    final sideInset = showRoom ? 0.0 : AppSpacing.sm;
+    final tabs = widget.tabs;
 
     return DefaultTextStyle.merge(
       style: Theme.of(
@@ -315,7 +318,8 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   sideInset,
-                  AppSpacing.sm + widget.topOverlayHeight,
+                  AppSpacing.sm +
+                      (!showRoom && tabs != null ? LiveRoomHeader.height : 0),
                   sideInset,
                   AppSpacing.sm,
                 ),
@@ -366,6 +370,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                         room: room,
                         text: _text,
                         showHint: widget.showHint,
+                        tabs: tabs,
                         likes: _localLikes,
                         cartCount: cartCount,
                         exit: widget.exit,
@@ -385,12 +390,22 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                       ),
               ),
             ),
+            if (!showRoom && tabs != null)
+              SafeArea(
+                bottom: false,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(width: 200, child: tabs),
+                ),
+              ),
             if (_toast case final toast?)
               SafeArea(
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Padding(
-                    padding: EdgeInsets.only(top: AppSpacing.xl + widget.topOverlayHeight),
+                    padding: const EdgeInsets.only(
+                      top: AppSpacing.xl + LiveRoomHeader.height,
+                    ),
                     child: IgnorePointer(
                       child: LiveGlass(
                         child: Padding(

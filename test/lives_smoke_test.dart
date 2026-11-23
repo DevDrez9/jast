@@ -6,6 +6,8 @@ import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_glass.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -46,6 +48,109 @@ void main() {
     ),
   );
 
+  for (final size in [
+    const Size(360, 780),
+    const Size(640, 360),
+    const Size(900, 430),
+  ]) {
+    testWidgets('las pestañas comparten fila con el live a $size', (
+      tester,
+    ) async {
+      await openLive(tester, size);
+      final header = find.byType(LiveRoomHeader);
+      final badge = find.byType(LiveBadge);
+      final views = find.byKey(const ValueKey('live-view-count'));
+      Finder tab(String label) => find.descendant(
+        of: header,
+        matching: find.text(label),
+      );
+      final following = tab('Siguiendo');
+      final forYou = tab('Para ti');
+      final catalog = find.descendant(
+        of: header,
+        matching: find.byIcon(Icons.grid_view_outlined),
+      );
+      final share = find.descendant(
+        of: header,
+        matching: find.byIcon(Icons.share_outlined),
+      );
+      final more = find.descendant(
+        of: header,
+        matching: find.byTooltip('Más opciones'),
+      );
+      final widgets = [badge, views, following, forYou, catalog, share, more];
+      final center = tester.getCenter(header).dy;
+      var right = tester.getRect(header).left;
+      for (final widget in widgets) {
+        expect(widget, findsOneWidget);
+        final rect = tester.getRect(widget);
+        expect(rect.center.dy, closeTo(center, .5));
+        expect(rect.width, greaterThan(0));
+        expect(rect.left, greaterThanOrEqualTo(right - .5));
+        right = rect.right;
+      }
+      expect(right, lessThanOrEqualTo(tester.getRect(header).right + .5));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets('se puede paginar desde ambos bordes tras varios cierres', (
+    tester,
+  ) async {
+    await openLive(tester, const Size(932, 430));
+    await tester.pump(const Duration(seconds: 5));
+    final first = currentLive(tester);
+
+    for (var cycle = 0; cycle < 2; cycle++) {
+      final store = find.byType(LiveRoomStoreCard);
+      await tester.tap(find.byTooltip('Ocultar comentarios'));
+      await tester.pump();
+      expect(store.hitTestable(), findsNothing);
+      expect(find.byType(LiveRoomHeader), findsOneWidget);
+      await finishMotion(tester);
+      expect(store, findsNothing);
+      await tester.tap(find.byTooltip('Mostrar comentarios'));
+      await finishMotion(tester);
+      expect(store.hitTestable(), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Ocultar comentarios'));
+      await tester.pump();
+      if (cycle == 0) await finishMotion(tester);
+      // Empieza en la zona izquierda de reapertura.
+      await tester.timedDragFrom(
+        const Offset(64, 315),
+        const Offset(5, -285),
+        const Duration(milliseconds: 450),
+      );
+      await finishMotion(tester);
+      expect(currentLive(tester), isNot(first));
+
+      await tester.tap(find.byTooltip('Ocultar panel'));
+      await finishMotion(tester);
+      expect(find.text('Catálogo'), findsNothing);
+      await tester.tap(find.byTooltip('Abrir regalos y catálogo'));
+      await finishMotion(tester);
+      expect(selectedTab('Catálogo'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Ocultar panel'));
+      await tester.pump();
+      if (cycle == 0) await finishMotion(tester);
+      // Empieza dentro de la zona derecha que permite reabrir el panel.
+      await tester.timedDragFrom(
+        const Offset(860, 150),
+        const Offset(-5, 260),
+        const Duration(milliseconds: 450),
+      );
+      await finishMotion(tester);
+      expect(currentLive(tester), first);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets(
     'el feed de lives abre en mock sin colgarse',
     (tester) async {
@@ -65,13 +170,14 @@ void main() {
       await finishMotion(tester);
       expect(find.byType(LiveComments), findsNothing);
       expect(find.byType(TextField), findsNothing);
-      expect(store.hitTestable(), findsOneWidget);
+      expect(store, findsNothing);
       expect(find.text('En vivo'), findsOneWidget);
       expect(find.byTooltip('Carrito').hitTestable(), findsOneWidget);
       await tester.tap(find.byTooltip('Mostrar comentarios'));
       await finishMotion(tester);
       expect(find.byType(LiveComments), findsOneWidget);
       expect(find.byType(TextField).hitTestable(), findsOneWidget);
+      expect(store.hitTestable(), findsOneWidget);
 
       await tester.timedDragFrom(
         tester.getCenter(find.byType(LiveComments)),
@@ -96,13 +202,6 @@ void main() {
 
       await tester.tap(find.text('Regalos'));
       await tester.pump();
-      await tester.timedDragFrom(
-        const Offset(760, 305),
-        const Offset(0, -225),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(currentLive(tester), first);
       await tester.tap(find.byTooltip('Ocultar panel'));
       await finishMotion(tester);
       expect(find.text('Catálogo'), findsNothing);

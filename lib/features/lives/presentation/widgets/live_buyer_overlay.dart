@@ -40,8 +40,10 @@ class LiveBuyerOverlay extends StatefulWidget {
     required this.view,
     required this.buy,
     required this.consumeGift,
+    this.tabs,
   });
 
+  final Widget? tabs;
   final LiveDto live;
   final LiveRoomState room;
   final TextEditingController text;
@@ -120,7 +122,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
       }
     });
     final target = open ? 1.0 : 0.0;
-    if (AppMotion.reduced(context)) {
+    if (AppMotion.reduced(context) || controller.value == target) {
       controller.value = target;
     } else {
       controller.animateWith(
@@ -128,7 +130,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
           _spring,
           controller.value,
           target,
-          velocity,
+          (target - controller.value) * velocity > 0 ? velocity : 0,
           snapToEnd: true,
         ),
       );
@@ -141,15 +143,12 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
     required double distance,
     required double direction,
     required Widget child,
-    bool blockPaging = false,
   }) {
     return GestureDetector(
-      // Las zonas para volver a abrir (open: false) cubren la tarjeta de la
-      // tienda y el producto fijado: dejan pasar los toques y solo toman el
-      // arrastre horizontal.
+      // Las listas hijas participan con su propio reconocedor vertical.
+      // La zona de reapertura solo registra el eje horizontal.
       behavior: open ? HitTestBehavior.opaque : HitTestBehavior.translucent,
       dragStartBehavior: DragStartBehavior.down,
-      onVerticalDragUpdate: blockPaging ? (_) {} : null,
       onHorizontalDragStart: (_) => controller.stop(),
       onHorizontalDragUpdate: (details) {
         controller.value += details.delta.dx * direction / distance;
@@ -169,6 +168,36 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
         _settle(controller, target, speed / distance);
       },
       child: child,
+    );
+  }
+
+  void _openCatalog(bool canShowPanel) {
+    if (canShowPanel) {
+      _catalog = true;
+      _settle(_panel, true);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      sheetAnimationStyle: AppMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : AppMotion.sheetStyle,
+      builder: (context) => SafeArea(
+        child: LiveCatalogPanel(
+          products: widget.room.catalog,
+          view: (item) {
+            Navigator.pop(context);
+            widget.view(item);
+          },
+          buy: (item) {
+            Navigator.pop(context);
+            widget.buy(item);
+          },
+        ),
+      ),
     );
   }
 
@@ -205,6 +234,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
         children: [
           Positioned.fill(
             left: AppSpacing.sm,
+            top: LiveRoomHeader.height,
             right: AppSpacing.sm + (panelOpen ? panelWidth + AppSpacing.sm : 0),
             bottom: keyboard
                 .clamp(
@@ -215,16 +245,14 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                LiveRoomHeader(
-                  live: widget.live,
-                  views: room.detail == null
-                      ? widget.live.viewerCount
-                      : room.viewerCount,
-                  share: widget.share,
-                  exit: widget.exit,
-                  report: widget.report,
-                  panelOpen: panelOpen || !canShowPanel,
-                  togglePanel: () => _settle(_panel, true),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _LiveSideSlide(
+                    progress: _comments,
+                    direction: -1,
+                    interactive: _commentsOpen,
+                    child: LiveRoomStoreCard(live: widget.live),
+                  ),
                 ),
                 if (_showCoach && widget.showHint && keyboard == 0)
                   const Row(
@@ -243,22 +271,18 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
                           child: SizedBox(
                             width: commentsWidth,
                             height: constraints.maxHeight * .45,
-                            child: ClipRect(
-                              child: _LiveSideSlide(
-                                progress: _comments,
-                                direction: -1,
-                                child: _sideDrag(
-                                  controller: _comments,
-                                  open: true,
-                                  distance: commentsWidth,
-                                  direction: 1,
-                                  blockPaging:
-                                      room.comments.isNotEmpty ||
-                                      room.pinnedComment != null,
-                                  child: LiveComments(
-                                    room.comments,
-                                    pinned: room.pinnedComment,
-                                  ),
+                            child: _LiveSideSlide(
+                              progress: _comments,
+                              direction: -1,
+                              interactive: _commentsOpen,
+                              child: _sideDrag(
+                                controller: _comments,
+                                open: true,
+                                distance: commentsWidth,
+                                direction: 1,
+                                child: LiveComments(
+                                  room.comments,
+                                  pinned: room.pinnedComment,
                                 ),
                               ),
                             ),
@@ -286,10 +310,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
                   share: widget.share,
                   bagOpensCatalog: bagOpensCatalog,
                   cart: bagOpensCatalog
-                      ? () {
-                          _catalog = true;
-                          _settle(_panel, true);
-                        }
+                      ? () => _openCatalog(true)
                       : widget.cart,
                   toggleComments: () => _settle(_comments, !_commentsOpen),
                   commentsOpen: _commentsOpen,
@@ -308,19 +329,20 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
             ),
           if (canShowPanel)
             Positioned(
+              key: const ValueKey('live-side-panel'),
               right: AppSpacing.sm,
-              top: 0,
+              top: LiveRoomHeader.height,
               bottom: 0,
               width: panelWidth,
               child: _LiveSideSlide(
                 progress: _panel,
                 direction: 1,
+                interactive: _panelOpen,
                 child: _sideDrag(
                   controller: _panel,
-                  open: _panelOpen,
+                  open: true,
                   distance: panelWidth,
                   direction: -1,
-                  blockPaging: true,
                   child: LiveGlass(
                     child: Column(
                       children: [
@@ -376,6 +398,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
               keyboard == 0 &&
               leftSwipeInset < constraints.maxWidth / 2)
             Positioned(
+              key: const ValueKey('live-reopen-comments'),
               left: leftSwipeInset,
               top: AppSpacing.xxl + AppSpacing.lg,
               bottom: AppSpacing.xxl + AppSpacing.lg,
@@ -392,6 +415,7 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
               !panelOpen &&
               rightSwipeInset < constraints.maxWidth / 2)
             Positioned(
+              key: const ValueKey('live-reopen-panel'),
               right: rightSwipeInset,
               top: AppSpacing.xxl + AppSpacing.lg,
               bottom: AppSpacing.xxl + AppSpacing.lg,
@@ -413,6 +437,24 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
                 ),
               ),
             ),
+          Positioned(
+            top: 0,
+            left: AppSpacing.sm,
+            right: AppSpacing.sm,
+            child: LiveRoomHeader(
+              tabs: widget.tabs,
+              views: room.detail == null
+                  ? widget.live.viewerCount
+                  : room.viewerCount,
+              share: widget.share,
+              exit: widget.exit,
+              report: widget.report,
+              openCatalog: () => _openCatalog(canShowPanel),
+              catalogLabel: canShowPanel
+                  ? 'Abrir regalos y catálogo'
+                  : 'Catálogo del live',
+            ),
+          ),
           if (_showCoach && keyboard == 0)
             Align(
               alignment: Alignment.center,
@@ -451,25 +493,40 @@ class _LiveSideSlide extends StatelessWidget {
   const _LiveSideSlide({
     required this.progress,
     required this.direction,
+    required this.interactive,
     required this.child,
   });
 
   final Animation<double> progress;
   final double direction;
+  final bool interactive;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: progress,
-    child: child,
-    builder: (_, child) => Offstage(
-      offstage: progress.value == 0,
-      child: FractionalTranslation(
-        translation: Offset(direction * (1 - progress.value), 0),
-        child: child,
+  Widget build(BuildContext context) {
+    final reduced = AppMotion.reduced(context);
+    return IgnorePointer(
+      ignoring: !interactive,
+      child: ExcludeFocus(
+        excluding: !interactive,
+        child: ClipRect(
+          child: AnimatedBuilder(
+            animation: progress,
+            child: child,
+            builder: (_, child) => Offstage(
+              offstage: progress.value == 0,
+              child: reduced
+                  ? Opacity(opacity: progress.value, child: child)
+                  : FractionalTranslation(
+                      translation: Offset(direction * (1 - progress.value), 0),
+                      child: child,
+                    ),
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _PanelTab extends StatelessWidget {
@@ -531,15 +588,14 @@ class LiveRoomComposer extends StatelessWidget {
   Widget _input(Widget child) {
     final progress = commentsProgress;
     if (progress == null) return child;
-    return ClipRect(
-      child: _LiveSideSlide(
-        progress: progress,
-        direction: -1,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragUpdate: (_) {},
-          child: child,
-        ),
+    return _LiveSideSlide(
+      progress: progress,
+      direction: -1,
+      interactive: commentsOpen,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (_) {},
+        child: child,
       ),
     );
   }

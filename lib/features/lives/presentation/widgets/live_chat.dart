@@ -110,7 +110,6 @@ class _LiveCommentsState extends State<LiveComments> {
                     child: ListView.builder(
                       controller: _scroll,
                       reverse: true,
-                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.zero,
                       itemCount: comments.length,
                       itemBuilder: (_, index) => _comment(comments[index]),

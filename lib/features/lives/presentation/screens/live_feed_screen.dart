@@ -19,6 +19,7 @@ import '../../application/live_discovery.dart';
 import '../../application/lives_providers.dart';
 import '../widgets/live_discovery_widgets.dart';
 import '../widgets/live_glass.dart';
+import '../widgets/live_room_header.dart';
 import '../widgets/live_immersive.dart';
 import 'live_buyer_room.dart';
 
@@ -99,7 +100,6 @@ class _LiveRoomFeed extends ConsumerStatefulWidget {
 class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   final _display = LiveImmersive();
   static bool _hintShown = false;
-  static const _tabsHeight = kTextTabBarHeight;
   static const _dwellThreshold = Duration(milliseconds: 3001);
   static const _fallbackReason = 'En vivo ahora';
   final _pages = PageController(keepPage: false);
@@ -324,7 +324,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                     child: LiveBuyerRoom(
                       id: entry.id,
                       preview: entry,
-                      topOverlayHeight: _tabsHeight,
+                      tabs: _tabs(),
                       showHint: _showHint,
                       exit: _exit,
                       checkout: _checkoutWith,
@@ -354,7 +354,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.margin,
-                    _tabsHeight,
+                    LiveRoomHeader.height,
                     AppSpacing.margin,
                     0,
                   ),
@@ -420,31 +420,14 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                   ),
                 ),
               ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
+            if (rooms.isEmpty)
+              SafeArea(
                 bottom: false,
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: LiveGlass(
-                    radius: AppRadius.full,
-                    blur: false,
-                    child: SizedBox(
-                      height: _tabsHeight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _tab('Siguiendo', true),
-                          _tab('Para ti', false),
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: SizedBox(width: 200, child: _tabs()),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -459,6 +442,18 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     ).textTheme.bodyLarge?.copyWith(color: AppColors.textInverse),
   );
 
+  Widget _tabs() => LiveGlass(
+    key: const ValueKey('live-feed-tabs'),
+    radius: AppRadius.full,
+    blur: false,
+    child: Row(
+      children: [
+        Expanded(child: _tab('Siguiendo', true)),
+        Expanded(child: _tab('Para ti', false)),
+      ],
+    ),
+  );
+
   Widget _tab(String label, bool following) {
     final selected = _following == following;
     return Semantics(
@@ -469,8 +464,8 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
           foregroundColor: selected
               ? AppColors.textInverse
               : AppColors.textInverseMuted,
-          minimumSize: const Size(48, _tabsHeight),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          minimumSize: const Size(0, LiveRoomHeader.height),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         child: DecoratedBox(
@@ -486,7 +481,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-            child: Text(label),
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
           ),
         ),
       ),

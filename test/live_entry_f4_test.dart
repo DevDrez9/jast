@@ -13,6 +13,7 @@ import 'package:jota_store/features/lives/application/lives_providers.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_discovery_widgets.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session extends AuthNotifier {
@@ -93,6 +94,11 @@ void main() {
     await pump(tester);
   }
 
+  Finder feedTab(String label) => find.descendant(
+    of: find.byKey(const ValueKey('live-feed-tabs')),
+    matching: find.text(label),
+  );
+
   testWidgets(
     '/lives abre una sala y conserva ambas listas al cambiar de pestaña',
     (tester) async {
@@ -112,7 +118,14 @@ void main() {
       await pump(tester);
       expect(roomId(tester), second.id);
 
-      await tester.tap(find.text('Siguiendo'));
+      expect(
+        find.descendant(
+          of: find.byType(LiveRoomHeader),
+          matching: feedTab('Siguiendo'),
+        ).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(roomId(tester), second.id);
       expect(
@@ -123,10 +136,10 @@ void main() {
         1,
       );
 
-      await tester.drag(find.text('Siguiendo'), const Offset(-180, 0));
+      await tester.drag(feedTab('Siguiendo'), const Offset(-180, 0));
       await pump(tester);
       expect(roomId(tester), live.id);
-      await tester.tap(find.text('Siguiendo'));
+      await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(followingLoads, 1);
       await close(tester);
@@ -139,7 +152,7 @@ void main() {
       signedIn: false,
       loadFollowing: () => fail('Consulta privada sin sesión'),
     );
-    await tester.tap(find.text('Siguiendo'));
+    await tester.tap(feedTab('Siguiendo'));
     await pump(tester);
     expect(
       find.text('Inicia sesión para ver los lives de las tiendas que sigues'),
@@ -153,7 +166,7 @@ void main() {
 
   testWidgets('Siguiendo vacío lleva de vuelta a Para ti', (tester) async {
     await openFeed(tester);
-    await tester.tap(find.text('Siguiendo'));
+    await tester.tap(feedTab('Siguiendo'));
     await pump(tester);
     expect(
       find.text('Ninguna tienda que sigues está en vivo ahora'),
