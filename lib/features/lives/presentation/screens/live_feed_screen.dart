@@ -16,6 +16,7 @@ import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
 import '../../application/live_discovery.dart';
+import '../../application/live_viewer_prefs.dart';
 import '../../application/lives_providers.dart';
 import '../widgets/live_discovery_widgets.dart';
 import '../widgets/live_glass.dart';
@@ -35,6 +36,7 @@ class _LiveFeedEntryState extends ConsumerState<LiveFeedScreen> {
   @override
   void initState() {
     super.initState();
+    ref.read(liveViewerPrefsProvider);
     final id = widget.initialId;
     if (id == null) return;
     final detail = liveDetailProvider(id);

@@ -4,12 +4,14 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../application/live_viewer_prefs.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
 import 'live_catalog_panel.dart';
@@ -19,7 +21,7 @@ import 'live_gifts_panel.dart';
 import 'live_glass.dart';
 import 'live_room_header.dart';
 
-class LiveBuyerOverlay extends StatefulWidget {
+class LiveBuyerOverlay extends ConsumerStatefulWidget {
   const LiveBuyerOverlay({
     super.key,
     required this.live,
@@ -27,12 +29,10 @@ class LiveBuyerOverlay extends StatefulWidget {
     required this.text,
     required this.showHint,
     required this.likes,
-    required this.cartCount,
     required this.exit,
     required this.report,
     required this.share,
     required this.like,
-    required this.cart,
     required this.send,
     required this.login,
     required this.coins,
@@ -48,17 +48,17 @@ class LiveBuyerOverlay extends StatefulWidget {
   final LiveRoomState room;
   final TextEditingController text;
   final bool showHint;
-  final int likes, cartCount;
-  final VoidCallback exit, report, share, like, cart, send, coins;
+  final int likes;
+  final VoidCallback exit, report, share, like, send, coins;
   final Future<bool> Function(String) login;
   final ValueChanged<String> message, consumeGift;
   final ValueChanged<LiveProductDto> view, buy;
 
   @override
-  State<LiveBuyerOverlay> createState() => _LiveBuyerOverlayState();
+  ConsumerState<LiveBuyerOverlay> createState() => _LiveBuyerOverlayState();
 }
 
-class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
+class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
     with TickerProviderStateMixin {
   static const _coachKey = 'buyer_live_gestures_seen';
   static bool _coachSeenWithoutStorage = false;
@@ -67,17 +67,40 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
     bounce: 0,
   );
 
-  late final _comments = AnimationController(vsync: this, value: 1);
-  late final _panel = AnimationController(vsync: this, value: 1);
-  bool _panelOpen = true;
-  bool _commentsOpen = true;
-  bool _catalog = true;
+  late final AnimationController _comments, _panel;
+  late bool _panelOpen, _commentsOpen, _catalog;
   bool _showCoach = false;
   Timer? _coachTimer;
 
   @override
   void initState() {
     super.initState();
+    final prefs = ref.read(liveViewerPrefsProvider);
+    _commentsOpen = prefs.commentsOpen;
+    _panelOpen = prefs.panelOpen;
+    _catalog = prefs.catalog;
+    _comments = AnimationController(vsync: this, value: _commentsOpen ? 1 : 0);
+    _panel = AnimationController(vsync: this, value: _panelOpen ? 1 : 0);
+    ref.listenManual(liveViewerPrefsProvider, (_, next) {
+      // Los cambios locales ya tienen destino y conservan su animación.
+      if (_commentsOpen == next.commentsOpen &&
+          _panelOpen == next.panelOpen &&
+          _catalog == next.catalog) {
+        return;
+      }
+      setState(() {
+        if (_commentsOpen != next.commentsOpen) {
+          _commentsOpen = next.commentsOpen;
+          _comments.value = _commentsOpen ? 1 : 0;
+          if (!_commentsOpen) FocusScope.of(context).unfocus();
+        }
+        if (_panelOpen != next.panelOpen) {
+          _panelOpen = next.panelOpen;
+          _panel.value = _panelOpen ? 1 : 0;
+        }
+        _catalog = next.catalog;
+      });
+    });
     unawaited(_loadCoach());
   }
 
@@ -113,14 +136,24 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
     bool open, [
     double velocity = 0,
   ]) {
+    final isComments = controller == _comments;
+    final changed = open != (isComments ? _commentsOpen : _panelOpen);
     setState(() {
-      if (controller == _comments) {
+      if (isComments) {
         _commentsOpen = open;
         if (!open) FocusScope.of(context).unfocus();
       } else {
         _panelOpen = open;
       }
     });
+    if (changed) {
+      final prefs = ref.read(liveViewerPrefsProvider.notifier);
+      if (isComments) {
+        prefs.setCommentsOpen(open);
+      } else {
+        prefs.setPanelOpen(open);
+      }
+    }
     final target = open ? 1.0 : 0.0;
     if (AppMotion.reduced(context) || controller.value == target) {
       controller.value = target;
@@ -171,9 +204,14 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
     );
   }
 
+  void _selectPanelTab(bool catalog) {
+    setState(() => _catalog = catalog);
+    ref.read(liveViewerPrefsProvider.notifier).setCatalog(catalog);
+  }
+
   void _openCatalog(bool canShowPanel) {
     if (canShowPanel) {
-      _catalog = true;
+      _selectPanelTab(true);
       _settle(_panel, true);
       return;
     }
@@ -309,12 +347,9 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
                   like: widget.like,
                   share: widget.share,
                   bagOpensCatalog: bagOpensCatalog,
-                  cart: bagOpensCatalog
-                      ? () => _openCatalog(true)
-                      : widget.cart,
+                  openCatalog: () => _openCatalog(true),
                   toggleComments: () => _settle(_comments, !_commentsOpen),
                   commentsOpen: _commentsOpen,
-                  cartCount: widget.cartCount,
                   send: widget.send,
                 ),
               ],
@@ -352,14 +387,14 @@ class _LiveBuyerOverlayState extends State<LiveBuyerOverlay>
                               child: _PanelTab(
                                 'Catálogo',
                                 _catalog,
-                                () => setState(() => _catalog = true),
+                                () => _selectPanelTab(true),
                               ),
                             ),
                             Expanded(
                               child: _PanelTab(
                                 'Regalos',
                                 !_catalog,
-                                () => setState(() => _catalog = false),
+                                () => _selectPanelTab(false),
                               ),
                             ),
                             LiveIcon(
@@ -569,20 +604,18 @@ class LiveRoomComposer extends StatelessWidget {
     required this.room,
     required this.like,
     required this.share,
-    required this.cart,
-    required this.cartCount,
     required this.send,
     required this.toggleComments,
     required this.commentsOpen,
     required this.bagOpensCatalog,
+    required this.openCatalog,
     this.commentsProgress,
   });
 
   final TextEditingController text;
   final LiveRoomState room;
-  final VoidCallback like, share, cart, send, toggleComments;
+  final VoidCallback like, share, openCatalog, send, toggleComments;
   final bool commentsOpen, bagOpensCatalog;
-  final int cartCount;
   final Animation<double>? commentsProgress;
 
   Widget _input(Widget child) {
@@ -645,12 +678,8 @@ class LiveRoomComposer extends StatelessWidget {
                 toggleComments,
               ),
             ),
-            LiveIcon(
-              Icons.shopping_bag_outlined,
-              bagOpensCatalog ? 'Abrir catálogo' : 'Carrito',
-              cart,
-              count: cartCount == 0 ? null : liveCount(cartCount),
-            ),
+            if (bagOpensCatalog)
+              LiveIcon(Icons.shopping_bag_outlined, 'Abrir catálogo', openCatalog),
           ],
         ),
       ),

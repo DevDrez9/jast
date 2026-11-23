@@ -12,6 +12,7 @@ import 'package:jota_store/features/lives/application/live_discovery.dart';
 import 'package:jota_store/features/lives/application/lives_providers.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_discovery_widgets.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -117,6 +118,9 @@ void main() {
       pages.controller!.jumpToPage(1);
       await pump(tester);
       expect(roomId(tester), second.id);
+      await tester.tap(find.byTooltip('Ocultar comentarios'));
+      await tester.tap(find.byTooltip('Ocultar panel'));
+      await pump(tester);
 
       expect(
         find.descendant(
@@ -128,6 +132,9 @@ void main() {
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(roomId(tester), second.id);
+      expect(find.byType(LiveComments), findsNothing);
+      expect(find.byType(LiveRoomStoreCard), findsNothing);
+      expect(find.byTooltip('Abrir panel de catálogo y regalos'), findsOneWidget);
       expect(
         tester
             .widget<PageView>(find.byType(PageView))
@@ -139,6 +146,8 @@ void main() {
       await tester.drag(feedTab('Siguiendo'), const Offset(-180, 0));
       await pump(tester);
       expect(roomId(tester), live.id);
+      expect(find.byType(LiveComments), findsNothing);
+      expect(find.byTooltip('Abrir panel de catálogo y regalos'), findsOneWidget);
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(followingLoads, 1);
