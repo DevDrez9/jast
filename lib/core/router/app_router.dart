@@ -699,6 +699,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/store',
             pageBuilder: (context, state) => _tab(state, const MyProductsScreen()),
+            routes: [
+              GoRoute(
+                path: 'verify-identity',
+                parentNavigatorKey: rootNavigatorKey,
+                builder: (context, state) => const IdentityScreen(fromStoreSetup: true),
+              ),
+            ],
           ),
           // Repartidor
           GoRoute(

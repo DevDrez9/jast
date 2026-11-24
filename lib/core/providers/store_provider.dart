@@ -77,6 +77,7 @@ class StoreProfileState {
     this.autoReplyEnabled = false,
     this.autoReplyTemplate,
     this.description,
+    this.storeCategoryId,
   });
 
   /// «Sobre la tienda» (`description`, v3): en `PATCH /stores/profile`,
@@ -84,6 +85,7 @@ class StoreProfileState {
   final String? description;
 
   final String storeName;
+  final String? storeCategoryId;
   final BolivianDepartment department;
   final String city;
   final String? logoUrl;
@@ -109,6 +111,7 @@ class StoreProfileState {
       StoreProfileState(
         description: description ?? this.description,
         storeName: storeName ?? this.storeName,
+        storeCategoryId: storeCategoryId,
         department: department ?? this.department,
         city: city ?? this.city,
         logoUrl: logoUrl ?? this.logoUrl,
@@ -142,6 +145,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
   /// y respuesta automática).
   void setFromSession({
     required String storeName,
+    String? storeCategoryId,
     BolivianDepartment? department,
     String? city,
     String? logoUrl,
@@ -153,6 +157,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
   }) {
     state = StoreProfileState(
       storeName: storeName,
+      storeCategoryId: storeCategoryId,
       department: department ?? BolivianDepartment.laPaz,
       city: city ?? '',
       logoUrl: logoUrl,

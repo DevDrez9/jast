@@ -7,18 +7,26 @@ import { negativosAuth, ventas, chat, notificaciones, admin } from './modules/cu
 import { catalogo } from './modules/catalogo.mjs';
 import { compraChat } from './modules/compra-chat.mjs';
 import { entrega } from './modules/entrega.mjs';
-import { lives, regalos, tienda, cleanupFixtures } from './modules/lives.mjs';
+import { lives, regalos, tienda as compraDirecta, cleanupFixtures } from './modules/lives.mjs';
+import { registro } from './modules/registro.mjs';
+import { cuenta } from './modules/cuenta.mjs';
+import { tienda } from './modules/tienda.mjs';
+import { extras } from './modules/extras.mjs';
 
 const suites = {
+  registro: { run: registro, roles: [] },
   auth: { run: negativosAuth, roles: ['admin', 'buyer', 'store', 'rider'] },
   catalogo: { run: catalogo, roles: ['buyer', 'store'] },
   'compra-chat': { run: compraChat, roles: ['buyer', 'store'], needs: ['buyer', 'store'] },
-  ventas: { run: async () => { await ventas(); if (tok.buyer) await tienda(); }, roles: ['store', 'buyer'], needs: ['store'] },
+  ventas: { run: async () => { await ventas(); if (tok.buyer) await compraDirecta(); }, roles: ['store', 'buyer'], needs: ['store'] },
   entrega: { run: entrega, roles: ['buyer', 'store', 'admin', 'rider'] },
   admin: { run: admin, roles: ['admin'], needs: ['admin'] },
   chat: { run: chat, roles: ['buyer', 'store'], needs: ['buyer', 'store'] },
   lives: { run: async () => { await lives(); await regalos(); }, roles: ['store', 'buyer', 'admin'], needs: ['store', 'buyer'] },
   notificaciones: { run: notificaciones, roles: ['buyer', 'store', 'admin'] },
+  cuenta: { run: cuenta, roles: ['store'] },
+  tienda: { run: tienda, roles: ['store', 'admin'] },
+  extras: { run: extras, roles: ['store', 'buyer', 'admin'] },
 };
 
 function parseArgs(args) {

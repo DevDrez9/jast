@@ -67,6 +67,22 @@ void main() {
     expect(find.text('Marcar como entregado'), findsNothing);
   });
 
+  testWidgets('comprador puede volver antes de autorizar el pago', (tester) async {
+    await pumpHandoff(tester, HandoffRole.buyer);
+    await tester.tap(find.text('Confirmar que recibí'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('¿Confirmar que recibiste el pedido?'), findsOneWidget);
+    expect(find.textContaining('se libere el pago a la tienda'), findsOneWidget);
+    expect(find.textContaining('no se puede deshacer'), findsOneWidget);
+    expect(find.text('Confirmar recepción'), findsOneWidget);
+
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Confirmar que recibí'), findsOneWidget);
+  });
+
   testWidgets('cuenta regresiva usa la expiración absoluta y llega a cero', (tester) async {
     var now = DateTime.utc(2026, 11, 21, 14);
     final expiry = now.add(const Duration(minutes: 5));

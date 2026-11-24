@@ -131,7 +131,13 @@ OfferDetails? _offerFromCard(double price, Json o) {
 /// CreateProductDto / UpdateProductDto (solo campos declarados: el backend
 /// rechaza propiedades de más). `costPrice` va si hay valor; con
 /// [clearCostPrice] se manda `null` para borrarlo (PATCH).
-Json productToJson(Product p, {bool clearCostPrice = false, bool includeVariantIds = true, bool clearChatGreeting = false}) => {
+Json productToJson(
+  Product p, {
+  bool clearCostPrice = false,
+  bool includeVariantIds = true,
+  bool clearChatGreeting = false,
+  bool clearMeasurements = false,
+}) => {
       if (p.productVariants.isNotEmpty) 'variants': [
         for (final variant in p.productVariants) productVariantDtoFrom(variant, includeId: includeVariantIds).toJson(),
       ],
@@ -144,8 +150,8 @@ Json productToJson(Product p, {bool clearCostPrice = false, bool includeVariantI
       'city': p.city,
       'subcategoryId': p.subcategoryId,
       'imageUrls': p.imageUrls,
-      // Tallas y medidas (ropa y calzado). Sin tallas no se manda la clave.
-      if (measurementsToJson(p.measurements) case final m?) 'measurements': m,
+      if (measurementsToJson(p.measurements) case final m?) 'measurements': m
+      else if (clearMeasurements) 'measurements': null,
       if (p.costPrice != null || clearCostPrice) 'costPrice': p.costPrice,
     };
 

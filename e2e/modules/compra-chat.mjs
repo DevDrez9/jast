@@ -117,7 +117,8 @@ export async function compraChat() {
     await call('cotización directa devuelve 400 MARKETPLACE_CHAT_ONLY', 'POST', '/orders/quote',
       { token: tok.buyer, body: { productId: product.id, quantity: 1, ...(size ? { size } : {}) } }, chatOnly);
   }
-  const greeting = 'Hola, coordinemos la entrega por aquí. E2E ' + randomUUID();
+  const greeting = 'Hola, coordinemos la entrega por aquí. E2E ' +
+    randomUUID().replaceAll('-', '').replace(/\d/g, (digit) => 'ghijklmnop'[Number(digit)]);
   const productPath = '/products/' + product.id;
   const updated = await call('guardar saludo automático', 'PATCH', productPath,
     { token: tok.store, body: { chatGreeting: greeting } });
@@ -153,7 +154,8 @@ export async function compraChat() {
     const released = (r) => apiOk(r) && r.data?.deliveryStatus === 'DELIVERED' && !!r.data.buyerConfirmedAt
       && ['PROCESSING_PAYOUT', 'RELEASED_TO_SELLER'].includes(r.data.paymentStatus);
     await call('comprador confirma y se libera el pago', 'POST', order.path + '/confirm-receipt', { token: tok.buyer }, released);
-    await call('orden persistida como entregada con liberación de pago', 'GET', order.path, { token: tok.buyer }, released);
+    const completed = await call('orden persistida como entregada con liberación de pago', 'GET', order.path, { token: tok.buyer }, released);
+    if (released(completed)) ctx.compraChatDeliveredOrder = order.id;
     const next = await openChat(product);
     rec('volver a comprar abre un chat diferente', 'POST /chat/sessions', !!next && next.id !== chat.id);
   } finally {

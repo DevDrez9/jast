@@ -190,6 +190,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (seller == null) return;
     ref.read(storeProfileProvider.notifier).setFromSession(
           storeName: seller.storeName,
+          storeCategoryId: seller.storeCategoryId,
           department: seller.department,
           city: seller.city,
           logoUrl: seller.logoUrl,

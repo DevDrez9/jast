@@ -92,6 +92,7 @@ class MeSeller {
     this.department,
     this.city,
     this.bankName,
+    this.storeCategoryId,
     this.activeProductsLimit,
     this.salesLimitPerPeriod,
     this.commissionPercentage,
@@ -134,6 +135,7 @@ class MeSeller {
   final KycStatus kycStatus;
   final bool hasBankAccount;
   final String? bankName;
+  final String? storeCategoryId;
 
   /// v4: `sellerProfile.plan` (con beneficios) y `planTerms` (comisión vigente).
   final String? planId;
@@ -162,6 +164,8 @@ class MeSeller {
       kycStatus: enumFromApi(KycStatus.values, j['kycStatus'], KycStatus.unverified),
       hasBankAccount: asBool(j['hasBankAccount']),
       bankName: asStringOrNull(j['bankName']),
+      storeCategoryId: asStringOrNull(j['storeCategoryId']) ??
+          asStringOrNull(asJsonOrNull(j['storeCategory'])?['id']),
       planId: asStringOrNull(plan?['id']),
       planCode: asStringOrNull(plan?['code']),
       planName: asStringOrNull(plan?['name']),

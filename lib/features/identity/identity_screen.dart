@@ -26,7 +26,13 @@ import '../../core/widgets/status_badge.dart';
 /// Verificación de identidad con Didit para vendedores y con fotos para
 /// repartidores.
 class IdentityScreen extends ConsumerStatefulWidget {
-  const IdentityScreen({super.key, this.purpose = IdentityPurpose.seller, this.diditReturn = false});
+  const IdentityScreen({
+    super.key,
+    this.purpose = IdentityPurpose.seller,
+    this.diditReturn = false,
+    this.fromStoreSetup = false,
+  });
+  final bool fromStoreSetup;
   final IdentityPurpose purpose;
   final bool diditReturn;
 
@@ -302,7 +308,16 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
   Widget build(BuildContext context) {
     final mine = ref.watch(myVerificationsProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.purpose == IdentityPurpose.seller ? 'Verifica tu identidad' : 'Identidad del repartidor')),
+      appBar: AppBar(
+        title: Text(_isSeller ? 'Verifica tu identidad' : 'Identidad del repartidor'),
+        actions: [
+          if (widget.fromStoreSetup)
+            TextButton(
+              onPressed: () => context.pop(),
+              child: const Text('Hacerlo después'),
+            ),
+        ],
+      ),
       body: V4Async<List<IdentityVerificationDto>>(
         value: mine,
         builder: (list) {

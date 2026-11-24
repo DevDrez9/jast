@@ -1,14 +1,34 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/network/mappers/catalog_dto_mappers.dart' show measurementsToJson;
+import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
 
 /// Medidas por talla (ropa y calzado): solo los campos que permite la
 /// subcategoría (`GET /categories/subcategories/:id/measurement-fields`),
 /// en cm, mayores a 0 y hasta 300, máximo 20 tallas.
 class MeasurementsEditor extends StatefulWidget {
-  const MeasurementsEditor({super.key, required this.fields, required this.initial, required this.onChanged});
+  const MeasurementsEditor({
+    super.key,
+    required this.fields,
+    required this.initial,
+    required this.onChanged,
+    this.isRequired = false,
+    this.variantSizes = const [],
+  });
+
+  final bool isRequired;
+  final List<String> variantSizes;
+
+  static const commonFields = [
+    'largo', 'ancho', 'ancho_pecho', 'busto', 'hombros', 'largo_manga',
+    'ancho_manga', 'contorno_cuello', 'cintura', 'cadera', 'tiro',
+    'entrepierna', 'ancho_pierna', 'ancho_basta', 'largo_pie',
+  ];
 
   final List<MeasurementField> fields;
   final ProductMeasurements? initial;
@@ -22,7 +42,9 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
   late final Map<String, Map<String, double>> _sizes = {
     for (final e in (widget.initial?.sizes ?? const <String, Map<String, double>>{}).entries) e.key: Map.of(e.value),
   };
+  late final _initialSizes = widget.initial?.sizes ?? const <String, Map<String, double>>{};
   late final _notes = TextEditingController(text: widget.initial?.notes ?? '');
+  late String _unit = widget.initial?.unit ?? 'cm';
   final _newSize = TextEditingController();
 
   @override
@@ -32,31 +54,83 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
     super.dispose();
   }
 
+  static final _sizeName = RegExp(r'^[A-Za-z0-9./\- ]{1,10}$');
+
+  ProductMeasurements? get _value => _sizes.isEmpty
+      ? null
+      : ProductMeasurements(unit: _unit, sizes: _sizes, notes: _notes.text.trim());
+
   void _emit() {
-    final clean = {
-      for (final e in _sizes.entries)
-        e.key: {for (final m in e.value.entries) if (m.value > 0) m.key: m.value},
-    }..removeWhere((_, v) => v.isEmpty);
-    widget.onChanged(clean.isEmpty ? null : ProductMeasurements(sizes: clean, notes: _notes.text.trim().isEmpty ? null : _notes.text.trim()));
+    final value = _value;
+    widget.onChanged(value == null
+        ? null
+        : ProductMeasurements(
+            unit: value.unit,
+            sizes: {for (final entry in _sizes.entries) entry.key: Map.of(entry.value)},
+            notes: value.notes,
+          ));
   }
 
+  String? _validateMeasurements() {
+    if (_sizes.isEmpty) {
+      return widget.isRequired ? 'Agrega al menos una talla e indica sus medidas' : null;
+    }
+    if (_unit != 'cm') return 'Quita las tallas y vuelve a ingresar sus medidas en cm';
+    if (_sizes.length > ProductMeasurements.maxSizes) return 'Máximo 20 tallas';
+    final allowed = {...MeasurementsEditor.commonFields, ...widget.fields.map((f) => f.key)};
+    for (final entry in _sizes.entries) {
+      if (!_sizeName.hasMatch(entry.key)) return 'Talla inválida: ${entry.key}';
+      if (entry.value.keys.any((key) => !allowed.contains(key))) {
+        return 'Quita la talla ${entry.key} y vuelve a ingresarla con las medidas de esta subcategoría';
+      }
+    }
+    for (final size in widget.variantSizes) {
+      if (!_sizes.containsKey(size)) return 'Faltan las medidas de la talla $size';
+    }
+    if (_sizes.values.every((row) => row.values.every((value) => value.isFinite)) &&
+        utf8.encode(jsonEncode(measurementsToJson(_value))).length > 8 * 1024) {
+      return 'Las medidas por talla superan el máximo de 8 KB';
+    }
+    return null;
+  }
+
+  String? _validateSizeName(String? value) {
+    final name = value?.trim() ?? '';
+    if (name.isEmpty) return null;
+    if (!_sizeName.hasMatch(name)) return 'Usa 1 a 10 letras, números o signos . / -';
+    if (_sizes.containsKey(name) || _sizes.containsKey(name.toUpperCase())) {
+      return 'Esta talla ya existe';
+    }
+    if (_sizes.length >= ProductMeasurements.maxSizes) return 'Máximo 20 tallas';
+    return 'Pulsa Agregar talla para guardar esta talla';
+  }
+
+  final _newSizeKey = GlobalKey<FormFieldState<String>>();
+
   void _addSize() {
-    final name = _newSize.text.trim().toUpperCase();
-    if (name.isEmpty || _sizes.containsKey(name)) return;
-    if (_sizes.length >= ProductMeasurements.maxSizes) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Máximo 20 tallas')));
+    final raw = _newSize.text.trim();
+    final name = widget.variantSizes.contains(raw) ? raw : raw.toUpperCase();
+    if (name.isEmpty) return;
+    if (!_sizeName.hasMatch(raw) ||
+        _sizes.containsKey(name) ||
+        _sizes.length >= ProductMeasurements.maxSizes) {
+      _newSizeKey.currentState?.validate();
       return;
     }
     HapticFeedback.selectionClick();
     setState(() {
+      if (_sizes.isEmpty) _unit = 'cm';
       _sizes[name] = {};
       _newSize.clear();
     });
+    _newSizeKey.currentState?.validate();
+    _emit();
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final requiredKeys = widget.fields.map((field) => field.key).toSet();
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -67,7 +141,22 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Medidas por talla (cm)', style: textTheme.headlineSmall),
+          FormField<Object>(
+            validator: (_) => _validateMeasurements(),
+            builder: (field) => InputDecorator(
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                errorText: field.errorText,
+                errorMaxLines: 3,
+              ),
+              child: Text(
+                widget.isRequired ? 'Medidas por talla (obligatorio)' : 'Medidas por talla (cm)',
+                style: textTheme.headlineSmall,
+              ),
+            ),
+          ),
+          if (widget.isRequired) const Text('Agrega al menos una talla e indica sus medidas en cm.'),
           Text(
             'Ayudan a elegir la talla y salen en la respuesta automática del chat. Campos: ${widget.fields.map((f) => f.label).join(', ')}.',
             style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
@@ -101,7 +190,12 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
                   spacing: gap,
                   runSpacing: gap,
                   children: [
-                    for (final f in widget.fields)
+                    for (final f in [
+                      ...widget.fields,
+                      for (final key in MeasurementsEditor.commonFields)
+                        if (!requiredKeys.contains(key) && (_initialSizes[size]?.containsKey(key) ?? false))
+                          MeasurementField(key: key, label: CatalogMockData.measurementLabel(key)),
+                    ])
                       SizedBox(
                         width: width,
                         child: TextFormField(
@@ -116,9 +210,13 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
                             errorMaxLines: 2,
                           ),
                           validator: (v) {
-                            if (v == null || v.trim().isEmpty) return null;
+                            if (v == null || v.trim().isEmpty) {
+                              return requiredKeys.contains(f.key) ? 'Requerido' : null;
+                            }
                             final n = double.tryParse(v.replaceAll(',', '.'));
-                            if (n == null || n <= 0 || n > ProductMeasurements.maxValue) return 'Entre 1 y 300 cm';
+                            if (n == null || !n.isFinite || n <= 0 || n > ProductMeasurements.maxValue) {
+                              return 'Mayor a 0, hasta 300 cm';
+                            }
                             return null;
                           },
                           onChanged: (v) {
@@ -141,11 +239,17 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
           Row(
             children: [
               Expanded(
-                child: TextField(
+                child: TextFormField(
+                  key: _newSizeKey,
                   controller: _newSize,
+                  validator: _validateSizeName,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(hintText: 'Talla (S, M, 40…)', isDense: true),
-                  onSubmitted: (_) => _addSize(),
+                  decoration: const InputDecoration(
+                    hintText: 'Talla (S, M, 40…)',
+                    isDense: true,
+                    errorMaxLines: 3,
+                  ),
+                  onFieldSubmitted: (_) => _addSize(),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -153,8 +257,10 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          TextField(
+          TextFormField(
             controller: _notes,
+            validator: (value) =>
+                (value?.trim().length ?? 0) > 300 ? 'Máximo 300 caracteres' : null,
             decoration: const InputDecoration(hintText: 'Notas (opcional): cómo se midió, horma…', isDense: true),
             onChanged: (_) => _emit(),
           ),

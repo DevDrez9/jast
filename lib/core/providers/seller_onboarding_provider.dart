@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
+import '../config/app_features.dart';
 import '../constants/app_enums.dart';
 import '../../features/catalog/presentation/models/catalog_mock_data.dart';
 import 'logistics_provider.dart';
@@ -8,7 +9,7 @@ import 'store_provider.dart';
 
 /// Pasos que exige el backend antes de `POST /products`
 /// (se leen de `GET /users/me` → `sellerProfile`):
-/// 1. Perfil de tienda con dirección de recojo (`PATCH /stores/profile`).
+/// 1. Perfil de tienda (`PATCH /stores/profile`), con recojo si hay delivery.
 ///    Sin recojo se puede publicar, pero el checkout falla.
 /// 2. KYC aprobado por un ADMIN (`POST /auth/kyc/upload` → `APPROVED`).
 /// 3. Cuenta bancaria (`PATCH /stores/bank-details`).
@@ -56,6 +57,7 @@ final sellerReadinessProvider = Provider<SellerReadiness>((ref) {
     profileDone: !ref.watch(storeProfileProvider).isProvisional,
     kycStatus: auth is AuthAuthenticated ? auth.kycStatus : KycStatus.unverified,
     hasBankAccount: ref.watch(hasBankAccountProvider),
-    hasPickupAddress: ref.watch(storePickupProvider(CatalogMockData.currentSellerId))?.hasLocation ?? false,
+    hasPickupAddress: !ref.watch(AppFeatures.deliveryEnabled) ||
+        (ref.watch(storePickupProvider(CatalogMockData.currentSellerId))?.hasLocation ?? false),
   );
 });

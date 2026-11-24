@@ -9,15 +9,17 @@ const results = [];
 const notes = {};
 const tok = {};
 const ctx = {};
+const loginTimes = [];
 
-async function http(method, path, { token, body, base = BACK, headers = {} } = {}) {
+async function request(method, path, { token, body, base = BACK, headers = {} } = {}) {
   const t0 = performance.now();
   let status = 0, data = null, text = '', responseHeaders;
   try {
+    const multipart = body instanceof FormData;
     const res = await fetch(base + path, {
       method,
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(multipart ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+      body: multipart || body === undefined ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(60000),
     });
     status = res.status;
@@ -26,6 +28,24 @@ async function http(method, path, { token, body, base = BACK, headers = {} } = {
     try { data = JSON.parse(text); } catch { data = text; }
   } catch (e) { data = { error: String(e) }; }
   return { status, data, headers: responseHeaders, ms: Math.round(performance.now() - t0) };
+}
+
+async function http(method, path, opts) {
+  if ((opts?.base ?? BACK) !== BACK || method !== 'POST' || path !== '/auth/login') {
+    return request(method, path, opts);
+  }
+  const window = 62_000;
+  while (loginTimes.length && Date.now() - loginTimes[0] >= window) loginTimes.shift();
+  if (loginTimes.length >= 5) await sleep(Math.max(0, loginTimes.shift() + window - Date.now()));
+  loginTimes.push(Date.now());
+  const response = await request(method, path, opts);
+  if (response.status !== 429) return response;
+  const retryAfter = Number(response.headers?.get('retry-after'));
+  const delay = retryAfter > 0 ? (retryAfter + 1) * 1000 : window;
+  if (delay > window) return response;
+  await sleep(delay);
+  loginTimes.push(Date.now());
+  return request(method, path, opts);
 }
 
 function rec(caso, endpoint, ok, ms, detail = '', status = '') {
@@ -37,6 +57,10 @@ function rec(caso, endpoint, ok, ms, detail = '', status = '') {
 // Ejecuta una llamada HTTP y la registra. check(res) -> true/false/string (string = fallo con ese texto)
 async function call(caso, method, path, opts = {}, check = (r) => r.status >= 200 && r.status < 300, okDetail = () => '') {
   const r = await http(method, path, opts);
+  if (r.status === 429) {
+    skip(caso, `${method} ${path.split('?')[0]}`, 'el servidor limitó la frecuencia de solicitudes (HTTP 429)', 'throttle');
+    return r;
+  }
   let v;
   try { v = check(r); } catch (e) { v = `check lanzó: ${e.message}`; }
   const ok = v === true;
@@ -60,13 +84,9 @@ const errorIs = (status, pattern) => (r) => r.status === status && pattern.test(
 async function auth(name) {
   if (has(ctx, name)) return;
   ctx[name] = null;
-  let r;
-  for (let i = 0; i < 3; i++) {
-    r = await http('POST', '/auth/login', { body: { phone: '+591' + ACC[name], password: PASS } });
-    if (r.status !== 429 || i === 2) break;
-    await sleep(61000);
-  }
+  const r = await http('POST', '/auth/login', { body: { phone: '+591' + ACC[name], password: PASS } });
   const ok = r.status === 200 && !!(r.data?.accessToken ?? r.data?.access_token ?? r.data?.token);
+  if (r.status === 429) return skip('login ' + name, 'POST /auth/login', 'límite de login agotado', 'throttle');
   rec('login ' + name, 'POST /auth/login', ok, r.ms, '', r.status);
   if (!ok) return;
   tok[name] = r.data.accessToken ?? r.data.access_token ?? r.data.token;

@@ -35,6 +35,12 @@ class ProductFormScreen extends ConsumerStatefulWidget {
 
 class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   static const _maxImages = 5;
+  static const _maxVariants = 100;
+  static const _maxStoredPrice = 99999999.99;
+  static final _variantId = RegExp(
+    r'^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$',
+    caseSensitive: false,
+  );
 
   final _formKey = GlobalKey<FormState>();
   final List<String> _images = [];
@@ -82,7 +88,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             orElse: () => store.department,
           );
     if (p == null && _cityCtrl.text.isEmpty) _cityCtrl.text = store.city;
-    _isActive = p?.status != ProductStatus.paused;
+    _isActive = p == null || p.status == ProductStatus.active;
     _measurements = p?.measurements;
     if (p != null) _images.addAll(p.imageUrls);
     for (final variant in p?.productVariants ?? const <ProductVariant>[]) {
@@ -96,7 +102,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   String _snapshot() => [
         _titleCtrl.text, _priceCtrl.text, _descCtrl.text, _greetingCtrl.text, _cityCtrl.text, _stockCtrl.text,
         _costCtrl.text, _images.join('|'), _categoryId, _subcategoryId ?? '', _department.name,
-        _measurements?.sizes.toString() ?? '',
+        _measurements?.sizes.toString() ?? '', _measurements?.notes ?? '',
         for (final variant in _variants) ...[variant.size.text, variant.price.text, variant.stock.text],
       ].join('\u0001');
 
@@ -145,10 +151,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       });
       return;
     }
-    final file = await pickPhoto();
-    if (file == null || !mounted) return;
     setState(() => _uploading = true);
     try {
+      final file = await pickPhoto();
+      if (file == null || !mounted) return;
       final url = await ref.read(storageRepositoryProvider).upload(file, UploadContext.products);
       if (mounted) setState(() => _images.add(url));
     } catch (e) {
@@ -156,8 +162,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         // 413: "File too large" (máx. 5 MB) · 429: demasiadas subidas.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
     }
-    if (mounted) setState(() => _uploading = false);
   }
 
   /// Acepta `1250`, `1250.5`, `1.250,50` y `1250,50`.
@@ -165,7 +172,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     var text = raw.trim().replaceAll(' ', '');
     if (text.contains(',')) {
       text = text.replaceAll('.', '').replaceAll(',', '.');
-    } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(text)) {
+    } else if (RegExp(r'^[1-9]\d{0,2}(\.\d{3})+$').hasMatch(text)) {
       text = text.replaceAll('.', '');
     }
     return double.tryParse(text);
@@ -174,27 +181,92 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   String _maxPriceMessage(num max) =>
       'El precio máximo por producto es ${formatBs(max).substring(3)} Bs';
 
+  String? _validatePrice(String? raw, {bool optional = false, bool isCost = false}) {
+    final text = raw?.trim() ?? '';
+    if (text.isEmpty) return optional ? null : 'Ingresa el precio';
+    final value = _parsePrice(text);
+    if (value == null || !value.isFinite || value < 0) {
+      return isCost ? 'Valor de compra inválido' : 'Precio inválido';
+    }
+    if (optional && double.parse(value.toStringAsFixed(2)) != value) {
+      return 'Máximo 2 decimales';
+    }
+    if (value > _maxStoredPrice) return 'Máximo 99.999.999,99 Bs';
+    if (isCost) return null;
+    final max = ref.read(appConfigProvider).value?.maxProductPrice ?? 30000;
+    return value > max ? _maxPriceMessage(max) : null;
+  }
+
+  String? _validateStock(String? raw, int minimum) {
+    final stock = int.tryParse(raw?.trim() ?? '', radix: 10);
+    if (stock == null || stock < minimum) return 'Ingresa un stock entero de $minimum o más';
+    return stock > 2147483647 ? 'Máximo 2147483647 unidades' : null;
+  }
+
+  String? _validateImages() {
+    if (_uploading) return 'Espera a que termine la carga de la foto';
+    if (_images.isEmpty) return 'Agrega al menos una foto';
+    if (_images.length > _maxImages) return 'Máximo $_maxImages fotos';
+    for (final image in _images) {
+      final url = Uri.tryParse(image);
+      if (url == null ||
+          !const {'http', 'https'}.contains(url.scheme) ||
+          url.host.isEmpty ||
+          RegExp(r'\s').hasMatch(image)) {
+        return 'Cada foto debe tener un enlace HTTP o HTTPS válido';
+      }
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     await ref.read(appConfigProvider.future);
     if (!mounted || _saving || ref.read(storePausedProvider)) return;
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      // Antes no decía nada (por ejemplo, una medida fuera de rango).
+    final form = _formKey.currentState;
+    if (form == null) return;
+    final invalidFields = form.validateGranularly();
+    if (invalidFields.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Revisa los campos marcados en rojo')),
       );
-      return;
-    }
-    if (_images.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Agrega al menos una foto')),
+      FocusManager.instance.primaryFocus?.unfocus();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final fields = invalidFields.where((field) => field.mounted).toList();
+      if (fields.isEmpty) return;
+      Offset position(FormFieldState<Object?> field) =>
+          (field.context.findRenderObject()! as RenderBox).localToGlobal(Offset.zero);
+      fields.sort((a, b) {
+        final first = position(a);
+        final second = position(b);
+        final vertical = first.dy.compareTo(second.dy);
+        return vertical == 0 ? first.dx.compareTo(second.dx) : vertical;
+      });
+      await Scrollable.ensureVisible(
+        fields.first.context,
+        alignment: 0.1,
+        duration: const Duration(milliseconds: 250),
       );
       return;
     }
-    setState(() => _saving = true);
-
     final existing = widget.productToEdit;
-    final status = _isActive ? ProductStatus.active : ProductStatus.paused;
+    if (existing == null || (_isActive && existing.status == ProductStatus.paused)) {
+      final blocker = ref.read(sellerReadinessProvider).publishBlocker;
+      final limit = ref.read(storePlanProvider).productLimit;
+      final active = ref.read(myProductsProvider).where((p) => p.status == ProductStatus.active).length;
+      final message = blocker ?? (limit != null && active >= limit
+          ? 'Has alcanzado el límite de productos activos de tu plan actual'
+          : null);
+      if (message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        return;
+      }
+    }
+    setState(() => _saving = true);
+    final status = existing?.status == ProductStatus.banned
+        ? ProductStatus.banned
+        : _isActive ? ProductStatus.active : ProductStatus.paused;
     final notifier = ref.read(productsProvider.notifier);
     final data = Product(
       id: existing?.id ?? 'p${DateTime.now().millisecondsSinceEpoch}',
@@ -204,7 +276,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       sellerId: existing?.sellerId ?? CatalogMockData.currentSellerId,
       categoryId: _categoryId,
       // CreateProductDto exige subcategoryId (las subcategorías vienen de GET /categories).
-      subcategoryId: _subcategoryId ?? existing?.subcategoryId ?? 'sub_$_categoryId',
+      subcategoryId: _subcategoryId!,
       department: _department.label,
       city: _cityCtrl.text.trim(),
       stockAvailable: int.parse(_stockCtrl.text.trim()),
@@ -223,8 +295,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           ),
       ],
       isNew: existing == null,
-      // Solo si la subcategoría admite medidas (ropa y calzado).
-      measurements: CatalogMockData.fieldsFor(_subcategoryId ?? existing?.subcategoryId, _categoryId).isEmpty ? null : _measurements,
+      measurements: _measurements,
       publishedAt: existing?.publishedAt ?? DateTime.now(),
       viewCount: existing?.viewCount ?? 0,
       // Vacío = sin valor de compra (al editar se manda `costPrice: null`).
@@ -282,6 +353,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       );
     }
     final textTheme = Theme.of(context).textTheme;
+    final categories = ref.watch(categoriesProvider);
+    final storeCategoryId = ref.watch(storeProfileProvider).storeCategoryId;
+    final category = categories.where((c) => c.id == _categoryId).firstOrNull;
+    final subs = category?.subcategories ?? const <Subcategory>[];
+    final subcategory = subs.where((s) => s.id == _subcategoryId).firstOrNull;
+    final measurementKeys = subcategory?.measurementFields ?? const <String>[];
+    final requiresMeasurements = measurementKeys.isNotEmpty ||
+        (category?.requiresMeasurements ?? false) ||
+        categories.any((c) => c.id == storeCategoryId && c.requiresMeasurements);
+    final requiredMeasurements = measurementKeys.isNotEmpty
+        ? measurementKeys
+        : requiresMeasurements ? const ['largo', 'ancho'] : const <String>[];
+    final savedVariantSizes = [
+      for (final variant in product?.productVariants ?? const <ProductVariant>[])
+        if (variant.size != null && variant.size!.isNotEmpty) variant.size!,
+    ];
 
     Widget label(String text) => Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
@@ -297,12 +384,24 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       },
       child: Scaffold(
       appBar: AppBar(title: Text(isEditing ? 'Editar producto' : 'Publicar producto')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.margin),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.margin),
+        child: Form(
+          key: _formKey,
+          child: ListBody(
           children: [
-            Text('Fotos', style: textTheme.headlineSmall),
+            FormField<Object>(
+              validator: (_) => _validateImages(),
+              builder: (field) => InputDecorator(
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  errorText: field.errorText,
+                  errorMaxLines: 2,
+                ),
+                child: Text('Fotos (obligatorias)', style: textTheme.headlineSmall),
+              ),
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Hasta $_maxImages fotos. La primera es la portada.',
@@ -313,7 +412,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               height: 96,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: _images.length < _maxImages ? _images.length + 1 : _maxImages,
+                itemCount: _images.length < _maxImages ? _images.length + 1 : _images.length,
                 separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
                 itemBuilder: (context, index) {
                   if (index == _images.length) {
@@ -383,7 +482,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.xl),
-            label('Título'),
+            label('Título (obligatorio)'),
             TextFormField(
               controller: _titleCtrl,
               textCapitalization: TextCapitalization.sentences,
@@ -392,7 +491,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 hintText: 'Ej. Licuadora Oster 10 velocidades',
                 errorMaxLines: 3,
               ),
-              validator: (v) => (v == null || v.trim().length < 5) ? 'Escribe un título de al menos 5 caracteres' : null,
+              validator: (v) {
+                final length = v?.trim().characters.length ?? 0;
+                if (length < 5) return 'Escribe un título de al menos 5 caracteres';
+                return length > 80 ? 'Máximo 80 caracteres' : null;
+              },
             ),
             const SizedBox(height: AppSpacing.sm),
             Row(
@@ -403,19 +506,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      label('Precio'),
+                      label('Precio (obligatorio)'),
                       TextFormField(
                         controller: _priceCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: const InputDecoration(prefixText: 'Bs ', hintText: '0'),
                         onChanged: (_) => setState(() {}),
-                        validator: (v) {
-                          final price = _parsePrice(v ?? '');
-                          if (price == null || !price.isFinite || price <= 0) return 'Precio inválido';
-                          final max = ref.read(appConfigProvider).value?.maxProductPrice ?? 30000;
-                          if (price > max) return _maxPriceMessage(max);
-                          return null;
-                        },
+                        validator: _validatePrice,
                       ),
                     ],
                   ),
@@ -426,12 +523,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      label('Stock'),
+                      label('Stock (obligatorio)'),
                       TextFormField(
                         controller: _stockCtrl,
                         keyboardType: TextInputType.number,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        validator: (v) => int.tryParse(v ?? '') == null ? 'Requerido' : null,
+                        validator: (v) => _validateStock(v, 1),
                       ),
                     ],
                   ),
@@ -449,13 +546,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 helperText: 'Solo lo ves tú. No sale en el catálogo ni en las compras.',
               ),
               onChanged: (_) => setState(() {}),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return null;
-                final cost = _parsePrice(v);
-                if (cost == null || cost < 0) return 'Valor inválido';
-                if ((cost * 100).roundToDouble() != cost * 100) return 'Máximo 2 decimales';
-                return null;
-              },
+              validator: (v) => _validatePrice(v, optional: true, isCost: true),
             ),
             const SizedBox(height: AppSpacing.sm),
             _ProfitPreview(
@@ -464,7 +555,20 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               commission: widget.productToEdit?.commissionPercentage ?? ref.watch(storePlanProvider).commission,
             ),
             const SizedBox(height: AppSpacing.lg),
-            if (_variants.isNotEmpty) label('Variantes'),
+            if (_variants.isNotEmpty)
+              FormField<Object>(
+                validator: (_) => _variants.length > _maxVariants
+                    ? 'Máximo $_maxVariants variantes'
+                    : null,
+                builder: (field) => InputDecorator(
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                    errorText: field.errorText,
+                  ),
+                  child: label('Variantes'),
+                ),
+              ),
             for (final variant in _variants)
               Padding(
                 key: ObjectKey(variant),
@@ -472,24 +576,25 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextFormField(controller: variant.size, decoration: const InputDecoration(labelText: 'Talla de la variante')),
+                    TextFormField(
+                      controller: variant.size,
+                      decoration: const InputDecoration(labelText: 'Talla de la variante'),
+                      validator: (_) => !AppEnv.useMock &&
+                              variant.id != null && !_variantId.hasMatch(variant.id!)
+                          ? 'Identificador de variante inválido'
+                          : null,
+                    ),
                     TextFormField(
                       controller: variant.stock,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'Stock de la variante'),
-                      validator: (value) => (int.tryParse(value?.trim() ?? '') ?? -1) < 0 ? 'Stock inválido' : null,
+                      validator: (value) => _validateStock(value, 0),
                     ),
                     TextFormField(
                       controller: variant.price,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Precio de la variante', prefixText: 'Bs '),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) return null;
-                        final price = _parsePrice(value);
-                        if (price == null || !price.isFinite || price <= 0) return 'Precio inválido';
-                        final max = ref.read(appConfigProvider).value?.maxProductPrice ?? 30000;
-                        return price > max ? _maxPriceMessage(max) : null;
-                      },
+                      validator: (value) => _validatePrice(value, optional: true),
                     ),
                     if (variant.id == null)
                       TextButton(
@@ -503,18 +608,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 ),
               ),
             OutlinedButton.icon(
-              onPressed: () => setState(() => _variants.add(_VariantFields(const ProductVariant(stockAvailable: 0)))),
+              onPressed: _variants.length >= _maxVariants
+                  ? null
+                  : () => setState(() => _variants.add(_VariantFields(const ProductVariant(stockAvailable: 0)))),
               icon: const Icon(Icons.add),
               label: const Text('Agregar variante'),
             ),
             const SizedBox(height: AppSpacing.lg),
             label('Categoría'),
             DropdownButtonFormField<String>(
-              initialValue: ref.watch(categoriesProvider).any((c) => c.id == _categoryId) ? _categoryId : null,
+              initialValue: category?.id,
               hint: const Text('Elige una categoría'),
-              validator: (v) => v == null ? 'Elige una categoría' : null,
+              validator: (_) => category == null
+                  ? 'Elige una categoría'
+                  : subs.isEmpty ? 'Esta categoría no tiene subcategorías disponibles' : null,
               items: [
-                for (final c in ref.watch(categoriesProvider))
+                for (final c in categories)
                   DropdownMenuItem(value: c.id, child: Text(c.name)),
               ],
               onChanged: (v) => setState(() {
@@ -524,30 +633,32 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             ),
             // Subcategoría (obligatoria en el backend) cuando la categoría las tiene.
             Builder(builder: (context) {
-              final subs = [
-                for (final c in ref.watch(categoriesProvider))
-                  if (c.id == _categoryId) ...c.subcategories,
-              ];
               if (subs.isEmpty) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.md),
                 child: DropdownButtonFormField<String>(
-                  initialValue: subs.any((s) => s.id == _subcategoryId) ? _subcategoryId : null,
-                  hint: const Text('Elige una subcategoría'),
-                  validator: (v) => v == null ? 'Elige una subcategoría' : null,
+                  key: ValueKey(_categoryId),
+                  initialValue: subcategory?.id,
+                  decoration: const InputDecoration(labelText: 'Subcategoría (obligatoria)'),
+                  validator: (_) => subcategory == null ? 'Elige una subcategoría' : null,
                   items: [for (final s in subs) DropdownMenuItem(value: s.id, child: Text(s.name))],
                   onChanged: (v) => setState(() => _subcategoryId = v),
                 ),
               );
             }),
             Builder(builder: (context) {
-              final fields = CatalogMockData.fieldsFor(_subcategoryId ?? widget.productToEdit?.subcategoryId, _categoryId);
-              if (fields.isEmpty) return const SizedBox.shrink();
+              if (subcategory == null || (!requiresMeasurements && _measurements == null)) {
+                return const SizedBox.shrink();
+              }
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.lg),
                 child: MeasurementsEditor(
-                  key: ValueKey(fields.map((f) => f.key).join()),
-                  fields: fields,
+                  fields: [
+                    for (final key in requiredMeasurements)
+                      MeasurementField(key: key, label: CatalogMockData.measurementLabel(key)),
+                  ],
+                  isRequired: requiresMeasurements,
+                  variantSizes: savedVariantSizes,
                   initial: _measurements,
                   onChanged: (m) => _measurements = m,
                 ),
@@ -561,9 +672,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      label('Departamento'),
+                      label('Departamento (obligatorio)'),
                       DropdownButtonFormField<BolivianDepartment>(
                         initialValue: _department,
+                        validator: (v) => v == null ? 'Elige un departamento' : null,
                         isExpanded: true,
                         items: [
                           for (final d in BolivianDepartment.values)
@@ -579,7 +691,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      label('Ciudad'),
+                      label('Ciudad (obligatoria)'),
                       TextFormField(
                         controller: _cityCtrl,
                         textCapitalization: TextCapitalization.words,
@@ -593,13 +705,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             ),
             const SizedBox(height: AppSpacing.lg),
             label('Mensaje automático para el comprador'),
+            Text(
+              'Opcional. Se envía al iniciar el chat del producto.',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.xs),
             TextFormField(
               controller: _greetingCtrl,
               maxLength: 500,
               maxLines: 3,
-              decoration: const InputDecoration(
-                helperText: 'Opcional. Se envía al iniciar el chat del producto.',
-              ),
+              validator: (v) => (v?.trim().runes.length ?? 0) > 500 ? 'Máximo 500 caracteres' : null,
             ),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _greetingCtrl,
@@ -608,9 +723,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   : ListTile(title: const Text('Vista previa'), subtitle: Text(value.text.trim())),
             ),
             const SizedBox(height: AppSpacing.lg),
-            label('Descripción'),
+            label('Descripción (obligatoria)'),
             TextFormField(
               controller: _descCtrl,
+              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Ingresa una descripción' : null,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
@@ -620,7 +736,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             const SizedBox(height: AppSpacing.md),
             // POST /products siempre crea ACTIVE; pausar/reactivar es
             // PATCH /products/:id/status (solo al editar).
-            if (widget.productToEdit != null)
+            if (product != null && product.status != ProductStatus.banned)
             SwitchListTile(
               value: _isActive,
               onChanged: (v) {
@@ -650,6 +766,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             ),
             const SizedBox(height: AppSpacing.xl),
           ],
+          ),
         ),
       ),
       bottomNavigationBar: Container(
@@ -684,8 +801,17 @@ class _ProfitPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final p = price;
-    if (p == null || p <= 0) return const SizedBox.shrink();
-    final profit = ProductProfit.calc(price: p, costPrice: cost, commissionPercent: commission);
+    if (p == null || !p.isFinite || p <= 0 || p > 99999999.99) {
+      return const SizedBox.shrink();
+    }
+    final c = cost;
+    final validCost = c != null && c.isFinite && c >= 0 && c <= 99999999.99;
+    final profit = ProductProfit.calc(
+      price: p,
+      costPrice: validCost ? c : null,
+      commissionPercent: commission,
+    );
+    if (!(profit.marginPercent?.isFinite ?? true)) return const SizedBox.shrink();
     final unitProfit = profit.unitProfit;
     final (bg, fg, icon, text) = unitProfit == null
         ? (

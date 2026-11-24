@@ -96,7 +96,12 @@ class CatalogRepository {
   /// [clearCostPrice]: el dueño borró el valor de compra (`costPrice: null`).
   /// Cambiarlo no altera las ventas ya hechas.
   Future<Product> update(Product p, {bool clearCostPrice = false}) async => productFromJson(
-      asJson(await _api.patch('/products/${p.id}', data: productToJson(p, clearCostPrice: clearCostPrice, clearChatGreeting: p.chatGreeting == null))));
+      asJson(await _api.patch('/products/${p.id}', data: productToJson(
+        p,
+        clearCostPrice: clearCostPrice,
+        clearChatGreeting: p.chatGreeting == null,
+        clearMeasurements: p.measurements == null,
+      ))));
 
   /// PATCH /products/:id/status (ACTIVE/PAUSED). Reactivar valida KYC,
   /// banco y cupo del plan.

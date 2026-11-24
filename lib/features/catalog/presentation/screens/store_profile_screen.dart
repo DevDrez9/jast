@@ -232,7 +232,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tienda actualizada')));
     // Siguiente paso del onboarding.
     if (!readiness.kycApproved && readiness.kycStatus != KycStatus.pending && readiness.kycStatus != KycStatus.manualReview) {
-      context.go('/auth/kyc');
+      context.go('/store/verify-identity');
     } else if (context.canPop()) {
       context.pop();
     } else {

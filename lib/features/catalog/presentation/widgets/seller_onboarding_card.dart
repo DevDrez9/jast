@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/seller_onboarding_provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -16,6 +17,7 @@ class SellerOnboardingCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = ref.watch(sellerReadinessProvider);
     if (r.isComplete) return const SizedBox.shrink();
+    final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
     final textTheme = Theme.of(context).textTheme;
 
     Widget step(int n, String title, String subtitle, bool done, String route, {bool waiting = false}) {
@@ -55,7 +57,13 @@ class SellerOnboardingCard extends ConsumerWidget {
             'Para publicar productos necesitas los 3 pasos.',
             style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
           ),
-          step(1, 'Perfil y dirección de recojo', 'Nombre, ciudad y dónde recoge el repartidor', r.profileDone && r.hasPickupAddress, '/store/profile'),
+          step(
+            1,
+            deliveryEnabled ? 'Perfil y dirección de recojo' : 'Perfil de la tienda',
+            deliveryEnabled ? 'Nombre, ciudad y dónde recoge el repartidor' : 'Nombre y ciudad',
+            r.profileDone && r.hasPickupAddress,
+            '/store/profile',
+          ),
           step(
             2,
             'Verificar identidad',

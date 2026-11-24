@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/features/cart_checkout/data/checkout_quote_repository.dart';
 import 'package:jota_store/features/chat/conversation_screen.dart';
@@ -295,6 +296,76 @@ void main() {
       find.descendant(of: preview, matching: find.text(greeting)),
       findsOneWidget,
     );
+    await close(tester);
+  });
+
+  testWidgets('La descripción es obligatoria y se valida antes de guardar', (tester) async {
+    final product = products.firstWhere((product) => product.id == 'p1');
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith(_Buyer.new),
+        appConfigProvider.overrideWith((ref) async => AppConfigDto.defaults),
+      ],
+      child: MaterialApp(home: ProductFormScreen(
+        productToEdit: product.copyWith(description: '  '),
+      )),
+    ));
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Guardar cambios'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Descripción (obligatoria)'), findsOneWidget);
+    expect(find.text('Ingresa una descripción').hitTestable(), findsOneWidget);
+    expect(find.text('Revisa los campos marcados en rojo'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('Una prenda sin tallas muestra el error de medidas antes de guardar', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith(_Buyer.new),
+        appConfigProvider.overrideWith((ref) async => AppConfigDto.defaults),
+      ],
+      child: MaterialApp(home: ProductFormScreen(
+        productToEdit: garment.copyWith(clearMeasurements: true),
+      )),
+    ));
+
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Guardar cambios'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Medidas por talla (obligatorio)').hitTestable(), findsOneWidget);
+    expect(find.text('Agrega al menos una talla e indica sus medidas').hitTestable(), findsOneWidget);
+    expect(find.text('Revisa los campos marcados en rojo'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('Guardar lleva al primer campo inválido fuera de pantalla', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith(_Buyer.new),
+        appConfigProvider.overrideWith((ref) async => AppConfigDto.defaults),
+      ],
+      child: MaterialApp(home: ProductFormScreen(productToEdit: garment)),
+    ));
+    final title = find.byWidgetPredicate((widget) => widget is TextField && widget.maxLength == 80);
+    await tester.ensureVisible(title);
+    await tester.enterText(title, '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+
+    final scrollable = find.byType(Scrollable).first;
+    final scroll = tester.state<ScrollableState>(scrollable).position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(title.hitTestable(), findsNothing);
+
+    final save = find.widgetWithText(ElevatedButton, 'Guardar cambios');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(title.hitTestable(), findsOneWidget);
+    expect(tester.getRect(title).bottom, lessThan(tester.getTopLeft(save).dy));
+    expect(find.text('Escribe un título de al menos 5 caracteres'), findsOneWidget);
     await close(tester);
   });
 }

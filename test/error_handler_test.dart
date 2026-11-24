@@ -26,6 +26,17 @@ void main() {
     'password': 'contraseña',
     'ci': 'carnet',
     'ciNumber': 'carnet',
+    'title': 'título',
+    'description': 'descripción',
+    'measurements': 'medidas por talla',
+    'imageUrls': 'fotos',
+    'price': 'precio',
+    'costPrice': 'valor de compra',
+    'stock': 'stock',
+    'stockAvailable': 'stock',
+    'subcategoryId': 'subcategoría',
+    'chatGreeting': 'mensaje automático',
+    'variants.0.price': 'precio',
     'unknownField': 'unknownField',
   };
 
@@ -42,16 +53,33 @@ void main() {
     });
   }
 
-  test('keeps unmatched messages when translating a NestJS error list', () {
+  test('localizes measurement service errors and removes field suffixes', () {
+    expect(
+      _badRequestMessage(
+        'Las especificaciones de talla son obligatorias: indica las medidas de cada talla (measurements)',
+      ),
+      'Las especificaciones de talla son obligatorias: indica las medidas de cada talla',
+    );
+    expect(
+      _badRequestMessage('measurements.notes debe ser texto de hasta 300 caracteres'),
+      'notas de las medidas debe ser texto de hasta 300 caracteres',
+    );
+  });
+
+  test('localizes a NestJS error list and preserves Spanish messages', () {
     expect(
       _badRequestMessage([
         'city should not be empty',
         'El nombre de la tienda ya existe.',
         'Bad request',
         'email must be an email',
+        'each value in imageUrls must be a URL address',
+        'property subcategoryId should not exist',
       ]),
       'Falta completar: ciudad, El nombre de la tienda ya existe., '
-      'Bad request, Revisa el campo correo',
+      'Hay datos inválidos en el formulario, Revisa el campo correo, '
+      'Revisa el campo fotos, '
+      'Hay datos inválidos en el formulario (subcategoría)',
     );
   });
 }

@@ -3,7 +3,12 @@ import 'app_exception.dart';
 
 class ErrorHandler {
   static final _requiredField = RegExp(r'^([\w.]+) should not be empty$');
-  static final _invalidField = RegExp(r'^([\w.]+) must be .+$');
+  static final _invalidField = RegExp(r'^(?:each value in )?([\w.]+) must be .+$');
+  static final _otherInvalidField = RegExp(
+    r'^(?:each value in |nested property |property )?([\w.]+) '
+    r'(?:must |should |has failed |contains |is not (?:allowed|(?:a )?valid)\b)',
+  );
+  static const _invalidForm = 'Hay datos inválidos en el formulario';
   static const _fieldLabels = {
     'city': 'ciudad',
     'department': 'departamento',
@@ -13,18 +18,55 @@ class ErrorHandler {
     'password': 'contraseña',
     'ci': 'carnet',
     'ciNumber': 'carnet',
+    'imageUrls': 'fotos',
+    'title': 'título',
+    'description': 'descripción',
+    'price': 'precio',
+    'costPrice': 'valor de compra',
+    'stock': 'stock',
+    'stockAvailable': 'stock',
+    'chatGreeting': 'mensaje automático',
+    'measurements': 'medidas por talla',
+    'measurements.notes': 'notas de las medidas',
+    'measurements.sizes': 'tallas',
+    'variants': 'variantes',
+    'size': 'talla',
+    'sku': 'código de la variante',
+    'color': 'color',
+    'id': 'identificador',
+    'subcategoryId': 'subcategoría',
   };
+
+  static String _fieldLabel(String field) =>
+      _fieldLabels[field] ?? _fieldLabels[field.split('.').last] ?? field;
 
   static String _validationMessage(String message) {
     final requiredField = _requiredField.firstMatch(message)?.group(1);
     if (requiredField != null) {
-      return 'Falta completar: ${_fieldLabels[requiredField] ?? requiredField}';
+      return 'Falta completar: ${_fieldLabel(requiredField)}';
     }
     final invalidField = _invalidField.firstMatch(message)?.group(1);
     if (invalidField != null) {
-      return 'Revisa el campo ${_fieldLabels[invalidField] ?? invalidField}';
+      return 'Revisa el campo ${_fieldLabel(invalidField)}';
     }
-    return message;
+    final field = _otherInvalidField.firstMatch(message)?.group(1);
+    if (field != null) {
+      return '$_invalidForm (${_fieldLabel(field)})';
+    }
+    if (message.isEmpty ||
+        message == 'Bad request' ||
+        message == 'Bad Request' ||
+        message.startsWith('An unknown value was passed')) {
+      return _invalidForm;
+    }
+    final suffix = RegExp(r' \(([\w.]+)\)$').firstMatch(message);
+    final localized = suffix != null && _fieldLabels.containsKey(suffix[1])
+        ? message.substring(0, suffix.start)
+        : message;
+    return localized.replaceAllMapped(
+      RegExp(r'\b(?:measurements(?:\.(?:notes|sizes))?|imageUrls|subcategoryId|stockAvailable|costPrice|chatGreeting)\b'),
+      (match) => _fieldLabel(match[0]!),
+    );
   }
 
   static AppException handle(dynamic error) {
@@ -67,7 +109,9 @@ class ErrorHandler {
         final apiMessage = data['message'];
         if (apiMessage is List) {
           message = statusCode == 400
-              ? apiMessage.map((item) => _validationMessage(item.toString())).join(', ')
+              ? (apiMessage.isEmpty
+                  ? _invalidForm
+                  : apiMessage.map((item) => _validationMessage(item.toString())).join(', '))
               : apiMessage.join(', ');
         } else {
           message = apiMessage.toString();
