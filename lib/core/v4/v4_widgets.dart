@@ -67,10 +67,11 @@ class V4Card extends StatelessWidget {
 
 /// Aviso de color (info, advertencia, error, éxito) con ícono.
 class V4Notice extends StatelessWidget {
-  const V4Notice({super.key, required this.text, this.icon = Icons.info_outline, this.tone = V4Tone.info, this.action});
+  const V4Notice({super.key, required this.text, this.icon = Icons.info_outline, this.leading, this.tone = V4Tone.info, this.action});
 
   final String text;
   final IconData icon;
+  final Widget? leading;
   final V4Tone tone;
   final Widget? action;
 
@@ -89,7 +90,7 @@ class V4Notice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: fg),
+          leading ?? Icon(icon, size: 20, color: fg),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(

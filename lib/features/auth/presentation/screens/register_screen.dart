@@ -325,27 +325,33 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   onPressed: _submitting ? null : _submit,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text('¿Ya tienes una cuenta registrada? '),
-                    JotaPressable(
-                      onTap: () {
-                        if (widget.inModal) {
-                          Navigator.of(context).pushReplacement(authModalRoute());
-                        } else {
-                          final from = GoRouterState.of(context).uri.queryParameters['from'];
-                          context.go(from == null ? '/auth/login' : '/auth/login?from=${Uri.encodeComponent(from)}');
-                        }
-                      },
-                      child: const Row(
-                        children: [
-                          Text('Iniciar Sesión', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
-                          Icon(Icons.login, size: 16, color: AppColors.primary),
-                        ],
+                Center(
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('¿Ya tienes una cuenta registrada? ', textAlign: TextAlign.center),
+                      JotaPressable(
+                        onTap: () {
+                          if (widget.inModal) {
+                            Navigator.of(context).pushReplacement(authModalRoute());
+                          } else {
+                            final from = GoRouterState.of(context).uri.queryParameters['from'];
+                            context.go(from == null ? '/auth/login' : '/auth/login?from=${Uri.encodeComponent(from)}');
+                          }
+                        },
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text('Iniciar Sesión', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
+                            ),
+                            Icon(Icons.login, size: 16, color: AppColors.primary),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 Container(

@@ -23,6 +23,7 @@ import '../../../../core/v4/v4_providers.dart';
 import '../../../../core/widgets/v4/jota_map.dart';
 import '../../../../core/widgets/v4/zone_widgets.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/city_picker.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../models/catalog_mock_data.dart';
 import '../../../../core/utils/formatters.dart';
@@ -47,6 +48,8 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   late final TextEditingController _autoReply;
   late final TextEditingController _description;
   late String _city;
+  late BolivianDepartment _storeDepartment;
+  late String _storeCity;
   DeliveryZone? _zone;
   GeoPoint? _pin;
   bool _tried = false;
@@ -159,7 +162,10 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     final profile = ref.read(storeProfileProvider);
     final pickup = ref.read(storePickupProvider(CatalogMockData.currentSellerId));
     _name = TextEditingController(text: profile.storeName.startsWith('Tienda-') ? '' : profile.storeName);
-    _city = pickup?.city ?? (profile.city == 'Por definir' ? '' : profile.city);
+    final profileCity = profile.city.trim();
+    _storeDepartment = profile.department;
+    _storeCity = profileCity == 'Por definir' ? '' : profileCity;
+    _city = pickup?.city ?? _storeCity;
     _zone = pickup?.pickupZone;
     _pin = pickup?.pin;
     _pickupReference = TextEditingController(text: pickup?.reference ?? '');
@@ -187,15 +193,16 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   Future<void> _save() async {
     final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
     setState(() => _tried = true);
-    if (!(_formKey.currentState?.validate() ?? false) || (deliveryEnabled && (_zone == null || _pin == null))) {
+    final locationValid = deliveryEnabled ? _zone != null && _pin != null : _storeCity.isNotEmpty;
+    if (!(_formKey.currentState?.validate() ?? false) || !locationValid) {
       HapticFeedback.mediumImpact();
       return;
     }
     setState(() => _saving = true);
     final error = await ref.read(storeProfileProvider.notifier).save(
           storeName: _name.text.trim(),
-          department: deliveryEnabled ? _zone!.department : ref.read(storeProfileProvider).department,
-          city: deliveryEnabled ? _zone!.city : _city,
+          department: deliveryEnabled ? _zone!.department : _storeDepartment,
+          city: deliveryEnabled ? _zone!.city : _storeCity,
           pickup: !deliveryEnabled ? null : StorePickup(
             department: _zone!.department,
             city: _zone!.city,
@@ -358,6 +365,19 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
               TextFormField(
                 controller: _pickupHours,
                 decoration: const InputDecoration(labelText: 'Horario de recojo (opcional)', hintText: 'Ej. Lun a sáb, 9:00 a 19:00'),
+              ),
+            ] else ...[
+              _section('Ubicación de la tienda', null),
+              CityPicker(
+                department: _storeDepartment,
+                city: _storeCity,
+                showZoneHint: false,
+                requiredCityMessage: 'Elige la ciudad de tu tienda',
+                autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
+                onChanged: (department, city) => setState(() {
+                  _storeDepartment = department;
+                  _storeCity = city;
+                }),
               ),
             ],
             _section('Respuesta automática', 'Cuando un comprador abre una conversación nueva, le llega un mensaje con precio, oferta, stock, tallas y costo de envío estimado.'),

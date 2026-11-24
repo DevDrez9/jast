@@ -215,10 +215,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('¿No tienes cuenta todavía? '),
+                  const Text('¿No tienes cuenta todavía? ', textAlign: TextAlign.center),
                   JotaPressable(
                     onTap: () {
                       if (widget.inModal) {

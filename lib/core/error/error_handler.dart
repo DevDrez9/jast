@@ -2,6 +2,31 @@ import 'package:dio/dio.dart';
 import 'app_exception.dart';
 
 class ErrorHandler {
+  static final _requiredField = RegExp(r'^([\w.]+) should not be empty$');
+  static final _invalidField = RegExp(r'^([\w.]+) must be .+$');
+  static const _fieldLabels = {
+    'city': 'ciudad',
+    'department': 'departamento',
+    'storeName': 'nombre de la tienda',
+    'phone': 'celular',
+    'email': 'correo',
+    'password': 'contraseña',
+    'ci': 'carnet',
+    'ciNumber': 'carnet',
+  };
+
+  static String _validationMessage(String message) {
+    final requiredField = _requiredField.firstMatch(message)?.group(1);
+    if (requiredField != null) {
+      return 'Falta completar: ${_fieldLabels[requiredField] ?? requiredField}';
+    }
+    final invalidField = _invalidField.firstMatch(message)?.group(1);
+    if (invalidField != null) {
+      return 'Revisa el campo ${_fieldLabels[invalidField] ?? invalidField}';
+    }
+    return message;
+  }
+
   static AppException handle(dynamic error) {
     if (error is DioException) {
       return _handleDioError(error);
@@ -39,11 +64,14 @@ class ErrorHandler {
 
     if (data is Map<String, dynamic>) {
       if (data.containsKey('message')) {
-        var apiMessage = data['message'];
+        final apiMessage = data['message'];
         if (apiMessage is List) {
-          message = apiMessage.join(', ');
+          message = statusCode == 400
+              ? apiMessage.map((item) => _validationMessage(item.toString())).join(', ')
+              : apiMessage.join(', ');
         } else {
           message = apiMessage.toString();
+          if (statusCode == 400) message = _validationMessage(message);
         }
       }
       errorDetails = data.containsKey('code') || data.containsKey('availableAt') ||

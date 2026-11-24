@@ -14,6 +14,8 @@ class CityPicker extends StatefulWidget {
     required this.city,
     required this.onChanged,
     this.showZoneHint = true,
+    this.requiredCityMessage,
+    this.autovalidateMode = AutovalidateMode.disabled,
   });
 
   final BolivianDepartment department;
@@ -22,6 +24,8 @@ class CityPicker extends StatefulWidget {
 
   /// Muestra «Zona de reparto: La Paz · El Alto · …».
   final bool showZoneHint;
+  final String? requiredCityMessage;
+  final AutovalidateMode autovalidateMode;
 
   @override
   State<CityPicker> createState() => _CityPickerState();
@@ -77,12 +81,15 @@ class _CityPickerState extends State<CityPicker> {
         DropdownButtonFormField<String>(
           key: ValueKey('city-${widget.department.name}-$_usingOther'),
           initialValue: selected,
+          autovalidateMode: widget.autovalidateMode,
           decoration: const InputDecoration(labelText: 'Ciudad'),
           items: [
             for (final c in _cities) DropdownMenuItem(value: c, child: Text(c)),
             const DropdownMenuItem(value: _other, child: Text('Otra ciudad…')),
           ],
-          validator: (v) => (v == null && widget.city.trim().isEmpty) ? 'Elige la ciudad' : null,
+          validator: (v) => (v == null && widget.city.trim().isEmpty)
+              ? widget.requiredCityMessage ?? 'Elige la ciudad'
+              : null,
           onChanged: (c) {
             if (c == null) return;
             if (c == _other) {
@@ -98,9 +105,12 @@ class _CityPickerState extends State<CityPicker> {
           const SizedBox(height: AppSpacing.md),
           TextFormField(
             controller: _otherController,
+            autovalidateMode: widget.autovalidateMode,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Nombre de la ciudad', hintText: 'Ej. Montero'),
-            validator: (v) => (v == null || v.trim().isEmpty) ? 'Escribe la ciudad' : null,
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? widget.requiredCityMessage ?? 'Escribe la ciudad'
+                : null,
             onChanged: (v) => widget.onChanged(widget.department, v.trim()),
           ),
         ],

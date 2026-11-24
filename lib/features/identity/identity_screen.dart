@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,8 +23,8 @@ import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/status_badge.dart';
 
 /// Verificación de identidad v4 (`/identity/verifications`): CI declarado +
-/// consentimiento → anverso, reverso y selfie con un gesto y un código
-/// (prueba de vida) → revisión. La usan la tienda (`SELLER`, para publicar)
+/// consentimiento → anverso, reverso y selfie → revisión.
+/// La usan la tienda (`SELLER`, para publicar)
 /// y el repartidor (`RIDER`, para su solicitud). Si ya se verificó para un
 /// propósito, el otro no repite.
 class IdentityScreen extends ConsumerStatefulWidget {
@@ -34,16 +36,76 @@ class IdentityScreen extends ConsumerStatefulWidget {
 }
 
 class _IdentityScreenState extends ConsumerState<IdentityScreen> {
+  static const _pollInterval = Duration(seconds: 4);
+  static const _maxPollTicks = 45;
+  static const _maxPhotoBytes = 5 * 1000 * 1000;
+
   final _ci = TextEditingController();
+  final _handledApprovals = <String>{};
+  Timer? _pollTimer;
+  IdentityVerificationDto? _observed;
   bool _consent = false;
   bool _busy = false;
   bool _retry = false;
   IdentityDocumentKind? _uploading;
 
   @override
+  void initState() {
+    super.initState();
+    ref.listenManual(myVerificationsProvider, (_, next) => _observe(next), fireImmediately: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant IdentityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.purpose != widget.purpose) {
+      _pollTimer?.cancel();
+      _observed = null;
+      _observe(ref.read(myVerificationsProvider));
+    }
+  }
+
+  @override
   void dispose() {
+    _pollTimer?.cancel();
     _ci.dispose();
     super.dispose();
+  }
+
+  IdentityVerificationDto? _latestForPurpose(List<IdentityVerificationDto> list) {
+    IdentityVerificationDto? latest;
+    for (final verification in list) {
+      if (verification.purpose == widget.purpose &&
+          (latest == null || verification.createdAt.isAfter(latest.createdAt))) {
+        latest = verification;
+      }
+    }
+    return latest;
+  }
+
+  void _observe(AsyncValue<List<IdentityVerificationDto>> value) {
+    final data = value.asData;
+    if (data == null || value.isLoading) return;
+    final previous = _observed;
+    final current = _latestForPurpose(data.value);
+    _observed = current;
+    if (current?.id == previous?.id && current?.status == previous?.status) return;
+
+    _pollTimer?.cancel();
+    if (current?.status == IdentityStatus.processing) {
+      _pollTimer = Timer.periodic(_pollInterval, (timer) {
+        if (timer.tick >= _maxPollTicks) timer.cancel();
+        if (!ref.read(myVerificationsProvider).isLoading) {
+          ref.invalidate(myVerificationsProvider);
+        }
+      });
+    } else if (current != null &&
+        current.status == IdentityStatus.approved &&
+        previous?.id == current.id &&
+        _handledApprovals.add(current.id)) {
+      unawaited(HapticFeedback.lightImpact());
+      unawaited(ref.read(authProvider.notifier).refreshMe());
+    }
   }
 
   Future<void> _start() async {
@@ -70,9 +132,13 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
           ]),
         ),
       );
-      if (source == null) return;
-      final file = await pickPhoto(source: source);
-      if (file == null) return;
+      if (source == null || !mounted) return;
+      final file = await pickPhoto(source: source, maxHeight: 2000);
+      if (file == null || !mounted) return;
+      if (await file.length() > _maxPhotoBytes) {
+        if (mounted) v4Snack(context, 'La foto supera los 5 MB. Elige una foto más pequeña.');
+        return;
+      }
       bytes = await file.readAsBytes();
       name = file.name;
     }
@@ -88,12 +154,18 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
 
   Future<void> _submit(IdentityVerificationDto v) async {
     setState(() => _busy = true);
-    String? message;
-    final error = await runV4(ref, (r) async => message = (await r.submitVerification(v.id)).message);
+    IdentityActionResponseDto? result;
+    final error = await runV4(ref, (r) async {
+      result = await r.submitVerification(v.id);
+    });
     if (!mounted) return;
     setState(() => _busy = false);
-    v4Snack(context, error, message ?? 'Enviado a revisión');
-    if (error == null) await ref.read(authProvider.notifier).refreshMe();
+    v4Snack(context, error, result?.message ?? 'Enviado a revisión');
+    if (error == null &&
+        result?.status != IdentityStatus.approved &&
+        result?.provider.toUpperCase() != 'DIDIT') {
+      await ref.read(authProvider.notifier).refreshMe();
+    }
   }
 
   @override
@@ -105,7 +177,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
         value: mine,
         builder: (list) {
           final sorted = [...list]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          final current = sorted.where((v) => v.purpose == widget.purpose).firstOrNull;
+          final current = _latestForPurpose(list);
           final other = sorted.where((v) => v.purpose != widget.purpose && v.status == IdentityStatus.approved).firstOrNull;
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.margin),
@@ -164,13 +236,26 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
         ];
       case IdentityStatus.processing:
       case IdentityStatus.manualReview:
+        final isDidit = v.provider.toUpperCase() == 'DIDIT';
+        final isProcessing = v.status == IdentityStatus.processing;
         return [
           header,
           const SizedBox(height: AppSpacing.md),
-          const V4Notice(
-            icon: Icons.hourglass_top,
-            text: 'Estamos revisando tus fotos. Te avisamos por notificación; normalmente toma menos de un día hábil.',
-          ),
+          if (isDidit && isProcessing)
+            const V4Notice(
+              leading: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryDark),
+              ),
+              text: 'Estamos verificando tu carnet y tu selfie. Suele tardar menos de un minuto.',
+            )
+          else
+            V4Notice(
+              icon: Icons.hourglass_top,
+              text: isDidit
+                  ? 'Una persona revisará tus fotos. Te avisamos por notificación. Normalmente toma menos de un día hábil.'
+                  : 'Estamos revisando tus fotos. Te avisamos por notificación; normalmente toma menos de un día hábil.',
+            ),
         ];
       case IdentityStatus.rejected:
         return [
@@ -212,7 +297,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
             kind: IdentityDocumentKind.selfie,
             done: v.hasSelfie,
             busy: _uploading == IdentityDocumentKind.selfie,
-            hint: 'Tu cara de frente, con el gesto y el código del recuadro.',
+            hint: v.livenessChallenge == null
+                ? 'Tu cara de frente, con buena luz, sin lentes de sol ni gorra.'
+                : 'Tu cara de frente, con el gesto y el código del recuadro.',
             onTap: () => _upload(v, IdentityDocumentKind.selfie),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -244,7 +331,7 @@ class _StartStep extends StatelessWidget {
         Text('Necesitamos confirmar que eres tú', style: text.headlineSmall),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'Vas a sacar 3 fotos: tu carnet por los dos lados y una selfie haciendo un gesto. Toma 2 minutos.',
+          'Vas a sacar 3 fotos: tu carnet por los dos lados y una selfie. Toma 2 minutos.',
           style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.lg),

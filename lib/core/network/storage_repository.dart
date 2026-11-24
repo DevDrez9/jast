@@ -36,5 +36,5 @@ class StorageRepository {
 }
 
 /// Elegir una foto ya reducida (el backend acepta hasta 5 MB).
-Future<XFile?> pickPhoto({ImageSource source = ImageSource.gallery}) =>
-    ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 80);
+Future<XFile?> pickPhoto({ImageSource source = ImageSource.gallery, double? maxHeight}) =>
+    ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: maxHeight, imageQuality: 80);
