@@ -10,6 +10,13 @@ abstract class AppException implements Exception {
     return details is Map ? details['code']?.toString() : null;
   }
 
+  static const storePausedSellerMessage =
+      'Tu tienda está pausada. Activa tu plan desde "Mi plan" para usar esta función.';
+
+  bool get isStorePaused => code == 'STORE_PAUSED';
+  bool get isStorePausedNotFound => statusCode == 404 && isStorePaused;
+  bool get isStorePausedForbidden => statusCode == 403 && isStorePaused;
+
   bool get isMarketplaceChatOnly => statusCode == 400 && code == 'MARKETPLACE_CHAT_ONLY';
 
   @override

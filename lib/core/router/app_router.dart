@@ -107,6 +107,8 @@ import '../../features/admin/presentation/screens/admin_orders_screen.dart';
 import '../constants/enum_codec.dart';
 import '../providers/logistics_provider.dart' show currentRiderProvider;
 import '../../features/subscriptions/presentation/screens/my_subscription_screen.dart';
+import '../v4/store_paused_widgets.dart';
+import '../v4/v4_providers.dart' show mySubscriptionProvider;
 import '../../features/featured/featured_credits_screen.dart';
 
 // Support Screens
@@ -410,6 +412,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/subscriptions/mine',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const MySubscriptionScreen(),
+        onExit: (_, _) {
+          if (ref.mounted) ref.invalidate(mySubscriptionProvider);
+          return true;
+        },
       ),
       GoRoute(path: '/subscriptions/qr-payment', redirect: (context, state) => '/subscriptions/mine'),
       // Support Routes
@@ -562,7 +568,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, _) => const MyLivesScreen(),
         routes: [
-          GoRoute(path: 'earnings', builder: (_, _) => const LiveEarningsScreen()),
+          GoRoute(
+            path: 'earnings',
+            builder: (_, _) => const StorePausedGate(
+              title: 'Ingresos de lives',
+              explanation: 'Activa tu plan para consultar los ingresos de tus lives.',
+              child: LiveEarningsScreen(),
+            ),
+          ),
           GoRoute(path: 'new', builder: (_, _) => const LiveFormScreen()),
           GoRoute(path: ':id/catalog', builder: (_, s) => LiveCatalogScreen(id: s.pathParameters['id']!)),
           GoRoute(path: ':id/prepare', builder: (_, s) => LivePrepareScreen(id: s.pathParameters['id']!)),
@@ -573,10 +586,34 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/store/products', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyProductsScreen()),
       GoRoute(path: '/store/payments', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyPaymentsScreen()),
       // Ingresos y ganancia (`GET /stores/me/earnings`, solo el dueño).
-      GoRoute(path: '/store/earnings', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreEarningsScreen()),
+      GoRoute(
+        path: '/store/earnings',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const StorePausedGate(
+          title: 'Ingresos',
+          explanation: 'Activa tu plan para consultar las estadísticas y los ingresos de tu tienda.',
+          child: StoreEarningsScreen(),
+        ),
+      ),
       GoRoute(path: '/store/staff', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StaffScreen()),
-      GoRoute(path: '/store/featured', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const FeaturedScreen()),
-      GoRoute(path: '/store/featured-credits', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const FeaturedCreditsScreen()),
+      GoRoute(
+        path: '/store/featured',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const StorePausedGate(
+          title: 'Destacados',
+          explanation: 'Activa tu plan para gestionar tus destacados.',
+          child: FeaturedScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/store/featured-credits',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const StorePausedGate(
+          title: 'Destacados de premio',
+          explanation: 'Activa tu plan para usar tus créditos para destacados.',
+          child: FeaturedCreditsScreen(),
+        ),
+      ),
       GoRoute(path: '/store/bank-details', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const BankDetailsScreen()),
       GoRoute(path: '/store/profile', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreProfileScreen()),
       GoRoute(path: '/store/categories', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CategoryManagementScreen()),
@@ -594,12 +631,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/offers',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const MyOffersScreen(),
+        builder: (context, state) => const StorePausedGate(
+          title: 'Mis ofertas',
+          explanation: 'Activa tu plan para gestionar tus ofertas y promociones.',
+          child: MyOffersScreen(),
+        ),
         routes: [
           GoRoute(
             path: 'create',
             parentNavigatorKey: rootNavigatorKey,
-            builder: (context, state) => CreateOfferScreen(initialProductId: state.extra as String?),
+            builder: (context, state) => StorePausedGate(
+              title: 'Nueva oferta',
+              explanation: 'Activa tu plan para publicar ofertas.',
+              child: CreateOfferScreen(initialProductId: state.extra as String?),
+            ),
           ),
         ],
       ),

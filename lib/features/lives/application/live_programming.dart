@@ -30,12 +30,15 @@ final sellerLiveEligibilityProvider = FutureProvider.autoDispose<LiveFollowerReq
   final canSell = AppEnv.useMock
       ? Future.value(true)
       : ref.watch(mySubscriptionProvider.future).then((mine) => mine.terms.canSell);
-  final count = AppEnv.useMock
-      ? Future.value(asInt(LiveProgrammingFixtures.store['followersCount']))
-      : ref.watch(storesApiProvider)
-          .getPublicStore(CatalogMockData.currentSellerId)
-          .then((store) => store.followersCount);
-  final (settings, sellingAllowed, followersCount) = await (config, canSell, count).wait;
+  final storesApi = AppEnv.useApi ? ref.watch(storesApiProvider) : null;
+  final (settings, sellingAllowed) = await (config, canSell).wait;
+  // Una tienda pausada ya no tiene un perfil público para consultar sus seguidores.
+  if (!sellingAllowed) {
+    return LiveFollowerRequirementDto.fromJson({'canSell': false});
+  }
+  final followersCount = storesApi == null
+      ? asInt(LiveProgrammingFixtures.store['followersCount'])
+      : (await storesApi.getPublicStore(CatalogMockData.currentSellerId)).followersCount;
   return LiveFollowerRequirementDto.fromJson({
     'followersCount': followersCount,
     'required': settings.liveMinFollowers,

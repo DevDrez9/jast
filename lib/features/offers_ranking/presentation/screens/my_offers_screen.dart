@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/v4/v4_widgets.dart' show v4Snack;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -109,7 +110,7 @@ class _OfferCard extends ConsumerWidget {
       HapticFeedback.mediumImpact();
       final error = await ref.read(offersProvider.notifier).cancel(offer.id);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'Oferta cancelada')));
+        v4Snack(context, error, 'Oferta cancelada');
       }
     }
   }

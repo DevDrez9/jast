@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/v4/v4_widgets.dart' show storePausedSnackAction;
 
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
@@ -28,7 +29,10 @@ void showSellerLiveError(BuildContext context, Object error) {
       : error is AppException && error.statusCode == 429
       ? ErrorState.throttledMessage
       : apiErrorText(error);
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(message),
+    action: storePausedSnackAction(context, error),
+  ));
 }
 
 String liveClock(Duration duration) {

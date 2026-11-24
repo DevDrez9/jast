@@ -96,6 +96,15 @@ final mySubscriptionProvider = FutureProvider.autoDispose<MySubscriptionDto>((re
   return ref.read(v4RepositoryProvider).mySubscription();
 });
 
+/// Solo la sesión activa del dueño puede quedar pausada por su plan.
+final storePausedProvider = Provider.autoDispose<bool>((ref) {
+  final auth = ref.watch(authProvider);
+  if (auth is! AuthAuthenticated || !auth.isSeller || auth.activeRole != AppRole.seller) {
+    return false;
+  }
+  return ref.watch(mySubscriptionProvider).value?.terms.canSell == false;
+});
+
 final featuredCreditsProvider = FutureProvider.autoDispose<FeaturedCreditsMineDto>((ref) {
   ref.watch(v4RefreshProvider);
   return ref.read(v4RepositoryProvider).featuredCredits();

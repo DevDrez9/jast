@@ -21,7 +21,7 @@ import '../../../../core/network/api_call.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/json_utils.dart';
 import '../../../../core/network/dio_provider.dart';
-import '../../../../core/v4/v4_providers.dart' show v4RefreshProvider;
+import '../../../../core/v4/v4_providers.dart' show bumpV4;
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/admin_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
@@ -103,7 +103,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       } else if (intent.purpose == PaymentPurpose.subscription) {
         // El plan nuevo (comisión, límites, beneficios) llega con `/users/me`.
         ref.read(authProvider.notifier).refreshMe();
-        ref.read(v4RefreshProvider.notifier).state++;
+        // Actualiza mySubscriptionProvider y la pausa antes de volver a Mi plan.
+        bumpV4(ref);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pago recibido: tu plan ya está activo')));
         context.go('/subscriptions/mine');
       } else {

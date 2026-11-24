@@ -15,6 +15,9 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/status_labels.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/primary_button.dart';
+import '../../../../core/v4/store_paused_widgets.dart';
+import '../../../../core/v4/v4_providers.dart' show storePausedProvider;
+import '../../../../core/v4/v4_widgets.dart' show v4Confirm, v4Snack;
 import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
 import '../widgets/measurements_editor.dart';
@@ -174,7 +177,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Future<void> _save() async {
     if (_saving) return;
     await ref.read(appConfigProvider.future);
-    if (!mounted || _saving) return;
+    if (!mounted || _saving || ref.read(storePausedProvider)) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       // Antes no decía nada (por ejemplo, una medida fuera de rango).
       ScaffoldMessenger.of(context).showSnackBar(
@@ -236,7 +239,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     setState(() => _saving = false);
     if (error != null) {
       // Ej.: "Debes tener el KYC aprobado antes de publicar productos."
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      v4Snack(context, error);
       return;
     }
 
@@ -247,9 +250,37 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     );
   }
 
+  Future<void> _deleteProduct(Product product) async {
+    final confirmed = await v4Confirm(
+      context,
+      title: '¿Eliminar producto?',
+      message: 'Se eliminará «${product.title}» de tu tienda.',
+      confirm: 'Eliminar',
+      destructive: true,
+    );
+    if (!confirmed || !mounted || _saving) return;
+    setState(() => _saving = true);
+    final error = await ref.read(productsProvider.notifier).delete(product.id);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    v4Snack(context, error, 'Producto eliminado');
+    if (error == null) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.productToEdit != null;
+    final product = widget.productToEdit;
+    final isEditing = product != null;
+    if (ref.watch(storePausedProvider)) {
+      return StorePausedScreen(
+        title: isEditing ? 'Editar producto' : 'Publicar producto',
+        explanation: 'Activa tu plan para publicar o editar productos.',
+        action: product == null ? null : TextButton(
+          onPressed: _saving ? null : () => _deleteProduct(product),
+          child: const Text('Eliminar producto'),
+        ),
+      );
+    }
     final textTheme = Theme.of(context).textTheme;
 
     Widget label(String text) => Padding(

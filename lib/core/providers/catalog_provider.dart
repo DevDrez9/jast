@@ -517,12 +517,13 @@ final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
 
 /// Página pública de una tienda: `GET /stores/:sellerId` + sus productos.
 /// Devuelve la tienda (también queda en el directorio de tiendas).
-final publicStoreProvider = FutureProvider.family<SellerData?, String>((ref, sellerId) async {
+final publicStoreProvider = FutureProvider.autoDispose.family<SellerData?, String>((ref, sellerId) async {
   if (AppEnv.useMock) return CatalogMockData.sellerOf(sellerId);
   final store = await ref.read(storeRepositoryProvider).publicStore(sellerId);
+  if (!ref.mounted) return store;
   CatalogMockData.registerSeller(store);
   final hasMore = await ref.read(productsProvider.notifier).loadStore(sellerId);
-  ref.read(storeCatalogPagerProvider(sellerId).notifier).reset(hasMore: hasMore);
+  if (ref.mounted) ref.read(storeCatalogPagerProvider(sellerId).notifier).reset(hasMore: hasMore);
   return store;
 });
 

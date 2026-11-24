@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/v4/v4_widgets.dart' show v4Snack;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -76,7 +77,7 @@ class _CreateOfferScreenState extends ConsumerState<CreateOfferScreen> {
     if (!mounted) return;
     if (error != null) {
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      v4Snack(context, error);
       return;
     }
     final messenger = ScaffoldMessenger.of(context);

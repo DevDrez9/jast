@@ -68,12 +68,13 @@ class LiveRequirementsBlock extends ConsumerWidget {
                     onPressed: () => _openPlan(context, ref),
                   ),
                 ],
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(requirement.needsFollowers
-                      ? Icons.radio_button_unchecked : Icons.check_circle_outline),
-                  title: Text('${requirement.followersCount} de ${requirement.required} seguidores'),
-                ),
+                if (!requirement.needsPlan || requirement.required > 0)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(requirement.needsFollowers
+                        ? Icons.radio_button_unchecked : Icons.check_circle_outline),
+                    title: Text('${requirement.followersCount} de ${requirement.required} seguidores'),
+                  ),
                 if (requirement.needsFollowers) ...[
                   LinearProgressIndicator(
                     value: requirement.required <= 0

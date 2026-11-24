@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/auth/auth_state.dart';
@@ -80,16 +81,18 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final product = ref.watch(productByIdProvider(widget.productId));
     // API: GET /products/:id refresca stock/oferta y abre enlaces directos.
     final detail = AppEnv.useApi ? ref.watch(productDetailProvider(widget.productId)) : null;
-    if (product == null && detail != null && detail.isLoading) {
+    final error = detail?.error;
+    final pausedMessage = error is AppException && error.isStorePausedNotFound ? error.message : null;
+    if (product == null && detail != null && detail.isLoading && pausedMessage == null) {
       return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
     }
-    if (product == null) {
+    if (product == null || pausedMessage != null) {
       return Scaffold(
         appBar: AppBar(),
         body: EmptyState(
           icon: Icons.inventory_2_outlined,
           title: 'Producto no disponible',
-          message: 'Puede que el vendedor lo haya pausado o eliminado.',
+          message: pausedMessage ?? 'Puede que el vendedor lo haya pausado o eliminado.',
           actionText: 'Volver al catálogo',
           onAction: () => context.go('/home'),
         ),

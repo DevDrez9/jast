@@ -24,7 +24,6 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/status_labels.dart';
 import '../../core/widgets/jota_pressable.dart';
 import 'domain/models/chat_session_model.dart';
-import '../../core/network/api_call.dart';
 import '../../core/network/dto/app_config.dart';
 import '../../core/network/dto/sale_offer.dart';
 import '../../core/providers/catalog_provider.dart';
@@ -32,6 +31,8 @@ import '../../core/providers/sale_offer_provider.dart';
 import '../cart_checkout/presentation/screens/checkout_screen.dart';
 import 'open_chat.dart';
 import 'sale_offer_widgets.dart';
+import '../../core/v4/v4_providers.dart' show storePausedProvider;
+import '../../core/v4/v4_widgets.dart';
 
 /// Conversación conectada a chatMessagesProvider. En el backend los mensajes
 /// llegan por Socket.io (JWT en handshake.auth.token).
@@ -61,7 +62,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     try {
       await action();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiErrorText(error))));
+      if (mounted) v4Snack(context, error);
     } finally {
       if (mounted) setState(() => _offerBusy = false);
     }
@@ -120,7 +121,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       HapticFeedback.mediumImpact();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(warning)));
+        ..showSnackBar(SnackBar(content: Text(warning), action: storePausedSnackAction(context, warning)));
     }
   }
 
@@ -180,7 +181,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       if (!mounted || point == null) return;
       await ref.read(chatMessagesProvider.notifier).sendLocation(widget.chatId, point.lat, point.lng);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      if (mounted) v4Snack(context, error);
     } finally {
       if (mounted) setState(() => _sharingLocation = false);
     }
@@ -209,6 +210,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final orderId = query['orderId'] ?? chat?.orderId;
     final handoffRole = query['as'] == 'seller' || asStore || (chat == null && isSeller)
         ? HandoffRole.seller : HandoffRole.buyer;
+    final paused = ref.watch(storePausedProvider) && handoffRole == HandoffRole.seller;
+    // La sesión solo identifica la primera orden; el servidor valida si hay
+    // un pedido pagado en curso en las conversaciones con orden vinculada.
+    final blockReply = paused && chat != null && orderId == null && active?.orderId == null;
     if (orderId != null) ref.watch(orderLoaderProvider(orderId));
     final order = orderId == null ? null : ref.watch(orderByIdProvider(orderId));
     final strikes = messages.reversed.where((message) => message.isMine && message.strikes != null).firstOrNull?.strikes;
@@ -233,7 +238,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       if (text != null) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(text)));
+          ..showSnackBar(SnackBar(content: Text(text), action: storePausedSnackAction(context, text)));
       }
     });
     ref.listen<List<ChatMessage>>(conversationMessagesProvider(widget.chatId), (prev, next) {
@@ -327,7 +332,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               title: chat!.productTitle,
               onTap: () => context.push('/product/${chat.productId}', extra: 'chat'),
             ),
-          if (chat?.productId != null && order?.isCoordinated != true)
+          if (!paused && chat?.productId != null && order?.isCoordinated != true)
             Padding(
               padding: const EdgeInsets.all(AppSpacing.sm),
               child: Text(handoffRole == HandoffRole.seller
@@ -339,7 +344,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               onPressed: () => ref.invalidate(chatOffersProvider(widget.chatId)),
               child: const Text('No se pudieron actualizar las tarjetas. Reintentar'),
             ),
-          if (asStore && (chat?.stage == ChatStage.consultaNueva || chat?.stage == ChatStage.porConcretar))
+          if (asStore && !paused && (chat?.stage == ChatStage.consultaNueva || chat?.stage == ChatStage.porConcretar))
             if (active?.status == SaleOfferStatus.pending)
               TextButton(
                 onPressed: _offerBusy ? null : () => _offerAction(
@@ -352,7 +357,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 onPressed: _offerBusy || product == null || productDetail?.isLoading == true ||
                     (AppEnv.useApi && offers?.hasValue != true) ? null : () => _offerAction(() async {
                   final selection = await showSaleOfferSheet(context, product, config);
-                  if (!mounted || selection == null) return;
+                  if (!mounted || selection == null || ref.read(storePausedProvider)) return;
                   await ref.read(saleOfferActionsProvider).create(
                     widget.chatId, product, selection.quantity, selection.variant, size: selection.size,
                   );
@@ -397,7 +402,23 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     },
                   ),
           ),
-          _InputArea(controller: _messageController, onSend: _sendMessage, onShareLocation: _sharingLocation ? null : _shareLocation),
+          if (blockReply)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                child: V4Notice(
+                  tone: V4Tone.warning,
+                  text: 'Tu tienda está pausada: activa tu plan para responder.',
+                  action: TextButton(
+                    onPressed: () => context.push('/subscriptions/mine'),
+                    child: const Text('Mi plan'),
+                  ),
+                ),
+              ),
+            )
+          else
+            _InputArea(controller: _messageController, onSend: _sendMessage, onShareLocation: _sharingLocation ? null : _shareLocation),
         ],
       ),
     );

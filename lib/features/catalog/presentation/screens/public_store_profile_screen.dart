@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/share_provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/analytics_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
@@ -63,23 +64,28 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
     }
     // GET /stores/:sellerId + GET /products?sellerId= (en mock, local).
     final storeAsync = ref.watch(publicStoreProvider(sellerId));
-    if (storeAsync.isLoading && CatalogMockData.sellerOf(sellerId) == null) {
+    final error = storeAsync.error;
+    final pausedMessage = error is AppException && error.isStorePausedNotFound ? error.message : null;
+    if (pausedMessage == null && storeAsync.isLoading && CatalogMockData.sellerOf(sellerId) == null) {
       return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
     }
     final seller = storeAsync.value ?? CatalogMockData.sellerOf(sellerId);
-    final products = ref.watch(storeProductsProvider(sellerId));
-    final reviews = ref.watch(sellerReviewsProvider(sellerId));
-    final storeViews = ref.watch(viewsProvider)['store:$sellerId'] ?? 0;
-    final textTheme = Theme.of(context).textTheme;
-    // POST /analytics/views { type: STORE, id } (1 cada 30 min; el dueño no cuenta).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) ref.read(viewsProvider.notifier).record(ViewTarget.store, sellerId, ownerSellerId: sellerId);
-    });
-
+    if (pausedMessage != null || (seller == null && !storeAsync.hasError && !storeAsync.isLoading)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: EmptyState(
+          icon: Icons.storefront_outlined,
+          title: pausedMessage == null ? 'Tienda no encontrada' : 'Tienda no disponible',
+          message: pausedMessage ?? 'Puede que la tienda ya no esté activa en Jast.',
+          actionText: 'Volver al catálogo',
+          onAction: () => context.go('/home'),
+        ),
+      );
+    }
     if (seller == null && storeAsync.isLoading) {
       return Scaffold(appBar: AppBar(), body: const ListRowSkeleton());
     }
-    if (seller == null && storeAsync.hasError) {
+    if (seller == null) {
       return Scaffold(
         appBar: AppBar(),
         body: ErrorState.fromError(
@@ -88,18 +94,14 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
         ),
       );
     }
-    if (seller == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: EmptyState(
-          icon: Icons.storefront_outlined,
-          title: 'Tienda no encontrada',
-          message: 'Puede que la tienda ya no esté activa en Jast.',
-          actionText: 'Volver al catálogo',
-          onAction: () => context.go('/home'),
-        ),
-      );
-    }
+    final products = ref.watch(storeProductsProvider(sellerId));
+    final reviews = ref.watch(sellerReviewsProvider(sellerId));
+    final storeViews = ref.watch(viewsProvider)['store:$sellerId'] ?? 0;
+    final textTheme = Theme.of(context).textTheme;
+    // POST /analytics/views { type: STORE, id } (1 cada 30 min; el dueño no cuenta).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) ref.read(viewsProvider.notifier).record(ViewTarget.store, sellerId, ownerSellerId: sellerId);
+    });
 
     final onAir = ref.watch(storeLiveNowProvider(sellerId)).value?.firstOrNull;
 

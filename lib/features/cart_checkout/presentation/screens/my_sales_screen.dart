@@ -25,6 +25,8 @@ import '../../../../core/providers/catalog_provider.dart' show errorMessage;
 import '../../data/sales_repository.dart';
 import '../widgets/order_tile.dart';
 import '../../../../core/widgets/app_drawer.dart';
+import '../../../../core/v4/store_paused_widgets.dart';
+import '../../../../core/v4/v4_providers.dart' show storePausedProvider;
 
 /// Ventas del vendedor (diales 3/3/7: gestión, más densidad, poco movimiento).
 /// `GET /orders/my-sales?page=&limit=20` → `{ data, total, page, limit }`,
@@ -62,6 +64,7 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
               : 'Tienes una venta nueva pagada.')));
       }
     });
+    final paused = ref.watch(storePausedProvider);
     final all = ref.watch(mySalesProvider);
     final canSeeProfit = ref.watch(canSeeProfitProvider);
     // GET /orders/my-sales?page=&limit=&deliveryType= vía SalesRepository
@@ -114,7 +117,7 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
           ),
         ],
       ),
-      body: all.isEmpty
+      body: all.isEmpty && !paused
           ? EmptyState(
               icon: Icons.bar_chart_outlined,
               title: 'Todavía no tienes ventas',
@@ -130,6 +133,10 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
                 AppSpacing.bottomNavClearance,
               ),
               children: [
+                if (paused) ...[
+                  const StorePausedBanner(),
+                  const SizedBox(height: AppSpacing.md),
+                ],
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   decoration: BoxDecoration(

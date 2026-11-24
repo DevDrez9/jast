@@ -20,6 +20,9 @@ import '../../../../core/widgets/jota_pressable.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
+import '../../../../core/v4/store_paused_widgets.dart';
+import '../../../../core/v4/v4_providers.dart' show storePausedProvider;
+import '../../../../core/v4/v4_widgets.dart' show v4Snack;
 import 'product_form_screen.dart';
 import '../../../lives/presentation/seller/seller_live_access.dart';
 import '../../../../core/providers/store_provider.dart';
@@ -53,7 +56,8 @@ class MyProductsScreen extends ConsumerWidget {
   }
 
   void _openForm(BuildContext context, WidgetRef ref, {Product? product}) {
-    if (product == null && _blocked(context, ref)) return;
+    final paused = ref.read(storePausedProvider);
+    if (product == null && (paused || _blocked(context, ref))) return;
     final tier = ref.read(storePlanProvider);
     final limit = tier.productLimit;
     final activeCount = ref.read(myProductsProvider).where((p) => p.status == ProductStatus.active).length;
@@ -81,7 +85,12 @@ class MyProductsScreen extends ConsumerWidget {
     final active = products.where((p) => p.status == ProductStatus.active).length;
     final textTheme = Theme.of(context).textTheme;
     // `costPrice` / `unitProfit` / `marginPercent` (GET /products/mine): solo el dueño.
+    final paused = ref.watch(storePausedProvider);
     final canSeeProfit = ref.watch(canSeeProfitProvider);
+    const pausedBanner = Padding(
+      padding: EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.margin, AppSpacing.margin, 0),
+      child: StorePausedBanner(),
+    );
     final commission = ref.watch(ownCommissionProvider);
     final withoutCost = products.where((p) => p.costPrice == null && p.status != ProductStatus.banned).length;
 
@@ -117,29 +126,32 @@ class MyProductsScreen extends ConsumerWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(context, ref),
+        onPressed: paused ? null : () => _openForm(context, ref),
         icon: const Icon(Icons.add),
         label: const Text('Publicar'),
       ),
       body: products.isEmpty
-          ? Column(
+          ? ListView(
+              padding: const EdgeInsets.only(bottom: 120),
               children: [
+                if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
                 const SellerOnboardingCard(),
-                Expanded(
-                  child: EmptyState(
-                    icon: Icons.inventory_2_outlined,
-                    title: 'Tu tienda está vacía',
-                    message: 'Publica tu primer producto. Tarda menos de 2 minutos.',
-                    actionText: 'Publicar mi primer producto',
-                    onAction: () => _openForm(context, ref),
-                  ),
+                EmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Tu tienda está vacía',
+                  message: paused
+                      ? 'Podrás publicar productos cuando actives tu plan.'
+                      : 'Publica tu primer producto. Tarda menos de 2 minutos.',
+                  actionText: paused ? null : 'Publicar mi primer producto',
+                  onAction: paused ? null : () => _openForm(context, ref),
                 ),
               ],
             )
           : ListView(
               padding: const EdgeInsets.only(bottom: 120),
               children: [
+                if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
                 const SellerOnboardingCard(),
                 Padding(
@@ -151,7 +163,7 @@ class MyProductsScreen extends ConsumerWidget {
                     style: textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
                   ),
                 ),
-                if (canSeeProfit && withoutCost > 0)
+                if (canSeeProfit && !paused && withoutCost > 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.sm),
                     child: Container(
@@ -187,13 +199,13 @@ class MyProductsScreen extends ConsumerWidget {
                           delay: AppMotion.stagger * i,
                           child: _InventoryRow(
                             product: products[i],
-                            profit: canSeeProfit ? productProfitOf(products[i], commission) : null,
+                            profit: canSeeProfit && !paused ? productProfitOf(products[i], commission) : null,
                             onEdit: () => _openForm(context, ref, product: products[i]),
-                            onToggle: () async {
+                            onToggle: paused && products[i].status != ProductStatus.active ? null : () async {
                               final tier = ref.read(storePlanProvider);
                               final limit = tier.productLimit;
                               final activating = products[i].status != ProductStatus.active;
-                              if (activating && _blocked(context, ref)) return;
+                              if (activating && (ref.read(storePausedProvider) || _blocked(context, ref))) return;
                               if (activating && limit != null && active >= limit) {
                                 ScaffoldMessenger.of(context)
                                   ..hideCurrentSnackBar()
@@ -212,7 +224,7 @@ class MyProductsScreen extends ConsumerWidget {
                               // PATCH /products/:id/status (el backend revalida KYC, banco y cupo).
                               final error = await ref.read(productsProvider.notifier).toggleStatus(products[i].id);
                               if (error != null && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+                                v4Snack(context, error);
                               }
                             },
                           ),
@@ -234,7 +246,7 @@ class _InventoryRow extends StatelessWidget {
   /// Ganancia por unidad al precio de lista (null para el encargado).
   final ProductProfit? profit;
   final VoidCallback onEdit;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +318,7 @@ class _InventoryRow extends StatelessWidget {
             if (!isBanned)
               Switch(
                 value: isActive,
-                onChanged: (_) => onToggle(),
+                onChanged: onToggle == null ? null : (_) => onToggle!(),
               ),
           ],
         ),

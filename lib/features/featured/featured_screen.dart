@@ -17,6 +17,9 @@ import '../../core/widgets/status_badge.dart';
 import '../cart_checkout/presentation/screens/checkout_screen.dart';
 import '../catalog/presentation/models/catalog_mock_data.dart';
 import '../../core/config/app_env.dart';
+import '../../core/v4/store_paused_widgets.dart' show StorePausedBanner;
+import '../../core/v4/v4_providers.dart' show storePausedProvider;
+import '../../core/v4/v4_widgets.dart' show storePausedSnackAction, v4Snack;
 
 /// Destacados pagados de la tienda: `GET /featured/rates`,
 /// `GET /featured/availability`, `POST /featured/placements` (QR directo a
@@ -137,6 +140,14 @@ class _NewPlacementSheetState extends ConsumerState<_NewPlacementSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(storePausedProvider)) {
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.margin),
+          child: StorePausedBanner(),
+        ),
+      );
+    }
     final textTheme = Theme.of(context).textTheme;
     final notifier = ref.read(featuredPlacementsProvider.notifier);
     ref.watch(featuredRatesProvider);
@@ -244,7 +255,11 @@ class _NewPlacementSheetState extends ConsumerState<_NewPlacementSheet> {
                         if (!mounted) return;
                         if (intent == null) {
                           HapticFeedback.mediumImpact();
-                          setState(() => _error = error);
+                          if (storePausedSnackAction(context, error) != null) {
+                            v4Snack(context, error);
+                          } else {
+                            setState(() => _error = error);
+                          }
                           return;
                         }
                         Navigator.of(context).pop(intent.id);

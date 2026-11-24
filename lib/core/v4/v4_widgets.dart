@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../error/app_exception.dart';
+import '../network/api_call.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -151,13 +155,31 @@ class V4SectionTitle extends StatelessWidget {
       );
 }
 
+SnackBarAction? storePausedSnackAction(BuildContext context, Object? error) {
+  // Los notifiers que usan apiTry devuelven el mensaje del backend.
+  final paused = error is AppException
+      ? error.isStorePausedForbidden
+      : error == AppException.storePausedSellerMessage;
+  if (!paused) return null;
+  return SnackBarAction(
+    label: 'Mi plan',
+    onPressed: () {
+      if (context.mounted) context.push('/subscriptions/mine');
+    },
+  );
+}
+
 /// Muestra el resultado de una acción: el error o el mensaje de éxito.
-void v4Snack(BuildContext context, String? error, [String? ok]) {
-  final text = error ?? ok;
+void v4Snack(BuildContext context, Object? error, [String? ok]) {
+  final text = error == null ? ok : error is String ? error : apiErrorText(error);
   if (text == null || !context.mounted) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text), backgroundColor: error != null ? AppColors.errorDark : null));
+    ..showSnackBar(SnackBar(
+      content: Text(text),
+      backgroundColor: error != null ? AppColors.errorDark : null,
+      action: storePausedSnackAction(context, error),
+    ));
 }
 
 /// Diálogo de confirmación. Devuelve true si confirmó.
