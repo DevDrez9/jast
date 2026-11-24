@@ -186,7 +186,7 @@ class _ScheduledSellerRowState extends ConsumerState<_ScheduledSellerRow> {
         ),
         Wrap(
           children: [
-            if (requirement != null && requirement.followersCount >= requirement.required)
+            if (requirement != null && !requirement.blocked)
               TextButton(
                 onPressed: _busy ? null : () => context.push('/store/lives/${live.id}/prepare'),
                 child: const Text('Preparar live'),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -11,6 +13,7 @@ import '../../../core/network/api/stores_api.dart';
 import '../../../core/network/dto/live_programming.dart';
 import '../../../core/network/dto/lives.dart';
 import '../../../core/network/json_utils.dart';
+import '../../../core/v4/v4_providers.dart';
 import '../../catalog/presentation/models/catalog_mock_data.dart';
 import 'seller_live_mock.dart';
 
@@ -24,12 +27,19 @@ final sellerLiveEligibilityProvider = FutureProvider.autoDispose<LiveFollowerReq
   final rejected = ref.watch(_rejectedEligibilityProvider);
   if (rejected != null) return rejected;
   final config = ref.watch(appConfigProvider.future);
+  final canSell = AppEnv.useMock
+      ? Future.value(true)
+      : ref.watch(mySubscriptionProvider.future).then((mine) => mine.terms.canSell);
   final count = AppEnv.useMock
-      ? asInt(LiveProgrammingFixtures.store['followersCount'])
-      : (await ref.watch(storesApiProvider).getPublicStore(CatalogMockData.currentSellerId)).followersCount;
+      ? Future.value(asInt(LiveProgrammingFixtures.store['followersCount']))
+      : ref.watch(storesApiProvider)
+          .getPublicStore(CatalogMockData.currentSellerId)
+          .then((store) => store.followersCount);
+  final (settings, sellingAllowed, followersCount) = await (config, canSell, count).wait;
   return LiveFollowerRequirementDto.fromJson({
-    'followersCount': count,
-    'required': (await config).liveMinFollowers,
+    'followersCount': followersCount,
+    'required': settings.liveMinFollowers,
+    'canSell': sellingAllowed,
   });
 });
 
@@ -37,14 +47,21 @@ final captureLiveEligibilityProvider = Provider<bool Function(Object)>((ref) {
   return (error) {
     if (error is! AppException || error.statusCode != 403 || error.errorDetails is! Map) return false;
     final data = asJson(error.errorDetails);
-    if (data['followersCount'] is! num || data['required'] is! num) return false;
-    ref.read(_rejectedEligibilityProvider.notifier).state = LiveFollowerRequirementDto.fromJson(data);
+    final needsPlan = error.code == 'SUBSCRIPTION_REQUIRED';
+    final hasFollowerCounts = data['followersCount'] is num && data['required'] is num;
+    if (!needsPlan && !hasFollowerCounts) return false;
+    ref.read(_rejectedEligibilityProvider.notifier).state =
+        LiveFollowerRequirementDto.fromJson({
+          ...data,
+          if (needsPlan) 'canSell': asBool(data['canSell'], false),
+        });
     return true;
   };
 });
 
 final resetLiveEligibilityProvider = Provider<void Function()>((ref) => () {
   ref.read(_rejectedEligibilityProvider.notifier).state = null;
+  ref.invalidate(mySubscriptionProvider);
   ref.invalidate(sellerLiveEligibilityProvider);
 });
 

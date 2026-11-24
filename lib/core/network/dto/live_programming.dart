@@ -43,10 +43,16 @@ class LiveScheduleDto {
 class LiveFollowerRequirementDto {
   LiveFollowerRequirementDto.fromJson(Json json)
     : followersCount = asInt(json['followersCount']),
-      required = asInt(json['required']);
+      required = asInt(json['required']),
+      canSell = asBool(json['canSell'], true);
 
   final int followersCount;
   final int required;
+  final bool canSell;
+
+  bool get blocked => needsPlan || needsFollowers;
+  bool get needsPlan => !canSell;
+  bool get needsFollowers => followersCount < required;
 }
 
 class LiveProductStockDto {

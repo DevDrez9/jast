@@ -21,7 +21,7 @@ class SellerLiveAccess extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final active = ref.watch(activeSellerLiveProvider).value;
     final requirement = ref.watch(sellerLiveEligibilityProvider).asData?.value;
-    final blocked = requirement != null && requirement.followersCount < requirement.required;
+    final blocked = requirement?.blocked ?? false;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.margin,

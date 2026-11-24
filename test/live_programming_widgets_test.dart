@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
+import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/dto/live_programming.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
@@ -29,6 +30,57 @@ class _Buyer extends AuthNotifier {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('Los lives requieren un plan activo y el mínimo de seguidores', () {
+    for (final (canSell, followersCount) in [
+      (true, 50),
+      (true, 49),
+      (false, 50),
+      (false, 49),
+    ]) {
+      final requirement = LiveFollowerRequirementDto.fromJson({
+        'canSell': canSell,
+        'followersCount': followersCount,
+        'required': 50,
+      });
+      expect(requirement.canSell, canSell);
+      expect(requirement.needsPlan, !canSell);
+      expect(requirement.needsFollowers, followersCount < 50);
+      expect(requirement.blocked, !canSell || followersCount < 50);
+    }
+    final legacy = LiveFollowerRequirementDto.fromJson({
+      'followersCount': 49,
+      'required': 50,
+    });
+    expect(legacy.canSell, isTrue);
+    expect(legacy.blocked, isTrue);
+  });
+
+  test('Un 403 SUBSCRIPTION_REQUIRED bloquea los lives aunque haya suficientes seguidores', () async {
+    final container = ProviderContainer(overrides: [
+      sessionScopeProvider.overrideWithValue('seller'),
+    ]);
+    addTearDown(container.dispose);
+    final capture = container.read(captureLiveEligibilityProvider);
+    expect(capture(ServerException('Forbidden', statusCode: 403)), isFalse);
+    expect(capture(ServerException(
+      'Para hacer lives necesitas tu plan al día. Págalo desde "Mi plan".',
+      statusCode: 403,
+      errorDetails: const {
+        'code': 'SUBSCRIPTION_REQUIRED',
+        'message': 'Para hacer lives necesitas tu plan al día. Págalo desde "Mi plan".',
+        'canSell': false,
+        'followersCount': 51,
+        'required': 50,
+      },
+    )), isTrue);
+    final requirement = await container.read(sellerLiveEligibilityProvider.future);
+    expect(requirement.needsPlan, isTrue);
+    expect(requirement.needsFollowers, isFalse);
+    expect(requirement.blocked, isTrue);
+    expect(requirement.followersCount, 51);
+    expect(requirement.required, 50);
+  });
 
   testWidgets('Seguir actualiza de inmediato y revierte si falla la petición', (tester) async {
     final request = Completer<FollowStatusDto>();
@@ -64,7 +116,9 @@ void main() {
       )),
     ));
     await tester.pump();
-    expect(find.text('32/50 seguidores'), findsOneWidget);
+    expect(find.text('32 de 50 seguidores'), findsOneWidget);
+    expect(find.text('Plan al día'), findsOneWidget);
+    expect(find.text('Ir a Mi plan'), findsNothing);
     expect(find.text('Crear live'), findsNothing);
     expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, .64);
   });

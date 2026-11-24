@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/dto/live_programming.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/v4/v4_widgets.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/primary_button.dart';
@@ -21,14 +22,20 @@ class SellerLiveGate extends ConsumerWidget {
       loading: () => const SellerLiveSkeleton(),
       error: (error, _) => ErrorState.fromError(error,
         onRetry: () => ref.read(resetLiveEligibilityProvider)()),
-      data: (requirement) => requirement.followersCount >= requirement.required
-        ? child : LiveFollowerBlock(requirement: requirement),
+      data: (requirement) => requirement.blocked
+          ? LiveRequirementsBlock(requirement: requirement)
+          : child,
     );
 }
 
-class LiveFollowerBlock extends ConsumerWidget {
-  const LiveFollowerBlock({super.key, required this.requirement});
+class LiveRequirementsBlock extends ConsumerWidget {
+  const LiveRequirementsBlock({super.key, required this.requirement});
   final LiveFollowerRequirementDto requirement;
+
+  Future<void> _openPlan(BuildContext context, WidgetRef ref) async {
+    await context.push('/subscriptions/mine');
+    if (context.mounted) ref.read(resetLiveEligibilityProvider)();
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Center(
@@ -41,15 +48,46 @@ class LiveFollowerBlock extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
           Text('Tu tienda aún no puede hacer lives', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppSpacing.md),
-          Text('${requirement.followersCount}/${requirement.required} seguidores'),
-          const SizedBox(height: AppSpacing.sm),
-          LinearProgressIndicator(
-            value: requirement.required <= 0 ? 1.0 :
-              (requirement.followersCount / requirement.required).clamp(0.0, 1.0).toDouble(),
-          ),
-          TextButton(
-            onPressed: () => ref.read(resetLiveEligibilityProvider)(),
-            child: const Text('Actualizar seguidores'),
+          V4Card(
+            child: Column(
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(requirement.needsPlan
+                      ? Icons.radio_button_unchecked : Icons.check_circle_outline),
+                  title: const Text('Plan al día'),
+                ),
+                if (requirement.needsPlan) ...[
+                  const V4Notice(
+                    text: 'Tu plan venció o no está activo. Págalo para volver a hacer lives.',
+                    tone: V4Tone.warning,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  PrimaryButton(
+                    text: 'Ir a Mi plan',
+                    onPressed: () => _openPlan(context, ref),
+                  ),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(requirement.needsFollowers
+                      ? Icons.radio_button_unchecked : Icons.check_circle_outline),
+                  title: Text('${requirement.followersCount} de ${requirement.required} seguidores'),
+                ),
+                if (requirement.needsFollowers) ...[
+                  LinearProgressIndicator(
+                    value: requirement.required <= 0
+                        ? 1.0
+                        : (requirement.followersCount / requirement.required)
+                            .clamp(0.0, 1.0).toDouble(),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.read(resetLiveEligibilityProvider)(),
+                    child: const Text('Actualizar seguidores'),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),

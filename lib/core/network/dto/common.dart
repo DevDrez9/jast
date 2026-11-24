@@ -1077,6 +1077,7 @@ class SellerTermsDto {
     this.subscriptionId,
     this.subscriptionStatus,
     required this.billingPeriod,
+    this.canSell = true,
   });
 
   factory SellerTermsDto.fromJson(Json json) => SellerTermsDto(
@@ -1089,8 +1090,12 @@ class SellerTermsDto {
         subscriptionId: asStringOrNull(json['subscriptionId']),
         subscriptionStatus: enumFromApiOrNull(SellerSubscriptionStatus.values, json['subscriptionStatus']),
         billingPeriod: enumFromApi(BillingPeriod.values, json['billingPeriod'], BillingPeriod.values.first),
+        canSell: asBool(json['canSell'], true),
       );
 
+  /// La tienda puede vender (suscripción ACTIVE/GRACE o plan con canSell).
+  /// Añadido a mano hasta volver a ejecutar el generador.
+  final bool canSell;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String planId;
   /// Ej.: `PRO`.
@@ -1119,6 +1124,7 @@ class SellerTermsDto {
         'subscriptionId': subscriptionId,
         'subscriptionStatus': subscriptionStatus?.api,
         'billingPeriod': billingPeriod.api,
+        'canSell': canSell,
       };
 }
 
