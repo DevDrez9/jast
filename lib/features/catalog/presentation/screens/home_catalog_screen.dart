@@ -10,7 +10,9 @@ import '../../../../core/auth/auth_state.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../lives/presentation/seller/seller_live_access.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/config/app_env.dart';
 import '../../../../core/providers/catalog_provider.dart';
+import '../../../../core/providers/featured_provider.dart';
 import '../../../../core/utils/status_labels.dart';
 import '../../../../core/providers/home_location_provider.dart';
 import '../widgets/home_city_button.dart';
@@ -169,7 +171,14 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
           // Si las categorías no llegaron al abrir la app, se piden de nuevo.
           ref.read(categoriesProvider.notifier).reloadIfEmpty();
           ref.invalidate(catalogFeedProvider);
-          await ref.read(catalogFeedProvider.future);
+          if (AppEnv.useApi) {
+            ref.invalidate(homeFeaturedProductsProvider);
+            ref.invalidate(homeFeaturedStoresProvider);
+          }
+          await Future.wait<void>([
+            ref.read(catalogFeedProvider.future),
+            if (AppEnv.useApi) ref.read(homeFeaturedProductsProvider.future),
+          ]);
         },
         child: NotificationListener<ScrollNotification>(
           // Scroll infinito: pide la siguiente página cerca del final.

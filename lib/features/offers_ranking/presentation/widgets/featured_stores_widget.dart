@@ -1,5 +1,4 @@
 import '../../../../core/config/app_env.dart';
-import '../../../catalog/data/store_repository.dart';
 import '../../../catalog/presentation/widgets/store_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +8,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/jota_pressable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/home_location_provider.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/providers/store_provider.dart';
@@ -18,7 +18,7 @@ import '../../../catalog/presentation/models/catalog_models.dart';
 
 final _searchBannerProvider = FutureProvider.autoDispose.family<String?, String>((ref, sellerId) async {
   if (AppEnv.useMock) return CatalogMockData.sellerOf(sellerId)?.bannerUrl;
-  return (await ref.watch(storeRepositoryProvider).publicStore(sellerId)).bannerUrl;
+  return (await ref.read(productsProvider.notifier).fetchStoreProfile(sellerId)).bannerUrl;
 });
 
 /// Carrusel de tiendas destacadas: `GET /stores/top-rated?city=` (tiendas

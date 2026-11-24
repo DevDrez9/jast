@@ -85,9 +85,33 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
 
   /// GET /products/:id (detalle; trae stock y oferta al día).
   Future<Product?> fetch(String id) async {
-    final p = await _repo.product(id);
-    upsertAll([p]);
-    return p;
+    try {
+      final product = await _repo.product(id);
+      if (mounted) upsertAll([product]);
+      return product;
+    } on AppException catch (error) {
+      if (mounted && AppEnv.useApi && error.isStorePausedNotFound) {
+        final sellerId = state.where((p) => p.id == id).firstOrNull?.sellerId;
+        if (sellerId == null || sellerId.isEmpty) {
+          remove(id);
+        } else {
+          removeSeller(sellerId);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// GET /stores/:sellerId (perfil público).
+  Future<SellerData> fetchStoreProfile(String sellerId) async {
+    try {
+      return await _ref.read(storeRepositoryProvider).publicStore(sellerId);
+    } on AppException catch (error) {
+      if (mounted && AppEnv.useApi && error.isStorePausedNotFound) {
+        removeSeller(sellerId);
+      }
+      rethrow;
+    }
   }
 
   /// Agrega los que no están (resúmenes de favoritos, compras o ventas): no
@@ -176,8 +200,14 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     return null;
   }
 
-  void remove(String productId) =>
-      state = state.where((p) => p.id != productId).toList();
+  void remove(String productId) => removeWhere((p) => p.id == productId);
+
+  void removeSeller(String sellerId) => removeWhere((p) => p.sellerId == sellerId);
+
+  void removeWhere(bool Function(Product) predicate) {
+    final remaining = state.where((p) => !predicate(p)).toList();
+    if (remaining.length != state.length) state = remaining;
+  }
 }
 
 final productsProvider =
@@ -519,7 +549,7 @@ final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
 /// Devuelve la tienda (también queda en el directorio de tiendas).
 final publicStoreProvider = FutureProvider.autoDispose.family<SellerData?, String>((ref, sellerId) async {
   if (AppEnv.useMock) return CatalogMockData.sellerOf(sellerId);
-  final store = await ref.read(storeRepositoryProvider).publicStore(sellerId);
+  final store = await ref.read(productsProvider.notifier).fetchStoreProfile(sellerId);
   if (!ref.mounted) return store;
   CatalogMockData.registerSeller(store);
   final hasMore = await ref.read(productsProvider.notifier).loadStore(sellerId);

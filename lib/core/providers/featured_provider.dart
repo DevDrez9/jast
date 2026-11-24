@@ -411,7 +411,9 @@ final homeFeaturedProductsProvider = FutureProvider<List<HomeFeaturedItemDto>>((
   // Los destacados se venden por departamento: los de la ciudad del inicio.
   final department = ref.watch(homeLocationProvider.select((l) => l.department));
   final dto = await ref.read(homeApiProvider).featured(type: 'products', department: department, limit: 20);
-  ref.read(productsProvider.notifier).putIfAbsent([for (final i in dto.items) if (!i.isStore) i.toProduct()]);
+  if (ref.mounted) {
+    ref.read(productsProvider.notifier).putIfAbsent([for (final i in dto.items) if (!i.isStore) i.toProduct()]);
+  }
   return dto.items;
 });
 
@@ -419,6 +421,7 @@ final homeFeaturedStoresProvider = FutureProvider<List<HomeFeaturedItemDto>>((re
   if (AppEnv.useMock) return const [];
   final department = ref.watch(homeLocationProvider.select((l) => l.department));
   final dto = await ref.read(homeApiProvider).featured(type: 'stores', department: department, limit: 20);
+  if (!ref.mounted) return dto.items;
   for (final i in dto.items) {
     if (i.isStore && CatalogMockData.sellerOf(i.id) == null) CatalogMockData.registerSeller(i.toStore());
   }

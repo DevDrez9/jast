@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_env.dart';
+import '../../../../core/network/mappers/catalog_dto_mappers.dart';
 import '../../../../core/providers/analytics_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
@@ -14,27 +16,29 @@ import '../../../../core/widgets/status_badge.dart';
 import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
 
+final homeFeaturedApiItemsProvider =
+    Provider<List<({Product product, bool sponsored})>>((ref) {
+  final items = ref.watch(homeFeaturedProductsProvider).asData?.value ?? [];
+  return [
+    for (final item in items)
+      if (!item.isStore && item.sponsored)
+        (product: item.toProduct(), sponsored: true),
+    for (final item in items)
+      if (!item.isStore && !item.sponsored)
+        (product: item.toProduct(), sponsored: false),
+  ];
+});
+
 /// Portada (`GET /home/featured?type=products`): primero los destacados
 /// pagados vigentes (`sponsored: true`), luego los más vistos de 7 días.
-/// Con la API los destacados salen de `GET /home/featured` (`sponsoredProductIdsProvider`).
 class HomeFeaturedProducts extends ConsumerWidget {
   const HomeFeaturedProducts({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sponsoredIds = ref.watch(sponsoredProductIdsProvider);
-    final views = ref.watch(viewsProvider);
-    final products = ref.watch(catalogProvider).where((p) => p.canBuy).toList();
-    final sponsored = [
-      for (final id in sponsoredIds)
-        if (products.where((p) => p.id == id).firstOrNull case final p?) p,
-    ];
-    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
-    final popular = products
-        .where((p) => !sponsoredIds.contains(p.id) && (p.publishedAt == null || p.publishedAt!.isAfter(weekAgo) || p.viewCount > 0))
-        .toList()
-      ..sort((a, b) => (b.viewCount + (views['product:${b.id}'] ?? 0)).compareTo(a.viewCount + (views['product:${a.id}'] ?? 0)));
-    final items = [...sponsored, ...popular.take(8)];
+    final items = AppEnv.useMock
+        ? _mockItems(ref)
+        : ref.watch(homeFeaturedApiItemsProvider);
     if (items.isEmpty) return const SizedBox.shrink();
     final textTheme = Theme.of(context).textTheme;
 
@@ -54,12 +58,34 @@ class HomeFeaturedProducts extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
               itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-              itemBuilder: (context, i) => _MiniCard(product: items[i], sponsored: sponsoredIds.contains(items[i].id)),
+              itemBuilder: (context, i) => _MiniCard(
+                product: items[i].product,
+                sponsored: items[i].sponsored,
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  List<({Product product, bool sponsored})> _mockItems(WidgetRef ref) {
+    final sponsoredIds = ref.watch(sponsoredProductIdsProvider);
+    final views = ref.watch(viewsProvider);
+    final products = ref.watch(catalogProvider).where((p) => p.canBuy).toList();
+    final sponsored = [
+      for (final id in sponsoredIds)
+        if (products.where((p) => p.id == id).firstOrNull case final p?) p,
+    ];
+    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+    final popular = products
+        .where((p) => !sponsoredIds.contains(p.id) && (p.publishedAt == null || p.publishedAt!.isAfter(weekAgo) || p.viewCount > 0))
+        .toList()
+      ..sort((a, b) => (b.viewCount + (views['product:${b.id}'] ?? 0)).compareTo(a.viewCount + (views['product:${a.id}'] ?? 0)));
+    return [
+      for (final product in sponsored) (product: product, sponsored: true),
+      for (final product in popular.take(8)) (product: product, sponsored: false),
+    ];
   }
 }
 
