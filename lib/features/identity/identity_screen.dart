@@ -360,7 +360,10 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
               ],
             ),
           ),
-          StatusBadge(text: v.status.label, type: v.status.badge),
+          StatusBadge(
+            text: v.status == IdentityStatus.pending && v.provider.toUpperCase() == 'DIDIT' ? 'Pendiente' : v.status.label,
+            type: v.status.badge,
+          ),
         ],
       ),
     );
