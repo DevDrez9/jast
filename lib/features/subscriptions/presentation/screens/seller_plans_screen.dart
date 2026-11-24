@@ -14,6 +14,7 @@ import '../../../../core/v4/v4_widgets.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart' show PaymentArgs;
+import 'choose_subscription_option.dart';
 
 /// Comparador de planes v4 (`GET /plans` + `GET /stores/me/subscription`).
 /// Cada plan trae sus opciones (solo comisión, mensual, anual) con precio
@@ -152,31 +153,6 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
     return list;
   }
 
-  Future<void> _choose(PlanOptionEntity option) async {
-    final plan = widget.plan;
-    final price = option.billingPeriod == BillingPeriod.none ? 'sin costo fijo' : '${formatBs(option.price)}${option.billingPeriod.suffix}';
-    final ok = await v4Confirm(
-      context,
-      title: 'Cambiar a ${plan.name}',
-      message: '${option.billingPeriod.label}: $price, comisión ${v4Percent(option.commissionPercentage)} por venta.'
-          '${option.billingPeriod == BillingPeriod.none ? '' : '\n\nTe mostramos un QR para pagar; el plan se activa cuando se confirme el pago.'}',
-      confirm: option.billingPeriod == BillingPeriod.none ? 'Cambiar' : 'Ir a pagar',
-    );
-    if (!ok || !mounted) return;
-    setState(() => _busy = true);
-    SubscribeResponseDto? result;
-    final error = await runV4(ref, (r) async => result = await r.subscribe(option.id));
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (error != null) return v4Snack(context, error);
-    final payment = result?.payment;
-    if (payment != null) {
-      context.push('/checkout/payment', extra: PaymentArgs(intentId: payment.paymentIntentId));
-    } else {
-      v4Snack(context, null, result?.message);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final plan = widget.plan;
@@ -248,7 +224,13 @@ class _PlanCardState extends ConsumerState<_PlanCard> {
               isLoading: _busy,
               onPressed: selected.id == currentOptionId || (isCurrent && selected.billingPeriod == BillingPeriod.none && currentOptionId == null)
                   ? null
-                  : () => _choose(selected),
+                  : () => chooseSubscriptionOption(
+                        context,
+                        ref,
+                        planName: plan.name,
+                        option: selected,
+                        onBusyChanged: (busy) => setState(() => _busy = busy),
+                      ),
             ),
           ],
         ],

@@ -17,6 +17,7 @@ import '../../../../core/widgets/primary_button.dart';
 import '../../../../core/widgets/secondary_button.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart' show PaymentArgs;
+import 'choose_subscription_option.dart';
 
 /// Mi plan (`GET /stores/me/subscription`): lo que rige hoy, la suscripción
 /// vigente, el pago pendiente y el cambio programado.
@@ -40,7 +41,12 @@ class MySubscriptionScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.margin),
             children: [
-              _Terms(sub: sub),
+              if (sub.terms.canSell)
+                _Terms(sub: sub)
+              else ...[
+                const _PausedStore(),
+                if (sub.pending == null) const _MonthlyOffer(),
+              ],
               if (sub.pending != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 _Pending(pending: sub.pending!),
@@ -106,6 +112,104 @@ class MySubscriptionScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.xl),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PausedStore extends StatelessWidget {
+  const _PausedStore();
+
+  @override
+  Widget build(BuildContext context) => V4Card(
+        color: AppColors.warningLight,
+        borderColor: AppColors.warning,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Tu tienda está pausada', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.sm),
+            const Text(
+              'Sin un plan activo tus productos no se pueden comprar y no puedes hacer lives. '
+              'Activa tu plan para volver a vender.',
+            ),
+          ],
+        ),
+      );
+}
+
+class _MonthlyOffer extends ConsumerStatefulWidget {
+  const _MonthlyOffer();
+
+  @override
+  ConsumerState<_MonthlyOffer> createState() => _MonthlyOfferState();
+}
+
+class _MonthlyOfferState extends ConsumerState<_MonthlyOffer> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final plans = ref.watch(plansProvider);
+    if (plans.hasError) return const SizedBox.shrink();
+    final list = plans.value;
+    if (list == null) {
+      return const Padding(
+        padding: EdgeInsets.all(AppSpacing.md),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    ({PlanWithBenefitsDto plan, PlanOptionEntity option})? cheapest;
+    for (final plan in list.where((plan) => plan.isActive && plan.isPublic)) {
+      for (final option in plan.options.where(
+        (option) => option.isActive && option.billingPeriod == BillingPeriod.monthly && option.price > 0,
+      )) {
+        if (cheapest == null || option.price < cheapest.option.price) {
+          cheapest = (plan: plan, option: option);
+        }
+      }
+    }
+    if (cheapest == null) return const SizedBox.shrink();
+
+    final (:plan, :option) = cheapest;
+    final amount = '${formatBs(option.price).replaceFirst('Bs ', '')} Bs';
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: V4Card(
+        color: AppColors.primaryLight,
+        borderColor: AppColors.primary,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(plan.name, style: text.titleMedium),
+            Text('$amount${option.billingPeriod.suffix}', style: text.headlineSmall),
+            Text(
+              option.commissionPercentage == 0
+                  ? 'Sin comisión por venta'
+                  : 'Comisión por venta: ${v4Percent(option.commissionPercentage)}',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            PrimaryButton(
+              text: 'Pagar $amount con QR',
+              icon: Icons.qr_code_2,
+              isLoading: _busy,
+              onPressed: () => chooseSubscriptionOption(
+                context,
+                ref,
+                planName: plan.name,
+                option: option,
+                onBusyChanged: (busy) => setState(() => _busy = busy),
+              ),
+            ),
+          ],
         ),
       ),
     );
