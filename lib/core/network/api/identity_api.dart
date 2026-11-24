@@ -30,6 +30,19 @@ class IdentityApi {
   /// Respuesta: `IdentityActionResponseDto`.
   Future<IdentityActionResponseDto> start(StartIdentityDto body, {Options? options}) async => IdentityActionResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.identityStart, data: body.toJson(), options: options)));
 
+  // Métodos de Didit añadidos a mano hasta volver a ejecutar el generador.
+  /// Iniciar o continuar una sesión alojada en Didit
+  ///
+  /// `POST /identity/verifications/didit-session` — acceso: requiere `Authorization: Bearer <accessToken>`.
+  /// Respuesta: `IdentityActionResponseDto` con `sessionUrl`.
+  Future<IdentityActionResponseDto> startDiditSession(Json body, {Options? options}) async => IdentityActionResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.identityDiditSession, data: body, options: options)));
+
+  /// Actualizar el estado desde Didit
+  ///
+  /// `POST /identity/verifications/{id}/didit-sync` — acceso: requiere `Authorization: Bearer <accessToken>`.
+  /// Respuesta: `IdentityVerificationDto`.
+  Future<IdentityVerificationDto> syncDidit(String id, {Options? options}) async => IdentityVerificationDto.fromJson(asJson(await _api.send(ApiEndpoints.identityDiditSync(id), options: options)));
+
   /// Subir foto: CI_FRONT, CI_BACK o SELFIE
   ///
   /// `PUT /identity/verifications/{id}/documents/{kind}` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).

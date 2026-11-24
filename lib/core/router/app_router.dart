@@ -132,7 +132,7 @@ bool _isPublicLocation(String location) =>
     location.startsWith('/store-profile/') ||
     location.startsWith('/p/') ||
     location.startsWith('/t/') ||
-    location.startsWith('/auth') ||
+    (location.startsWith('/auth') && location != '/auth/kyc') ||
     location == '/reset-password';
 
 /// `?from=` del login: a dónde volver después de entrar (solo rutas internas).
@@ -141,7 +141,8 @@ bool _isPublicLocation(String location) =>
 /// ahí, iría a la pantalla del usuario anterior.
 String? _returnTo(GoRouterState state) {
   final from = state.uri.queryParameters['from'];
-  if (from == null || !from.startsWith('/') || from.startsWith('/auth') || from == '/splash') return null;
+  if (from == null || !from.startsWith('/') || from == '/splash') return null;
+  if (from.startsWith('/auth') && Uri.tryParse(from)?.path != '/auth/kyc') return null;
   const roleScreens = ['/rider', '/warehouse', '/admin', '/support/admin', '/sales', '/store', '/manager'];
   if (roleScreens.any((p) => from == p || from.startsWith('$p/') || from.startsWith('$p?'))) return null;
   return from;
@@ -200,7 +201,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Sin sesión se navega la portada; lo personal pide entrar y después
       // vuelve a donde estaba (`?from=`).
       if ((auth is AuthUnauthenticated || auth is AuthError) && !_isPublicLocation(location)) {
-        return '/auth/login?from=${Uri.encodeComponent(state.uri.toString())}';
+        final from = location == '/identity/didit-return' ? location : state.uri.toString();
+        return '/auth/login?from=${Uri.encodeComponent(from)}';
       }
       if (auth is AuthUnauthenticated && location == '/auth/2fa-verification') {
         return '/auth/login';
@@ -300,10 +302,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/auth/enable-2fa',
         builder: (context, state) => const EnableTwoFaScreen(),
       ),
-      // v4: el KYC ahora es la verificación de identidad (carnet + selfie).
+      GoRoute(
+        path: '/identity/didit-return',
+        redirect: (_, _) => '/auth/kyc?diditReturn=true',
+      ),
       GoRoute(
         path: '/auth/kyc',
-        builder: (context, state) => const IdentityScreen(purpose: IdentityPurpose.seller),
+        builder: (context, state) => ValueListenableBuilder<AuthState>(
+          valueListenable: authListenable,
+          builder: (context, auth, _) {
+            if (auth is! AuthAuthenticated) {
+              return const Scaffold(body: Center(child: CircularProgressIndicator()));
+            }
+            return IdentityScreen(
+              diditReturn: state.uri.queryParameters['diditReturn'] == 'true',
+            );
+          },
+        ),
       ),
       GoRoute(
         path: '/identity',

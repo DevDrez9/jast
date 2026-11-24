@@ -512,6 +512,11 @@ abstract final class ApiEndpoints {
   static ApiEndpoint identityUpload(String id, String kind) => ApiEndpoint(HttpMethod.put, '/identity/verifications/$id/documents/$kind', multipart: true);
   /// POST /identity/verifications/{id}/submit — Enviar a verificar
   static ApiEndpoint identitySubmit(String id) => ApiEndpoint(HttpMethod.post, '/identity/verifications/$id/submit');
+  // Endpoints de Didit añadidos a mano hasta volver a ejecutar el generador.
+  /// POST /identity/verifications/didit-session — Iniciar o continuar sesión en Didit
+  static const identityDiditSession = ApiEndpoint(HttpMethod.post, '/identity/verifications/didit-session');
+  /// POST /identity/verifications/{id}/didit-sync — Actualizar el estado desde Didit
+  static ApiEndpoint identityDiditSync(String id) => ApiEndpoint(HttpMethod.post, '/identity/verifications/$id/didit-sync');
   // ── AdminIdentity ─────────────────────────────────────────────────────
   /// GET /admin/identity/verifications — Verificaciones para revisar (por defecto MANUAL_REVIEW)
   static const adminIdentityList = ApiEndpoint(HttpMethod.get, '/admin/identity/verifications');

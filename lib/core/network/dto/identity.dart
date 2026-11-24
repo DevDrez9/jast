@@ -33,6 +33,7 @@ class IdentityActionResponseDto {
     required this.hasCiBack,
     required this.hasSelfie,
     required this.message,
+    this.sessionUrl,
   });
 
   factory IdentityActionResponseDto.fromJson(Json json) => IdentityActionResponseDto(
@@ -63,6 +64,7 @@ class IdentityActionResponseDto {
         hasCiBack: asBool(json['hasCiBack']),
         hasSelfie: asBool(json['hasSelfie']),
         message: asString(json['message']),
+        sessionUrl: asStringOrNull(json['sessionUrl']),
       );
 
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
@@ -110,6 +112,7 @@ class IdentityActionResponseDto {
   final bool hasSelfie;
   /// Ej.: `Sube el anverso y reverso de tu carnet y la selfie`.
   final String message;
+  final String? sessionUrl;
 
   Json toJson() => {
         'id': id,
@@ -139,6 +142,7 @@ class IdentityActionResponseDto {
         'hasCiBack': hasCiBack,
         'hasSelfie': hasSelfie,
         'message': message,
+        if (sessionUrl != null) 'sessionUrl': sessionUrl,
       };
 }
 

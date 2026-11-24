@@ -215,6 +215,22 @@ class V4Repository {
         () => _ref.read(identityApiProvider).start(StartIdentityDto(purpose: purpose, ciNumber: ciNumber, consent: consent)),
       );
 
+  /// `POST /identity/verifications/didit-session`.
+  Future<IdentityActionResponseDto> startDiditSession({required IdentityPurpose purpose, String? ciNumber, required bool consent}) => _call(
+        (m) => IdentityActionResponseDto.fromJson(m.startDiditSession(purpose: purpose, ciNumber: ciNumber, consent: consent)),
+        () => _ref.read(identityApiProvider).startDiditSession({
+          'purpose': purpose.api,
+          if (ciNumber != null) 'ciNumber': ciNumber,
+          'consent': consent,
+        }),
+      );
+
+  /// `POST /identity/verifications/:id/didit-sync`.
+  Future<IdentityVerificationDto> syncDidit(String id) => _call(
+        (m) => IdentityVerificationDto.fromJson(m.syncDidit(id)),
+        () => _ref.read(identityApiProvider).syncDidit(id),
+      );
+
   /// `PUT /identity/verifications/:id/documents/:kind` (multipart `file`,
   /// JPG/PNG/WEBP/HEIC hasta 8 MB).
   Future<IdentityVerificationDto> uploadIdentityDocument(String id, IdentityDocumentKind kind, {required List<int> bytes, required String filename}) {

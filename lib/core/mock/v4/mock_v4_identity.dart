@@ -106,6 +106,47 @@ extension MockV4Identity on MockV4 {
     return {..._publicIdentity(v), 'message': 'Toma las 3 fotos: anverso y reverso del carnet y una selfie haciendo el gesto.'};
   }
 
+  /// `POST /identity/verifications/didit-session`.
+  Json startDiditSession({required IdentityPurpose purpose, String? ciNumber, required bool consent}) {
+    if (purpose != IdentityPurpose.seller) _bad('Didit solo está disponible para vendedores');
+    if (!consent) _bad('Debes aceptar el tratamiento de tus datos para verificar tu identidad');
+    final userId = _userId;
+    final same = _latestOf(userId).where((v) => v['purpose'] == purpose.api).firstOrNull;
+    if (same != null && same['status'] == 'APPROVED') {
+      return {..._publicIdentity(same), 'sessionUrl': null, 'message': 'Tu identidad ya está verificada'};
+    }
+    const sessionUrl = 'https://verify.didit.me/demo';
+    if (same != null && same['provider'] == 'DIDIT' && same['status'] == 'PENDING') {
+      return {..._publicIdentity(same), 'sessionUrl': sessionUrl, 'message': 'Continúa con tu verificación en Didit'};
+    }
+    if (same != null && (same['status'] == 'PROCESSING' || same['status'] == 'MANUAL_REVIEW')) {
+      _conflict('Tu verificación está en revisión. Te avisaremos cuando terminemos.');
+    }
+    final now = _now();
+    final v = _seedIdentity(_newId('idv'), userId, purpose.api, 'PENDING', ci: ciNumber, photos: false)
+      ..addAll({
+        'provider': 'DIDIT',
+        'livenessChallenge': null,
+        'attempts': (same == null ? 0 : asInt(same['attempts'])) + 1,
+        'consentAt': now,
+        'createdAt': now,
+        'updatedAt': now,
+      });
+    _identities.add(v);
+    return {..._publicIdentity(v), 'sessionUrl': sessionUrl, 'message': 'Verifica tu identidad en Didit'};
+  }
+
+  /// `POST /identity/verifications/:id/didit-sync`.
+  Json syncDidit(String id) {
+    final v = _identity(id) ?? _notFound('Verificación no encontrada');
+    if (v['userId'] != _userId) _forbidden('Esta verificación no es tuya');
+    if (v['provider'] != 'DIDIT') _bad('Esta verificación no usa Didit');
+    v['status'] = 'APPROVED';
+    v['updatedAt'] = _now();
+    _ref.read(authProvider.notifier).updateKycStatus(KycStatus.approved);
+    return _publicIdentity(v);
+  }
+
   /// `PUT /identity/verifications/:id/documents/:kind` (multipart `file`).
   Json uploadIdentityDocument(String id, IdentityDocumentKind kind) {
     final v = _identity(id) ?? _notFound('Verificación no encontrada');

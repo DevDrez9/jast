@@ -6,6 +6,32 @@ import 'package:jota_store/core/v4/v4_providers.dart';
 import 'package:jota_store/features/identity/identity_screen.dart';
 
 void main() {
+  testWidgets('seller starts Didit with consent and an optional CI', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          myVerificationsProvider.overrideWith((ref) async => <IdentityVerificationDto>[]),
+        ],
+        child: const MaterialApp(home: IdentityScreen()),
+      ),
+    );
+    await tester.pump();
+
+    final button = find.widgetWithText(ElevatedButton, 'Verificar con Didit');
+    expect(button, findsOneWidget);
+    expect(tester.widget<ElevatedButton>(button).onPressed, isNull);
+    expect(find.text('Número de carnet (opcional)'), findsOneWidget);
+    expect(find.text('Carnet (anverso)'), findsNothing);
+    expect(find.text('Carnet (reverso)'), findsNothing);
+    expect(find.text('Selfie con el gesto'), findsNothing);
+
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(tester.widget<ElevatedButton>(button).onPressed, isNotNull);
+  });
+
   for (final decision in ['REJECTED', 'MANUAL_REVIEW']) {
     testWidgets('identity polling stops on $decision', (tester) async {
       var status = 'PROCESSING';
@@ -38,6 +64,9 @@ void main() {
       await tester.pump();
       expect(requests, 2);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      if (decision == 'MANUAL_REVIEW') {
+        expect(find.text('Didit está revisando tu verificación. Te avisamos por notificación.'), findsOneWidget);
+      }
 
       await tester.pump(const Duration(seconds: 12));
       expect(requests, 2);
