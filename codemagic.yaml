@@ -2,7 +2,7 @@
 #
 # Requisitos en Codemagic (una sola vez):
 # 1. Teams → Integrations → Developer Portal → Manage keys → agregar la clave
-#    de la API de App Store Connect con el nombre "app-store-connect"
+#    de la API de App Store Connect con el nombre "jast-asc"
 #    (Issuer ID, Key ID y el archivo .p8, rol App Manager).
 # 2. Teams → Code signing identities → iOS certificates → "Generate certificate"
 #    (tipo Apple Distribution) usando esa misma clave. Codemagic crea solo
@@ -13,7 +13,7 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
-      app_store_connect: app-store-connect
+      app_store_connect: jast-asc
     environment:
       flutter: stable
       xcode: latest
