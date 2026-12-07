@@ -11,7 +11,6 @@ workflows:
   ios-appstore:
     name: iOS → App Store Connect
     max_build_duration: 60
-    instance_type: mac_mini_m2
     integrations:
       app_store_connect: jast-asc
     environment:
