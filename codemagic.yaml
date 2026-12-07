@@ -1,0 +1,54 @@
+# Codemagic: compila Jast para iOS y lo sube a App Store Connect.
+#
+# Requisitos en Codemagic (una sola vez):
+# 1. Teams → Integrations → Developer Portal → Manage keys → agregar la clave
+#    de la API de App Store Connect con el nombre "Jast ASC"
+#    (Issuer ID, Key ID y el archivo .p8, rol App Manager).
+# 2. Teams → Code signing identities → iOS certificates → "Generate certificate"
+#    (tipo Apple Distribution) usando esa misma clave. Codemagic crea solo
+#    el perfil App Store para devdrez.jotaStore.
+workflows:
+  ios-appstore:
+    name: iOS → App Store Connect
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Jast ASC
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: devdrez.jotaStore
+      vars:
+        APP_STORE_APPLE_ID: 6844052607
+    triggering:
+      events: []   # solo se compila a mano desde Codemagic
+    scripts:
+      - name: Dependencias de Flutter
+        script: flutter pub get
+      - name: Perfiles de firma
+        script: xcode-project use-profiles
+      - name: Compilar IPA
+        script: |
+          LATEST=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || true)
+          if ! [[ "$LATEST" =~ ^[0-9]+$ ]]; then LATEST=0; fi
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=$((LATEST + 1)) \
+            --export-options-plist=/Users/builder/export_options.plist \
+            --dart-define=USE_MOCK=false \
+            --dart-define=ALLOW_DEMO=false \
+            --dart-define=API_URL=https://api.buyjastsell.app \
+            --dart-define=PAYMENTS_ENABLED=false \
+            --dart-define=DELIVERY_ENABLED=false \
+            --dart-define=LIVES_ENABLED=true
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
