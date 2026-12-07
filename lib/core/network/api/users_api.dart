@@ -18,6 +18,19 @@ class UsersApi {
   UsersApi(this._api);
   final ApiClient _api;
 
+  Future<List<BlockedUserDto>> getBlocks() async {
+    final data = await _api.send(ApiEndpoints.usersGetBlocks);
+    return asJsonList(data).map(BlockedUserDto.fromJson).toList();
+  }
+
+  Future<void> block(String id) async {
+    await _api.send(ApiEndpoints.usersBlock(id));
+  }
+
+  Future<void> unblock(String id) async {
+    await _api.send(ApiEndpoints.usersUnblock(id));
+  }
+
   /// Mi perfil
   ///
   /// `GET /users/me` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).
@@ -47,4 +60,25 @@ class UsersApi {
   /// `POST /users/delete-account` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).
   /// Respuesta: `MessageResponseDto`.
   Future<MessageResponseDto> deleteAccount({Options? options}) async => MessageResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.usersDeleteAccount, options: options)));
+}
+
+class BlockedUserDto {
+  const BlockedUserDto({
+    required this.id,
+    required this.username,
+    required this.name,
+    this.avatarUrl,
+  });
+
+  factory BlockedUserDto.fromJson(Json json) => BlockedUserDto(
+        id: asString(json['id']),
+        username: asString(json['username']),
+        name: asString(json['name'] ?? json['displayName']),
+        avatarUrl: asStringOrNull(json['avatarUrl'] ?? json['profilePictureUrl']),
+      );
+
+  final String id;
+  final String username;
+  final String name;
+  final String? avatarUrl;
 }

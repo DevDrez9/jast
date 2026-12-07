@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_env.dart';
+import '../config/app_features.dart';
 import '../constants/app_constants.dart';
 import 'auth_interceptor.dart';
 
@@ -21,6 +22,37 @@ final dioProvider = Provider<Dio>((ref) {
       },
     ),
   );
+
+  if (!AppFeatures.paymentsEnabled || !AppFeatures.liveGiftsEnabled) {
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      final path = options.uri.path;
+      final startsPayment = !AppFeatures.paymentsEnabled &&
+          options.method != 'GET' &&
+          (const {
+            '/orders', '/orders/quote', '/cart/quote', '/cart/checkout',
+            '/coins/purchase', '/featured/placements',
+            '/stores/me/subscription', '/stores/me/subscription/renew',
+          }.contains(path) ||
+          RegExp(r'^/chat/offers/[^/]+/pay$').hasMatch(path) ||
+          path.startsWith('/dev/payments/'));
+      final sendsGiftOrMovesCoins = !AppFeatures.liveGiftsEnabled &&
+          options.method == 'POST' &&
+          (path.endsWith('/coins/purchase') ||
+              path.endsWith('/lives/me/earnings/withdraw') ||
+              RegExp(r'/lives/[^/]+/gifts$').hasMatch(path));
+      if (startsPayment || sendsGiftOrMovesCoins) {
+        handler.reject(DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          message: sendsGiftOrMovesCoins
+              ? 'Los regalos en lives están desactivados.'
+              : 'Los pagos en Jast están desactivados.',
+        ));
+        return;
+      }
+      handler.next(options);
+    }));
+  }
 
   // Agregar interceptores
   dio.interceptors.add(ref.watch(authInterceptorProvider));

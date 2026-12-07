@@ -2,6 +2,56 @@
 
 import '../json_utils.dart';
 
+final class TopLiker {
+  const TopLiker({
+    required this.userId,
+    required this.name,
+    this.avatarUrl,
+    required this.count,
+  });
+
+  final String userId;
+  final String name;
+  final String? avatarUrl;
+  final int count;
+
+  static TopLiker? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final userId = value['userId'];
+    final name = value['name'];
+    final avatarUrl = value['avatarUrl'];
+    final count = value['count'];
+    if (userId is! String ||
+        userId.trim().isEmpty ||
+        name is! String ||
+        name.trim().isEmpty ||
+        (avatarUrl != null && avatarUrl is! String) ||
+        count is! int ||
+        count < 1) {
+      return null;
+    }
+    final avatar = (avatarUrl as String?)?.trim();
+    return TopLiker(
+      userId: userId.trim(),
+      name: name.trim(),
+      avatarUrl: avatar == '' ? null : avatar,
+      count: count,
+    );
+  }
+
+  static List<TopLiker> listFromJson(Object? value) {
+    if (value is! List) return const [];
+    return List.unmodifiable(value.map(fromJson).whereType<TopLiker>().take(5));
+  }
+
+  Json toJson() => {
+    'userId': userId,
+    'name': name,
+    'avatarUrl': avatarUrl,
+    'count': count,
+  };
+}
+
 class LiveStoreDto {
   const LiveStoreDto({
     required this.id,
@@ -241,6 +291,7 @@ class LiveDetailDto extends LiveDto {
     this.endedReason,
     this.giftsCoins,
     required this.products,
+    this.topLikers = const [],
   });
 
   LiveDetailDto.fromJson(super.json)
@@ -254,6 +305,7 @@ class LiveDetailDto extends LiveDto {
       giftsCoins = json['giftsCoins'] == null
           ? null
           : asInt(json['giftsCoins']),
+      topLikers = TopLiker.listFromJson(json['topLikers']),
       products = asJsonList(
         json['products'],
       ).map(LiveProductDto.fromJson).toList(),
@@ -268,6 +320,7 @@ class LiveDetailDto extends LiveDto {
   final String? endedReason;
   final int? giftsCoins;
   final List<LiveProductDto> products;
+  final List<TopLiker> topLikers;
 
   /// El servidor marca el producto fijado dentro del catálogo.
   LiveProductDto? get pinnedProduct {
@@ -288,6 +341,8 @@ class LiveDetailDto extends LiveDto {
     'commentsCount': commentsCount,
     'endedReason': endedReason,
     if (giftsCoins != null) 'giftsCoins': giftsCoins,
+    if (topLikers.isNotEmpty)
+      'topLikers': topLikers.map((liker) => liker.toJson()).toList(),
     'products': products.map((item) => item.toJson()).toList(),
   };
 }

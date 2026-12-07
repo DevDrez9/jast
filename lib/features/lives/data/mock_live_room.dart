@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:math';
 
+import '../../../core/config/app_features.dart';
 import '../../../core/mock/fixtures/lives_fixtures.dart';
-import '../../../core/network/dto/lives.dart';
+import '../../../core/network/dto/dto.dart';
 import '../domain/live_room_client.dart';
 import '../domain/live_room_event.dart';
 
@@ -45,7 +46,7 @@ class MockLiveRoom implements LiveRoomClient {
     '¿Viene en otros colores?',
     '¿Hacen envíos a Santa Cruz?',
     '¿Qué talla usas?',
-    '¿Puedo pagar por QR?',
+    AppFeatures.paymentsEnabled ? '¿Puedo pagar por QR?' : '¿Podemos acordar el pago por chat?',
     '¿Tienen entregas en El Alto?',
     'Ya les compré antes, ¡todo llegó bien!',
     '¿Hasta cuándo vale el precio del live?',
@@ -72,6 +73,13 @@ class MockLiveRoom implements LiveRoomClient {
       _viewers = max(1, _viewers + _random.nextInt(41) - 20);
       _emit(LiveViewers(_viewers));
     });
+  }
+
+  @override
+  Future<String?> setTopLikersVisible(bool visible) async {
+    if (!isOwner || !_connected) return 'No puedes administrar este live';
+    _emit(LiveTopLikersVisibility(live.id, visible));
+    return null;
   }
 
   void _scheduleActivity() {

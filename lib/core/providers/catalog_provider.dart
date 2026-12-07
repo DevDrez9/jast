@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'analytics_provider.dart';
+import 'featured_provider.dart';
 import '../config/app_env.dart';
 import '../network/api/categories_api.dart';
 import '../network/api_call.dart';
@@ -51,15 +52,6 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
       subcategoryId: incoming.subcategoryId.isEmpty ? old.subcategoryId : null,
       isSummary: false,
     );
-  }
-
-  /// GET /products con filtros (una página de [kCatalogPageSize]). Guarda los
-  /// productos sin pisar el detalle ya cargado; el orden lo lleva
-  /// [catalogIdsProvider].
-  Future<ProductPage> loadCatalog({String? q, String? categoryId, String? sort, int page = 1, String? cursor}) async {
-    final result = await _repo.search(q: q, categoryId: categoryId, sort: sort, page: page, cursor: cursor, limit: kCatalogPageSize);
-    upsertAll(result.items);
-    return result;
   }
 
   /// GET /products?sellerId=&page= (página pública de una tienda). Devuelve
@@ -131,14 +123,23 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
 
   void add(Product product) => state = [product, ...state];
 
+  void _refreshHomeProducts() {
+    if (AppEnv.useMock) return;
+    _ref.read(catalogPagerProvider.notifier).reset(hasMore: false);
+    _ref.invalidate(catalogFeedProvider);
+    _ref.invalidate(homeFeaturedProductsProvider);
+  }
+
   /// POST /products. Devuelve el error del backend o null.
   Future<String?> create(Product product) async {
     if (AppEnv.useMock) {
       add(product);
+      _refreshHomeProducts();
       return null;
     }
     try {
       add(await _repo.create(product));
+      _refreshHomeProducts();
       return null;
     } catch (e) {
       return errorMessage(e);
@@ -149,21 +150,27 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
   Future<String?> saveEdits(Product product, {ProductStatus? previousStatus}) async {
     if (AppEnv.useMock) {
       update(product);
+      _refreshHomeProducts();
       return null;
     }
     Product? before;
     for (final p in state) {
       if (p.id == product.id) before = p;
     }
+    var updated = false;
     try {
       var saved = await _repo.update(product, clearCostPrice: before?.costPrice != null && product.costPrice == null);
+      updated = true;
       if (previousStatus != null && previousStatus != product.status) {
         await _repo.setStatus(product.id, product.status);
         saved = saved.copyWith(status: product.status);
       }
       update(saved);
+      _refreshHomeProducts();
       return null;
     } catch (e) {
+      // El PATCH principal puede haber tenido éxito antes del cambio de estado.
+      if (updated) _refreshHomeProducts();
       return errorMessage(e);
     }
   }
@@ -184,6 +191,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
       }
     }
     update(current.copyWith(status: next));
+    _refreshHomeProducts();
     return null;
   }
 
@@ -197,6 +205,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
       }
     }
     remove(productId);
+    _refreshHomeProducts();
     return null;
   }
 
@@ -399,6 +408,8 @@ enum CatalogSort { recent, popular }
 
 final catalogSortProvider = StateProvider<CatalogSort>((ref) => CatalogSort.recent);
 
+final catalogLoadedAtProvider = StateProvider<DateTime?>((ref) => null);
+
 /// Carga del catálogo. Mock: simula la latencia. API: `GET /products` con
 /// la búsqueda (`q`, con debounce) y la categoría elegida.
 final catalogFeedProvider = FutureProvider<void>((ref) async {
@@ -420,12 +431,14 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
   }
   // Si el servidor no responde, error con «Reintentar» (no esqueleto eterno).
   final result = await ref
-      .read(productsProvider.notifier)
-      .loadCatalog(q: q.isEmpty ? null : q, categoryId: categoryId, sort: sort.name)
+      .read(catalogRepositoryProvider)
+      .search(q: q.isEmpty ? null : q, categoryId: categoryId, sort: sort.name, limit: kCatalogPageSize)
       .timeout(kCatalogTimeout);
   if (!ref.mounted) return;
+  ref.read(productsProvider.notifier).upsertAll(result.items);
   ref.read(catalogIdsProvider.notifier).state = [for (final p in result.items) p.id];
   ref.read(catalogPagerProvider.notifier).reset(hasMore: result.hasMore, cursor: result.nextCursor);
+  ref.read(catalogLoadedAtProvider.notifier).state = DateTime.now();
 });
 
 /// Productos por página del catálogo (antes 50 completos: 20–60 s por el túnel).
@@ -470,16 +483,18 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
     }
     try {
       final result = await _ref
-          .read(productsProvider.notifier)
-          .loadCatalog(
+          .read(catalogRepositoryProvider)
+          .search(
             q: q.isEmpty ? null : q,
             categoryId: categoryId,
             sort: _ref.read(catalogSortProvider).name,
             page: next,
+            limit: kCatalogPageSize,
             cursor: (_cursor?.startsWith('m:') ?? false) ? _cursor : null,
           )
           .timeout(kCatalogTimeout);
       if (!mounted || generation != _generation) return; // cambiaron los filtros
+      _ref.read(productsProvider.notifier).upsertAll(result.items);
       final ids = _ref.read(catalogIdsProvider);
       final known = ids.toSet();
       _ref.read(catalogIdsProvider.notifier).state = [...ids, for (final p in result.items) if (!known.contains(p.id)) p.id];

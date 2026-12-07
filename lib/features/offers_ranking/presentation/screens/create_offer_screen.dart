@@ -98,7 +98,7 @@ class _CreateOfferScreenState extends ConsumerState<CreateOfferScreen> {
           title: 'No tienes productos para ofertar',
           message: 'Necesitas productos activos y con stock.',
           actionText: 'Ir a mi tienda',
-          onAction: () => context.go('/store'),
+          onAction: () => context.push('/store'),
         ),
       );
     }

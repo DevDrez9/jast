@@ -4,7 +4,7 @@ class AppConstants {
   /// defecto del menú ☰ (se puede cambiar ahí sin recompilar) o con
   /// `flutter run --dart-define=API_URL=https://<tunel>`
   /// (emulador Android con el backend en la PC: `http://10.0.2.2:4000`).
-  static const String baseUrl = String.fromEnvironment('API_URL', defaultValue: 'https://82xmdjxm-4000.brs.devtunnels.ms');
+  static const String baseUrl = String.fromEnvironment('API_URL', defaultValue: 'https://api.buyjastsell.app');
   static const int connectTimeoutInMs = 15000;
   static const int receiveTimeoutInMs = 15000;
 

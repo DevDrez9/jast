@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -7,7 +8,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../../core/network/dto/lives.dart';
+import '../../../../core/network/dto/dto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -19,7 +20,9 @@ import 'live_chat.dart';
 import 'live_effects.dart';
 import 'live_gifts_panel.dart';
 import 'live_glass.dart';
+import 'live_like_icon.dart';
 import 'live_room_header.dart';
+import 'live_top_likers.dart';
 
 class LiveBuyerOverlay extends ConsumerStatefulWidget {
   const LiveBuyerOverlay({
@@ -29,8 +32,11 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
     required this.text,
     required this.showHint,
     required this.likes,
+    this.tapOrigins = const {},
+    this.likesCount,
     required this.exit,
     required this.report,
+    required this.reportLive,
     required this.share,
     required this.like,
     required this.send,
@@ -49,7 +55,9 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
   final TextEditingController text;
   final bool showHint;
   final int likes;
-  final VoidCallback exit, report, share, like, send, coins;
+  final Map<int, Offset> tapOrigins;
+  final int? likesCount;
+  final VoidCallback exit, report, reportLive, share, like, send, coins;
   final Future<bool> Function(String) login;
   final ValueChanged<String> message, consumeGift;
   final ValueChanged<LiveProductDto> view, buy;
@@ -60,6 +68,9 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
 
 class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
     with TickerProviderStateMixin {
+  bool get _canBuy =>
+      !widget.room.isOwner && widget.room.detail?.isOwner != true;
+
   static const _coachKey = 'buyer_live_gestures_seen';
   static bool _coachSeenWithoutStorage = false;
   static final _spring = SpringDescription.withDurationAndBounce(
@@ -78,14 +89,15 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
     final prefs = ref.read(liveViewerPrefsProvider);
     _commentsOpen = prefs.commentsOpen;
     _panelOpen = prefs.panelOpen;
-    _catalog = prefs.catalog;
+    _catalog = !AppFeatures.liveGiftsEnabled || prefs.catalog;
     _comments = AnimationController(vsync: this, value: _commentsOpen ? 1 : 0);
     _panel = AnimationController(vsync: this, value: _panelOpen ? 1 : 0);
     ref.listenManual(liveViewerPrefsProvider, (_, next) {
+      final catalog = !AppFeatures.liveGiftsEnabled || next.catalog;
       // Los cambios locales ya tienen destino y conservan su animación.
       if (_commentsOpen == next.commentsOpen &&
           _panelOpen == next.panelOpen &&
-          _catalog == next.catalog) {
+          _catalog == catalog) {
         return;
       }
       setState(() {
@@ -98,7 +110,7 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
           _panelOpen = next.panelOpen;
           _panel.value = _panelOpen ? 1 : 0;
         }
-        _catalog = next.catalog;
+        _catalog = catalog;
       });
     });
     unawaited(_loadCoach());
@@ -230,10 +242,12 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
             Navigator.pop(context);
             widget.view(item);
           },
-          buy: (item) {
-            Navigator.pop(context);
-            widget.buy(item);
-          },
+          buy: _canBuy
+              ? (item) {
+                  Navigator.pop(context);
+                  widget.buy(item);
+                }
+              : null,
         ),
       ),
     );
@@ -292,6 +306,29 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                     child: LiveRoomStoreCard(live: widget.live),
                   ),
                 ),
+                if (keyboard == 0 &&
+                    room.topLikersVisible &&
+                    room.topLikers.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _LiveSideSlide(
+                      progress: _comments,
+                      direction: -1,
+                      interactive: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: AppSpacing.xs,
+                          top: AppSpacing.xs,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: math.min(220, commentsWidth),
+                          ),
+                          child: LiveTopLikersCompact(room.topLikers),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (_showCoach && widget.showHint && keyboard == 0)
                   const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -335,7 +372,8 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                       child: _PinnedProduct(
                         key: ValueKey(featured.productId),
                         product: featured,
-                        buy: () => widget.buy(featured),
+                        view: () => widget.view(featured),
+                        buy: _canBuy ? () => widget.buy(featured) : null,
                       ),
                     ),
                   ),
@@ -344,6 +382,7 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                   commentsProgress: _comments,
                   text: widget.text,
                   room: room,
+                  likesCount: widget.likesCount,
                   like: widget.like,
                   share: widget.share,
                   bagOpensCatalog: bagOpensCatalog,
@@ -355,13 +394,13 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
               ],
             ),
           ),
-          if (keyboard == 0)
-            LiveEffects(
-              gift: room.gifts.firstOrNull,
-              consume: widget.consumeGift,
-              likes: widget.likes,
-              panelWidth: panelOpen ? panelWidth : 0,
-            ),
+          LiveEffects(
+            gift: keyboard == 0 ? room.gifts.firstOrNull : null,
+            consume: widget.consumeGift,
+            likes: widget.likes,
+            tapOrigins: widget.tapOrigins,
+            panelWidth: panelOpen ? panelWidth : 0,
+          ),
           if (canShowPanel)
             Positioned(
               key: const ValueKey('live-side-panel'),
@@ -390,13 +429,14 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                                 () => _selectPanelTab(true),
                               ),
                             ),
-                            Expanded(
-                              child: _PanelTab(
-                                'Regalos',
-                                !_catalog,
-                                () => _selectPanelTab(false),
+                            if (AppFeatures.liveGiftsEnabled)
+                              Expanded(
+                                child: _PanelTab(
+                                  'Regalos',
+                                  !_catalog,
+                                  () => _selectPanelTab(false),
+                                ),
                               ),
-                            ),
                             LiveIcon(
                               Icons.close,
                               'Ocultar panel',
@@ -411,15 +451,16 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                               LiveCatalogPanel(
                                 products: room.catalog,
                                 view: widget.view,
-                                buy: widget.buy,
+                                buy: _canBuy ? widget.buy : null,
                               ),
-                              LiveGiftsPanel(
-                                id: widget.live.id,
-                                room: room,
-                                login: widget.login,
-                                coins: widget.coins,
-                                message: widget.message,
-                              ),
+                              if (AppFeatures.liveGiftsEnabled)
+                                LiveGiftsPanel(
+                                  id: widget.live.id,
+                                  room: room,
+                                  login: widget.login,
+                                  coins: widget.coins,
+                                  message: widget.message,
+                                ),
                             ],
                           ),
                         ),
@@ -465,7 +506,9 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                     radius: AppRadius.full,
                     child: LiveIcon(
                       Icons.chevron_left,
-                      'Abrir panel de catálogo y regalos',
+                      AppFeatures.liveGiftsEnabled
+                          ? 'Abrir panel de catálogo y regalos'
+                          : 'Abrir panel de catálogo',
                       () => _settle(_panel, true),
                     ),
                   ),
@@ -481,11 +524,13 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
               views: room.detail == null
                   ? widget.live.viewerCount
                   : room.viewerCount,
+              likes: widget.likesCount,
               share: widget.share,
               exit: widget.exit,
               report: widget.report,
+              reportLive: widget.reportLive,
               openCatalog: () => _openCatalog(canShowPanel),
-              catalogLabel: canShowPanel
+              catalogLabel: canShowPanel && AppFeatures.liveGiftsEnabled
                   ? 'Abrir regalos y catálogo'
                   : 'Catálogo del live',
             ),
@@ -509,7 +554,7 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
                         liveRegion: true,
                         child: Text(
                           'Desliza ↑ otro live · Toca 💬 para ocultar el chat · '
-                          'Catálogo y regalos a la derecha',
+                          '${AppFeatures.liveGiftsEnabled ? 'Catálogo y regalos' : 'Catálogo'} a la derecha',
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -603,6 +648,7 @@ class LiveRoomComposer extends StatelessWidget {
     required this.text,
     required this.room,
     required this.like,
+    this.likesCount,
     required this.share,
     required this.send,
     required this.toggleComments,
@@ -615,6 +661,7 @@ class LiveRoomComposer extends StatelessWidget {
   final TextEditingController text;
   final LiveRoomState room;
   final VoidCallback like, share, openCatalog, send, toggleComments;
+  final int? likesCount;
   final bool commentsOpen, bagOpensCatalog;
   final Animation<double>? commentsProgress;
 
@@ -661,11 +708,12 @@ class LiveRoomComposer extends StatelessWidget {
         radius: AppRadius.full,
         child: Row(
           children: [
-            LiveIcon(
-              Icons.favorite_border,
-              'Me gusta · ${liveCount(room.likesCount)}',
-              like,
+            IconButton(
+              tooltip: 'Me gusta · ${liveCount(likesCount ?? room.likesCount)}',
+              onPressed: like,
               color: AppColors.primaryOnDark,
+              disabledColor: AppColors.textInverse.withValues(alpha: .35),
+              icon: const LiveLikeIcon(size: 20),
             ),
             LiveIcon(Icons.share_outlined, 'Compartir live', share),
             SizedBox.square(
@@ -688,9 +736,15 @@ class LiveRoomComposer extends StatelessWidget {
 }
 
 class _PinnedProduct extends StatefulWidget {
-  const _PinnedProduct({super.key, required this.product, required this.buy});
+  const _PinnedProduct({
+    super.key,
+    required this.product,
+    required this.view,
+    required this.buy,
+  });
   final LiveProductDto product;
-  final VoidCallback buy;
+  final VoidCallback view;
+  final VoidCallback? buy;
 
   @override
   State<_PinnedProduct> createState() => _PinnedProductState();
@@ -747,7 +801,13 @@ class _PinnedProductState extends State<_PinnedProduct>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              LiveProductPhoto(p.imageUrl, size: 38),
+              InkWell(
+                onTap: widget.view,
+                child: Tooltip(
+                  message: 'Ver producto',
+                  child: LiveProductPhoto(p.imageUrl, size: 38),
+                ),
+              ),
               const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Column(
@@ -760,11 +820,13 @@ class _PinnedProductState extends State<_PinnedProduct>
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              LiveButton(
-                'Comprar',
-                p.purchasable && p.stockAvailable > 0 ? widget.buy : null,
-              ),
+              if (widget.buy != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                LiveButton(
+                  '¡Mío!',
+                  p.purchasable && p.stockAvailable > 0 ? widget.buy : null,
+                ),
+              ],
             ],
           ),
         ),

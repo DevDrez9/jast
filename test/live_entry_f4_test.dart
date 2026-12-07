@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/mock/fixtures/live_programming_fixtures.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
+import 'package:jota_store/core/providers/chat_provider.dart';
 import 'package:jota_store/features/catalog/presentation/screens/public_store_profile_screen.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
+import 'package:jota_store/features/lives/application/live_room_controller.dart';
 import 'package:jota_store/features/lives/application/lives_providers.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_discovery_widgets.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_effects.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_like_icon.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,7 +43,16 @@ void main() {
     LiveProgrammingFixtures.scheduled('seller_1'),
   );
 
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    // Canal nativo de las barras del sistema (LiveImmersive): sin este mock la
+    // llamada no responde en los tests y nunca se pasa a vertical.
+    const bars = MethodChannel('devdrez.jota_store/live_system_bars');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(bars, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(bars, null));
+  });
 
   Future<void> pump(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
@@ -60,6 +75,7 @@ void main() {
     List<LiveDto>? forYou,
     List<LiveDto> followed = const [],
     VoidCallback? loadFollowing,
+    LiveDetailDto? detail,
   }) async {
     final router = GoRouter(
       initialLocation: path,
@@ -74,6 +90,11 @@ void main() {
           path: '/auth/login',
           builder: (_, _) => const Scaffold(body: Text('Pantalla de login')),
         ),
+        GoRoute(
+          path: '/chat/conversation/:id',
+          builder: (_, state) =>
+              Scaffold(body: Text('Chat ${state.pathParameters['id']}')),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -81,6 +102,8 @@ void main() {
       ProviderScope(
         overrides: [
           authProvider.overrideWith((ref) => _Session(ref, signedIn: signedIn)),
+          if (detail != null)
+            liveDetailProvider(detail.id).overrideWith((ref) async => detail),
           livesFeedProvider.overrideWith(
             (ref) async => forYou ?? [live, second, scheduled],
           ),
@@ -94,6 +117,143 @@ void main() {
     );
     await pump(tester);
   }
+
+  for (final withSizes in [false, true]) {
+    testWidgets(
+      '¡Mío! envía el precio del live al chat (${withSizes ? 'con talla' : 'directo'})',
+      (tester) async {
+        if (AppFeatures.paymentsEnabled) return;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        SharedPreferences.setMockInitialValues({
+          'buyer_live_gestures_seen': true,
+        });
+        final product = LiveProductDto(
+          productId: 'producto-del-live',
+          title: 'Polera',
+          price: 100,
+          livePrice: 75.5,
+          currentPrice: 75.5,
+          stockAvailable: 4,
+          purchasable: true,
+          sizes: withSizes ? ['S', 'M'] : [],
+          pinned: true,
+          sortOrder: 0,
+        );
+        final detail = LiveDetailDto.fromJson({
+          ...live.toJson(),
+          'title': 'Especial de poleras',
+          'products': [product.toJson()],
+        });
+        await openFeed(tester, detail: detail);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(LiveBuyerRoom)),
+        );
+        final buy = find.text('¡Mío!').hitTestable();
+        expect(buy, findsOneWidget);
+        await tester.tap(buy);
+        if (withSizes) {
+          await pump(tester);
+          await tester.tap(find.widgetWithText(ChoiceChip, 'M'));
+          await tester.pump();
+          await tester.tap(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text('¡Mío!'),
+            ),
+          );
+        }
+        await pump(tester);
+
+        final chat = container.read(chatSessionsProvider).singleWhere(
+          (chat) => chat.productId == product.productId,
+        );
+        expect(chat.counterpartId, detail.store.id);
+        final messages = container.read(chatMessagesProvider)[chat.id]!;
+        expect(
+          messages.where((message) => message.isMine).single.text,
+          '¡Mío! Quiero Polera${withSizes ? ', talla M' : ''} × 1 a Bs 75,50 '
+          '(precio del live «Especial de poleras»; precio normal Bs 100)',
+        );
+        expect(
+          container.read(liveRoomProvider(detail.id)).comments.map((c) => c.text),
+          contains('¡Mío! 🛍️ Polera'),
+        );
+        expect(find.byType(LiveBuyerRoom), findsOneWidget);
+        expect(
+          find.text('¡Listo! Le avisamos a la tienda por chat.'),
+          findsOneWidget,
+        );
+        // Abrir el chat pasa por el giro a vertical (canal nativo), que no
+        // responde en los tests: se comprueba en el teléfono.
+        expect(find.widgetWithText(SnackBarAction, 'Ver chat'), findsOneWidget);
+        await close(tester);
+      },
+    );
+  }
+
+  testWidgets('El botón y cada toque en el video generan un corazón', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(932, 430);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
+    await openFeed(tester);
+    final hearts = find.byType(LiveEffects);
+    final button = find
+        .descendant(
+          of: find.byType(IconButton),
+          matching: find.byType(LiveLikeIcon),
+        )
+        .hitTestable();
+    for (var i = 0; i < 45; i++) {
+      await tester.tap(button);
+    }
+    await tester.pump();
+    expect(tester.widget<LiveEffects>(hearts).likes, 45);
+    expect(
+      find.descendant(of: hearts, matching: find.byType(LiveLikeFlower)),
+      findsNWidgets(45),
+    );
+    expect(
+      find.byTooltip('Me gusta · ${liveCount(live.likesCount + 45)}'),
+      findsOneWidget,
+    );
+
+    const video = Offset(450, 165);
+    await tester.tapAt(video);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.widget<LiveEffects>(hearts).likes, 46);
+    await tester.tapAt(video);
+    await tester.pump();
+    expect(tester.widget<LiveEffects>(hearts).likes, 47);
+    await tester.pump(const Duration(milliseconds: 2200));
+    await close(tester);
+  });
+
+  testWidgets('El comprador puede enfocar el comentario en horizontal', (tester) async {
+    tester.view.physicalSize = const Size(932, 430);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
+    await openFeed(tester);
+    final comment = find.byType(EditableText);
+    await tester.tap(comment);
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
+      isTrue,
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
+      isTrue,
+    );
+    await close(tester);
+  });
 
   Finder feedTab(String label) => find.descendant(
     of: find.byKey(const ValueKey('live-feed-tabs')),
@@ -134,7 +294,9 @@ void main() {
       expect(roomId(tester), second.id);
       expect(find.byType(LiveComments), findsNothing);
       expect(find.byType(LiveRoomStoreCard), findsNothing);
-      expect(find.byTooltip('Abrir panel de catálogo y regalos'), findsOneWidget);
+      expect(find.byTooltip(AppFeatures.liveGiftsEnabled
+        ? 'Abrir panel de catálogo y regalos'
+        : 'Abrir panel de catálogo'), findsOneWidget);
       expect(
         tester
             .widget<PageView>(find.byType(PageView))
@@ -147,7 +309,9 @@ void main() {
       await pump(tester);
       expect(roomId(tester), live.id);
       expect(find.byType(LiveComments), findsNothing);
-      expect(find.byTooltip('Abrir panel de catálogo y regalos'), findsOneWidget);
+      expect(find.byTooltip(AppFeatures.liveGiftsEnabled
+        ? 'Abrir panel de catálogo y regalos'
+        : 'Abrir panel de catálogo'), findsOneWidget);
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(followingLoads, 1);

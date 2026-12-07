@@ -191,7 +191,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       final auth = authListenable.value;
       final location = state.matchedLocation;
       final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
-      final blocked = deliveryRedirect(state.uri.path, deliveryEnabled: deliveryEnabled);
+      final blocked = featureRedirect(state.uri.path) ??
+          deliveryRedirect(state.uri.path, deliveryEnabled: deliveryEnabled);
       if (blocked != null) return blocked;
       if (state.uri.path == '/') return '/home';
       String roleHome(AppRole role) =>
@@ -293,8 +294,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Enlaces para compartir (App Links / Universal Links cuando el back
       // configure el dominio): /p/:id → producto, /t/:id → tienda.
-      GoRoute(path: '/p/:id', redirect: (context, state) => '/product/${state.pathParameters['id']}'),
-      GoRoute(path: '/t/:id', redirect: (context, state) => '/store-profile/${state.pathParameters['id']}'),
+      GoRoute(
+        path: '/p/:productId',
+        redirect: (_, state) => '/product/${Uri.encodeComponent(state.pathParameters['productId']!)}',
+      ),
+      GoRoute(
+        path: '/t/:sellerId',
+        redirect: (_, state) => '/store-profile/${Uri.encodeComponent(state.pathParameters['sellerId']!)}',
+      ),
       // Enlace del correo de recuperación: FRONTEND_URL/reset-password?token=…
       GoRoute(
         path: '/reset-password',
@@ -583,7 +590,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: ':id/summary', builder: (_, s) => LiveSummaryScreen(id: s.pathParameters['id']!)),
         ],
       ),
-      GoRoute(path: '/store/products', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyProductsScreen()),
+      if (AppFeatures.paymentsEnabled)
+        GoRoute(path: '/store/products', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyProductsScreen()),
       GoRoute(path: '/store/payments', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const MyPaymentsScreen()),
       // Ingresos y ganancia (`GET /stores/me/earnings`, solo el dueño).
       GoRoute(
@@ -692,6 +700,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => _tab(state, const AccountScreen()),
           ),
           // Seller specific routes
+          if (!AppFeatures.paymentsEnabled)
+            GoRoute(
+              path: '/store/products',
+              pageBuilder: (_, state) => _tab(state, const MyProductsScreen()),
+            ),
           GoRoute(
             path: '/sales',
             pageBuilder: (context, state) => _tab(state, const MySalesScreen()),

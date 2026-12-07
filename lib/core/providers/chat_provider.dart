@@ -1,3 +1,4 @@
+import '../../core/config/app_features.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../config/app_env.dart';
 import '../mock/fixtures/handoff_fixtures.dart';
 import '../constants/app_enums.dart';
 import '../mock/mock_seeds.dart';
+import '../error/app_exception.dart';
 import '../network/api/chat_api.dart';
 import '../network/api_call.dart';
 import '../network/dto/dto.dart';
@@ -23,6 +25,8 @@ import 'catalog_provider.dart';
 import 'logistics_provider.dart';
 import 'orders_provider.dart';
 import 'store_provider.dart';
+
+const chatBlockedMessage = 'No puedes enviar mensajes a este usuario';
 
 /// Filtro de seguridad del chat (backend): enlaces, insultos o 8+ dígitos
 /// (también separados o escritos en palabras) → el mensaje se guarda
@@ -75,6 +79,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
 
   final Ref _ref;
 
+  final _mockReplyTimers = <Timer>{};
   ChatApi get _api => _ref.read(chatApiProvider);
   String get _myUserId => Session.userId ?? '';
   final Set<String> _seen = {};
@@ -278,7 +283,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         '• Medidas (cm): ${product.measurements!.sizes.entries.map((e) => '${e.key} ${e.value.entries.map((m) => '${CatalogMockData.measurementLabel(m.key).toLowerCase()} ${m.value.toStringAsFixed(0)}').join('/')}').join(' · ')}',
     ];
     final address = _ref.read(defaultAddressProvider);
-    if (address != null) {
+    if (address != null && _ref.read(AppFeatures.deliveryEnabled)) {
       final quote = quoteShipping(
         lines: [PurchaseLine(product: product, quantity: 1)],
         address: address,
@@ -300,16 +305,18 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   /// Aplica el filtro de seguridad y avanza la etapa automáticamente:
   /// al 5º mensaje la conversación pasa a POR_CONCRETAR. Devuelve un aviso
   /// para mostrar si el mensaje fue ocultado.
-  Future<String?> sendMessage(String chatId, String text) async {
-    if (AppEnv.useApi) return _sendRemote(chatId, text);
+  /// Con [confirmDelivery] espera la respuesta del servidor por REST.
+  Future<String?> sendMessage(String chatId, String text, {bool confirmDelivery = false}) async {
+    if (AppEnv.useApi) return _sendRemote(chatId, text, confirmDelivery: confirmDelivery);
     return _mockSendMessage(chatId, text);
   }
 
   /// Socket.IO `sendMessage` (el mensaje vuelve por `newMessage`) o, si el
   /// socket está caído, `POST /chat/sessions/:id/messages`.
-  Future<String?> _sendRemote(String chatId, String text) async {
+  Future<String?> _sendRemote(String chatId, String text, {required bool confirmDelivery}) async {
     final content = text.length > 2000 ? text.substring(0, 2000) : text;
-    if (_ref.read(socketServiceProvider.notifier).sendMessage(chatId, content)) {
+    if (!confirmDelivery &&
+        _ref.read(socketServiceProvider.notifier).sendMessage(chatId, content)) {
       markAsRead(chatId, remote: false);
       return null;
     }
@@ -320,6 +327,9 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
       markAsRead(chatId, remote: false);
       return m.flaggedByFilter ? kHiddenMessageWarning : null;
     } catch (e) {
+      if (!confirmDelivery && e is AppException && e.statusCode == 403 && !e.isStorePaused) {
+        return chatBlockedMessage;
+      }
       return apiErrorText(e);
     }
   }
@@ -378,16 +388,20 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     final humanMessages = messages.messagesOf(chatId).where((m) => m.kind != MessageKind.autoReply).length;
     if (role == AppRole.buyer && (isFirst || humanMessages == 1)) {
       final chat = byId(chatId);
-      Timer(const Duration(seconds: 2), () {
-        if (!mounted) return;
-        final reply = 'Hola, soy de ${chat?.counterpartName ?? 'la tienda'}. Sí, lo tenemos. '
-            'Coordinemos la entrega por aquí y te envío la tarjeta para pagar en Jast.';
+      late final Timer replyTimer;
+      replyTimer = Timer(const Duration(seconds: 2), () {
+        _mockReplyTimers.remove(replyTimer);
+        final reply = 'Hola, soy de ${chat?.counterpartName ?? 'la tienda'}. Sí, lo tenemos. ' +
+            (AppFeatures.paymentsEnabled
+                ? 'Coordinemos la entrega por aquí y te envío la tarjeta para pagar en Jast.'
+                : 'Acordemos el pago y la entrega directamente por este chat.');
         messages.add(chatId, reply, isMine: false, kind: MessageKind.staff, senderName: 'Rodrigo');
         _touch(chatId, reply, incrementUnread: true, kind: MessageKind.staff);
         state = [for (final c in state) c.id == chatId ? c.copyWith(assignedStaffName: 'Rodrigo Aliaga') : c];
         _ref.read(realtimeBusProvider).emit(ChatInboxEvent(chatSessionId: chatId, content: reply, kind: MessageKind.staff));
         _advanceAfterStoreReply(chatId, MessageKind.staff);
       });
+      _mockReplyTimers.add(replyTimer);
     }
     return warning;
   }
@@ -467,6 +481,13 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
       }
       return chat;
     }).toList();
+  }
+  @override
+  void dispose() {
+    for (final timer in _mockReplyTimers) {
+      timer.cancel();
+    }
+    super.dispose();
   }
 }
 

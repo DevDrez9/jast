@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/config/app_features.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -16,7 +17,8 @@ class LiveCatalogPanel extends StatelessWidget {
     required this.buy,
   });
   final List<LiveProductDto> products;
-  final ValueChanged<LiveProductDto> view, buy;
+  final ValueChanged<LiveProductDto> view;
+  final ValueChanged<LiveProductDto>? buy;
 
   @override
   Widget build(BuildContext context) {
@@ -80,11 +82,11 @@ class LiveCatalogPanel extends StatelessWidget {
                   spacing: AppSpacing.xs,
                   children: [
                     LiveButton('Ver', () => view(product), outlined: true),
-                    if (featured)
+                    if (buy != null && (!AppFeatures.paymentsEnabled || featured))
                       LiveButton(
-                        'Comprar',
+                        '¡Mío!',
                         product.purchasable && product.stockAvailable > 0
-                            ? () => buy(product)
+                            ? () => buy!(product)
                             : null,
                       ),
                   ],

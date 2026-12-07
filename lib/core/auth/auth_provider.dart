@@ -559,7 +559,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return null;
   }
 
-  /// POST /auth/register: `email`, `phone`, `password` y `ci` opcional.
+  /// POST /auth/register con aceptación de términos y privacidad y `ci` opcional.
   /// Devuelve la sesión directamente (no hace falta login). Con `ci` el
   /// backend agrega el rol SELLER con una tienda provisional y KYC UNVERIFIED.
   /// Devuelve el error del backend (p. ej. 409 ya registrado) o null.
@@ -568,6 +568,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String email,
     required String phone,
     required String password,
+    required bool acceptTerms,
+    required bool acceptPrivacy,
     String? ci,
   }) async {
     final withCi = ci != null && ci.trim().isNotEmpty;
@@ -578,6 +580,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
           email: email,
           phone: phone,
           password: password,
+          acceptTerms: acceptTerms,
+          acceptPrivacy: acceptPrivacy,
           ci: withCi ? ci.trim() : null,
           displayName: name == null || name.isEmpty ? null : name,
         );

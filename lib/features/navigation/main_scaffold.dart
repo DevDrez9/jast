@@ -1,10 +1,12 @@
-import '../../core/config/app_features.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
 import '../../core/providers/chat_provider.dart';
 import '../../core/providers/logistics_provider.dart';
@@ -43,6 +45,43 @@ class MainScaffold extends ConsumerStatefulWidget {
 }
 
 class _MainScaffoldState extends ConsumerState<MainScaffold> {
+  static const _exitWindow = Duration(seconds: 2);
+  Timer? _exitTimer;
+
+  void _resetExitTimer() {
+    _exitTimer?.cancel();
+    _exitTimer = null;
+  }
+
+  void _onBack(String homePath, int currentIndex) {
+    if (currentIndex != 0) {
+      context.go(homePath);
+      return;
+    }
+
+    if (_exitTimer != null) {
+      _resetExitTimer();
+      unawaited(SystemNavigator.pop());
+      return;
+    }
+
+    _exitTimer = Timer(_exitWindow, _resetExitTimer);
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Presiona atrás otra vez para salir'),
+          duration: _exitWindow,
+        ),
+      );
+  }
+
+  @override
+  void dispose() {
+    _resetExitTimer();
+    super.dispose();
+  }
+
   List<_Tab> _tabsFor(AppRole role, int unreadChats, int riderTasks, {bool standardRider = false}) {
     return switch (role) {
       // v4: el repartidor estándar trabaja por rutas (recojo y entrega);
@@ -59,7 +98,10 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       AppRole.seller => [
           const _Tab('/home', Icons.dashboard_outlined, Icons.dashboard, 'Inicio'),
           _Tab('/chat', Icons.chat_bubble_outline, Icons.chat_bubble, 'Chats', badge: unreadChats),
-          const _Tab('/sales', Icons.bar_chart_outlined, Icons.bar_chart, 'Mis ventas'),
+          if (AppFeatures.paymentsEnabled)
+            const _Tab('/sales', Icons.bar_chart_outlined, Icons.bar_chart, 'Mis ventas')
+          else
+            const _Tab('/store/products', Icons.inventory_2_outlined, Icons.inventory_2, 'Productos'),
           const _Tab('/store', Icons.storefront_outlined, Icons.storefront, 'Mi tienda'),
           const _Tab('/profile', Icons.person_outline, Icons.person, 'Mi perfil'),
         ],
@@ -78,7 +120,8 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       _ => [
           const _Tab('/home', Icons.home_outlined, Icons.home, 'Inicio'),
           _Tab('/chat', Icons.chat_bubble_outline, Icons.chat_bubble, 'Chats', badge: unreadChats),
-          const _Tab('/lives', Icons.live_tv_outlined, Icons.live_tv, 'Lives'),
+          if (AppFeatures.livesEnabled)
+            const _Tab('/lives', Icons.live_tv_outlined, Icons.live_tv, 'Lives'),
           const _Tab('/saved', Icons.bookmark_border, Icons.bookmark, 'Guardados'),
           const _Tab('/profile', Icons.person_outline, Icons.person, 'Mi perfil'),
         ],
@@ -110,6 +153,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       if (previous is AuthAuthenticated &&
           next is AuthAuthenticated &&
           previous.activeRole != next.activeRole) {
+        _resetExitTimer();
         context.go(next.activeRole.home);
       }
     });
@@ -139,10 +183,14 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         : const [
             _Tab('/home', Icons.home_outlined, Icons.home, 'Inicio'),
             // Los lives son públicos: el invitado también entra con la J.
-            _Tab('/lives', Icons.live_tv_outlined, Icons.live_tv, 'Lives'),
+            if (AppFeatures.livesEnabled)
+              _Tab('/lives', Icons.live_tv_outlined, Icons.live_tv, 'Lives'),
             _Tab('/auth/login', Icons.login_outlined, Icons.login, 'Ingresar'),
           ];
     final currentIndex = _selectedIndex(context, tabs);
+    if (currentIndex != 0 || ModalRoute.isCurrentOf(context) == false) {
+      _resetExitTimer();
+    }
 
     Widget icon(IconData data, int badge) => Badge(
       isLabelVisible: badge > 0,
@@ -158,7 +206,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
       context.push('/lives');
     }
 
-    return Scaffold(
+    final scaffold = Scaffold(
       body: widget.child,
       floatingActionButtonLocation: const _LivesButtonLocation(),
       floatingActionButton: livesIndex < 0
@@ -214,6 +262,16 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
           elevation: 0,
         ),
       ),
+    );
+
+    // go_router consulta primero el navegador interno. Si el shell está
+    // apilado sobre otra pantalla, su ruta también debe poder desapilarse.
+    return PopScope<Object?>(
+      canPop: ModalRoute.isFirstOf(context) == false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack(tabs.first.path, currentIndex);
+      },
+      child: scaffold,
     );
   }
 }

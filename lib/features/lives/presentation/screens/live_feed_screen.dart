@@ -116,6 +116,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   bool _checkoutCovered = false;
   bool _showHint = false;
   Timer? _hintTimer;
+  Timer? _feedRefresh;
 
   Future<void> _mode(bool immersive) => _display.set(immersive);
 
@@ -123,6 +124,18 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   void initState() {
     super.initState();
     unawaited(_mode(true));
+    _feedRefresh = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (_following ||
+          _checkout ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          !TickerMode.getNotifier(context).value) {
+        return;
+      }
+      if (!ref.read(livesFeedProvider).isLoading) {
+        ref.invalidate(livesFeedProvider);
+      }
+    });
   }
 
   void _select(bool following) {
@@ -220,6 +233,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   void dispose() {
     _dwell?.cancel();
     _hintTimer?.cancel();
+    _feedRefresh?.cancel();
     _pages.dispose();
     unawaited(_mode(false));
     super.dispose();
@@ -287,150 +301,174 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
             _select(direction > 0);
           }
         },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (rooms.isNotEmpty)
-              PageView.builder(
-                key: ValueKey(_following),
-                controller: _pages,
-                scrollDirection: Axis.vertical,
-                itemCount: rooms.length,
-                onPageChanged: (index) => setState(() {
-                  _current = index;
-                  _showHint = false;
-                }),
-                itemBuilder: (context, page) {
-                  final entry = rooms[page];
-                  if (page != index) {
-                    return AppNetworkImage(url: entry.coverUrl);
-                  }
-                  return Listener(
-                    key: ValueKey(entry.id),
-                    onPointerDown: (event) => _pointerStart = event.position,
-                    onPointerCancel: (_) => _pointerStart = null,
-                    onPointerUp: (event) {
-                      final start = _pointerStart;
-                      _pointerStart = null;
-                      if (start != null &&
-                          (event.position - start).distance < AppSpacing.sm &&
-                          _visibleId == entry.id) {
-                        _recommendations.record(
-                          ref,
-                          entry,
-                          'click',
-                          fallbackReason: _fallbackReason,
-                        );
-                      }
-                    },
-                    child: LiveBuyerRoom(
-                      id: entry.id,
-                      preview: entry,
-                      tabs: _tabs(),
-                      showHint: _showHint,
-                      exit: _exit,
-                      checkout: _checkoutWith,
-                      inPortrait: _inPortrait,
-                      next: rooms.length < 2
-                          ? null
-                          : () {
-                              final target = (index + 1) % rooms.length;
-                              if (AppMotion.reduced(context) || target == 0) {
-                                _pages.jumpToPage(target);
-                              } else {
-                                unawaited(
-                                  _pages.animateToPage(
-                                    target,
-                                    duration: AppMotion.base,
-                                    curve: AppMotion.easeOut,
-                                  ),
-                                );
-                              }
-                            },
-                    ),
-                  );
-                },
-              )
-            else
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.margin,
-                    LiveRoomHeader.height,
-                    AppSpacing.margin,
-                    0,
-                  ),
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_following && !signedIn) ...[
-                            _stateText(
-                              'Inicia sesión para ver los lives de las tiendas que sigues',
-                            ),
-                            LiveButton('Iniciar sesión', () {
-                              final from = GoRouterState.of(
-                                context,
-                              ).uri.toString();
-                              // Navega en el mismo frame; la orientación se
-                              // ajusta en paralelo y se restaura al volver.
-                              unawaited(_mode(false));
-                              unawaited(
-                                context
-                                    .push<void>(
-                                      '/auth/login?from=${Uri.encodeComponent(from)}',
-                                    )
-                                    .whenComplete(() {
-                                      if (mounted && !_checkout) {
-                                        unawaited(_mode(true));
-                                      }
-                                    }),
-                              );
-                            }),
-                          ] else if (feed?.isLoading == true) ...[
-                            const SkeletonPulse(
-                              child: SkeletonBox(width: 216, height: 112),
-                            ),
-                          ] else if (feed?.hasError == true) ...[
-                            _stateText(apiErrorText(feed!.error!)),
-                            LiveButton(
-                              'Reintentar',
-                              () => ref.invalidate(activeProvider),
-                            ),
-                          ] else if (_following &&
-                              (hasForYou || other?.hasError == true)) ...[
-                            _stateText(
-                              'Ninguna tienda que sigues está en vivo ahora',
-                            ),
-                            LiveButton('Ver Para ti', () => _select(false)),
-                          ] else if (!_following &&
-                              (hasFollowing || other?.hasError == true)) ...[
-                            _stateText('No hay lives en Para ti ahora'),
-                            LiveButton('Ver Siguiendo', () => _select(true)),
-                          ] else if (other?.isLoading == true) ...[
-                            const SkeletonPulse(
-                              child: SkeletonBox(width: 216, height: 112),
-                            ),
-                          ] else ...[
-                            _stateText('No hay lives en vivo ahora'),
-                            LiveButton('Salir', _exit, outlined: true),
-                          ],
-                        ],
+        child: RefreshIndicator(
+          onRefresh: () async {
+            if (_following && !signedIn) return;
+            try {
+              await ref.refresh(activeProvider.future);
+            } catch (_) {
+              // El proveedor publica el error para la pantalla.
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (rooms.isNotEmpty)
+                PageView.builder(
+                  key: ValueKey(_following),
+                  controller: _pages,
+                  scrollDirection: Axis.vertical,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  itemCount: rooms.length,
+                  onPageChanged: (index) => setState(() {
+                    _current = index;
+                    _showHint = false;
+                  }),
+                  itemBuilder: (context, page) {
+                    final entry = rooms[page];
+                    if (page != index) {
+                      return AppNetworkImage(url: entry.coverUrl);
+                    }
+                    return Listener(
+                      key: ValueKey(entry.id),
+                      onPointerDown: (event) => _pointerStart = event.position,
+                      onPointerCancel: (_) => _pointerStart = null,
+                      onPointerUp: (event) {
+                        final start = _pointerStart;
+                        _pointerStart = null;
+                        if (start != null &&
+                            (event.position - start).distance < AppSpacing.sm &&
+                            _visibleId == entry.id) {
+                          _recommendations.record(
+                            ref,
+                            entry,
+                            'click',
+                            fallbackReason: _fallbackReason,
+                          );
+                        }
+                      },
+                      child: LiveBuyerRoom(
+                        id: entry.id,
+                        preview: entry,
+                        tabs: _tabs(),
+                        showHint: _showHint,
+                        exit: _exit,
+                        checkout: _checkoutWith,
+                        inPortrait: _inPortrait,
+                        next: rooms.length < 2
+                            ? null
+                            : () {
+                                final target = (index + 1) % rooms.length;
+                                if (AppMotion.reduced(context) || target == 0) {
+                                  _pages.jumpToPage(target);
+                                } else {
+                                  unawaited(
+                                    _pages.animateToPage(
+                                      target,
+                                      duration: AppMotion.base,
+                                      curve: AppMotion.easeOut,
+                                    ),
+                                  );
+                                }
+                              },
                       ),
+                    );
+                  },
+                )
+              else
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.margin,
+                      LiveRoomHeader.height,
+                      AppSpacing.margin,
+                      0,
+                    ),
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_following && !signedIn) ...[
+                                  _stateText(
+                                    'Inicia sesión para ver los lives de las tiendas que sigues',
+                                  ),
+                                  LiveButton('Iniciar sesión', () {
+                                    final from = GoRouterState.of(
+                                      context,
+                                    ).uri.toString();
+                                    // Navega en el mismo frame; la orientación se
+                                    // ajusta en paralelo y se restaura al volver.
+                                    unawaited(_mode(false));
+                                    unawaited(
+                                      context
+                                          .push<void>(
+                                            '/auth/login?from=${Uri.encodeComponent(from)}',
+                                          )
+                                          .whenComplete(() {
+                                            if (mounted && !_checkout) {
+                                              unawaited(_mode(true));
+                                            }
+                                          }),
+                                    );
+                                  }),
+                                ] else if (feed?.isLoading == true) ...[
+                                  const SkeletonPulse(
+                                    child: SkeletonBox(width: 216, height: 112),
+                                  ),
+                                ] else if (feed?.hasError == true) ...[
+                                  _stateText(apiErrorText(feed!.error!)),
+                                  LiveButton(
+                                    'Reintentar',
+                                    () => ref.invalidate(activeProvider),
+                                  ),
+                                ] else if (_following &&
+                                    (hasForYou || other?.hasError == true)) ...[
+                                  _stateText(
+                                    'Ninguna tienda que sigues está en vivo ahora',
+                                  ),
+                                  LiveButton(
+                                    'Ver Para ti',
+                                    () => _select(false),
+                                  ),
+                                ] else if (!_following &&
+                                    (hasFollowing ||
+                                        other?.hasError == true)) ...[
+                                  _stateText('No hay lives en Para ti ahora'),
+                                  LiveButton(
+                                    'Ver Siguiendo',
+                                    () => _select(true),
+                                  ),
+                                ] else if (other?.isLoading == true) ...[
+                                  const SkeletonPulse(
+                                    child: SkeletonBox(width: 216, height: 112),
+                                  ),
+                                ] else ...[
+                                  _stateText('No hay lives en vivo ahora'),
+                                  LiveButton('Salir', _exit, outlined: true),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ),
-            if (rooms.isEmpty)
-              SafeArea(
-                bottom: false,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(width: 200, child: _tabs()),
+              if (rooms.isEmpty)
+                SafeArea(
+                  bottom: false,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(width: 200, child: _tabs()),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

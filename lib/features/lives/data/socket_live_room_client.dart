@@ -1,25 +1,35 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../../../core/network/json_utils.dart';
 import '../domain/live_room_client.dart';
 import '../domain/live_room_event.dart';
+import 'live_likes_batcher.dart';
 
 typedef LiveSocketAccess = ({String wsUrl, String token});
 
 class SocketLiveRoomClient implements LiveRoomClient {
-  SocketLiveRoomClient(this._access, {required this.refreshAccess});
+  SocketLiveRoomClient(
+    this._access, {
+    required this.refreshAccess,
+    this.onLikesPending,
+  });
 
   final Future<LiveSocketAccess> Function() refreshAccess;
+  final void Function(bool)? onLikesPending;
+  static final _likesClock = Stopwatch()..start();
+  static final _likesBudget = LiveLikesBudget(() => _likesClock.elapsed);
   LiveSocketAccess _access;
   final _events = StreamController<LiveRoomEvent>.broadcast();
   final _clock = Stopwatch()..start();
   io.Socket? _socket;
   Timer? _presence;
-  Timer? _likesTimer;
-  int _pendingLikes = 0;
+  late final _likes = LiveLikesBatcher(
+    (count) => _socket!.emit('like.send', {'count': count}),
+    onPendingChanged: onLikesPending,
+    budget: _likesBudget,
+  );
   Duration? _lastComment;
   bool _refreshing = false;
   bool _closed = false;
@@ -45,6 +55,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
     );
     socket.onConnect((_) {
       _emit(const LiveConnectionChanged(LiveConnection.connected));
+      _likes.resume();
       _presence?.cancel();
       _presence = Timer.periodic(
         const Duration(seconds: 30),
@@ -68,6 +79,8 @@ class SocketLiveRoomClient implements LiveRoomClient {
       'comment.deleted',
       'comment.pinned',
       'like.burst',
+      'likers.top',
+      'likers.visibility',
       'viewers.update',
       'gift.sent',
       'product.pinned',
@@ -169,22 +182,28 @@ class SocketLiveRoomClient implements LiveRoomClient {
   }
 
   @override
-  void sendLikes(int count) {
-    if (_closed || _socket?.connected != true || count <= 0) return;
-    _pendingLikes += count;
-    _likesTimer ??= Timer(const Duration(seconds: 1), _flushLikes);
+  Future<String?> setTopLikersVisible(bool visible) async {
+    const failure = 'No se pudo cambiar la visibilidad del top de corazones';
+    final socket = _socket;
+    if (_closed || socket == null || !socket.connected) return failure;
+    try {
+      final payload = await socket.timeout(5000).emitWithAckAsync(
+        'likers.visibility',
+        {'visible': visible},
+      );
+      final json = asJson(payload);
+      if (json['ok'] == true) return null;
+      final message = json['message'];
+      if (message is String && message.trim().isNotEmpty) return message;
+    } catch (_) {
+      return failure;
+    }
+    return failure;
   }
 
-  void _flushLikes() {
-    _likesTimer = null;
-    final socket = _socket;
-    if (socket == null || !socket.connected || _pendingLikes == 0) return;
-    final sent = min(20, _pendingLikes);
-    _pendingLikes -= sent;
-    socket.emit('like.send', {'count': sent});
-    if (_pendingLikes > 0) {
-      _likesTimer = Timer(const Duration(seconds: 1), _flushLikes);
-    }
+  @override
+  void sendLikes(int count) {
+    if (!_closed) _likes.add(count);
   }
 
   @override
@@ -201,9 +220,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
 
   void _stopTimers() {
     _presence?.cancel();
-    _likesTimer?.cancel();
-    _likesTimer = null;
-    _pendingLikes = 0;
+    _likes.pause();
   }
 
   void _disconnect() {
@@ -219,6 +236,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
     if (_closed) return;
     _closed = true;
     _disconnect();
+    _likes.clear();
     unawaited(_events.close());
   }
 }

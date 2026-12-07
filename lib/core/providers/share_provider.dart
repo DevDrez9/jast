@@ -7,25 +7,40 @@ import '../network/dto/dto.dart';
 
 /// `GET /config/share` (público), pedido una vez al iniciar la app y
 /// guardado mientras dure. Con `enabled: false` (dominio sin configurar)
-/// no se muestra «Compartir». Las URLs salen de las plantillas: el dominio
-/// nunca se escribe a mano en el código.
+/// no se muestra «Compartir». Las plantillas conservan las rutas del backend.
+const _shareBaseUrl = 'https://api.buyjastsell.app';
+
 final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
   if (AppEnv.useMock) {
-    // Demo: plantillas de ejemplo para probar el botón (no es un dominio real).
     return const ShareConfigDto(
       enabled: true,
-      baseUrl: 'https://jast.bo',
-      productUrlTemplate: 'https://jast.bo/p/{productId}',
-      storeUrlTemplate: 'https://jast.bo/t/{sellerId}',
+      baseUrl: _shareBaseUrl,
+      productUrlTemplate: '$_shareBaseUrl/p/{productId}',
+      storeUrlTemplate: '$_shareBaseUrl/t/{sellerId}',
       iosAppIds: [],
     );
   }
   try {
-    return await ref.read(shareApiProvider).config();
+    final config = await ref.read(shareApiProvider).config();
+    return ShareConfigDto(
+      enabled: config.enabled,
+      baseUrl: _shareBaseUrl,
+      productUrlTemplate: _productionShareTemplate(config.productUrlTemplate),
+      storeUrlTemplate: _productionShareTemplate(config.storeUrlTemplate),
+      androidPackage: config.androidPackage,
+      androidStoreUrl: config.androidStoreUrl,
+      iosAppIds: config.iosAppIds,
+      iosStoreUrl: config.iosStoreUrl,
+    );
   } catch (_) {
     return null; // sin configuración: no se muestra el botón
   }
 });
+
+String? _productionShareTemplate(String? template) => template?.replaceFirst(
+      RegExp(r'^https?://[^/?#]+'),
+      _shareBaseUrl,
+    );
 
 /// Enlace para compartir un producto o una tienda, o null si compartir no
 /// está habilitado.

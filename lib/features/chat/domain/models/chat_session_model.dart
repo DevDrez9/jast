@@ -22,6 +22,7 @@ class ChatSessionModel {
 
   /// Id del otro participante (sellerId si soy comprador, buyerId si vendo).
   final String counterpartId;
+  final String? counterpartUserId;
   final String counterpartName;
   final String? productId;
   final String? orderId;
@@ -40,6 +41,7 @@ class ChatSessionModel {
     required this.unread,
     required this.stage,
     this.counterpartId = '',
+    this.counterpartUserId,
     this.productId,
     this.orderId,
     this.myRole = ChatRole.buyer,
@@ -88,6 +90,7 @@ class ChatSessionModel {
       lastMessageIsMine: lastMessageIsMine ?? this.lastMessageIsMine,
       assignedStaffName: assignedStaffName ?? this.assignedStaffName,
       counterpartId: counterpartId ?? this.counterpartId,
+      counterpartUserId: counterpartUserId,
       counterpartName: counterpartName ?? this.counterpartName,
       productId: productId ?? this.productId,
       orderId: clearOrder ? null : orderId ?? this.orderId,
@@ -106,6 +109,7 @@ class ChatSessionModel {
       activeOffer: json['activeOffer'] is Map<String, dynamic>
           ? SaleOfferDto.fromJson(json['activeOffer'] as Map<String, dynamic>) : null,
       counterpartId: json['counterpartId'] as String? ?? '',
+      counterpartUserId: json['counterpartUserId'] as String?,
       counterpartName: json['counterpartName'] as String? ?? '',
       productId: json['productId'] as String?,
       orderId: json['orderId'] as String?,
@@ -136,6 +140,7 @@ class ChatMessage {
 
   /// Nombre del encargado que respondió (solo STAFF).
   final String? senderName;
+  final String? senderId;
   final Map<String, dynamic>? meta;
   final bool showDisclaimer;
   final int? strikes;
@@ -147,6 +152,7 @@ class ChatMessage {
     required this.sentAt,
     this.kind = MessageKind.buyer,
     this.senderName,
+    this.senderId,
     this.meta,
     this.offer,
     this.showDisclaimer = false,

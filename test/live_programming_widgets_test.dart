@@ -1,13 +1,18 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
+import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
+import 'package:jota_store/core/network/api_client.dart';
 import 'package:jota_store/core/network/dto/live_programming.dart';
+import 'package:jota_store/core/network/dto/dto.dart';
+import 'package:jota_store/core/v4/v4_providers.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
 import 'package:jota_store/features/lives/application/live_programming.dart';
 import 'package:jota_store/features/lives/application/live_room_controller.dart';
@@ -30,6 +35,68 @@ class _Buyer extends AuthNotifier {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final status in [200, 404]) {
+    test('Elegibilidad del vendedor con respuesta HTTP $status', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final originalMode = AppEnv.useMock;
+      addTearDown(() => AppEnv.save(prefs, demo: originalMode));
+      await AppEnv.save(prefs, demo: false);
+
+      final requests = <String>[];
+      final dio = Dio();
+      addTearDown(dio.close);
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+        requests.add('${options.method} ${options.path}');
+        if (options.path == '/lives/me/eligibility' && status == 404) {
+          handler.reject(DioException.badResponse(
+            statusCode: 404,
+            requestOptions: options,
+            response: Response(requestOptions: options, statusCode: 404),
+          ));
+          return;
+        }
+        final data = switch (options.path) {
+          '/lives/me/eligibility' => {
+            'followersCount': 10,
+            'required': 0,
+            'canSell': true,
+          },
+          '/config' => {'liveMinFollowers': 50},
+          _ => {'followersCount': 10},
+        };
+        handler.resolve(Response(requestOptions: options, data: data));
+      }));
+      var subscriptionReads = 0;
+      final container = ProviderContainer(overrides: [
+        sessionScopeProvider.overrideWithValue('seller'),
+        apiClientProvider.overrideWithValue(ApiClient(dio)),
+        mySubscriptionProvider.overrideWith((ref) async {
+          subscriptionReads++;
+          return MySubscriptionDto.fromJson({
+            'terms': {'canSell': true},
+          });
+        }),
+      ]);
+      addTearDown(container.dispose);
+
+      final sub = container.listen(sellerLiveEligibilityProvider.future, (_, __) {});
+      addTearDown(sub.close);
+      final requirement = await sub.read();
+      expect(requirement.followersCount, 10);
+      expect(requirement.required, status == 404 ? 50 : 0);
+      expect(requirement.needsFollowers, status == 404);
+      expect(requirement.blocked, status == 404);
+      expect(requests.first, 'GET /lives/me/eligibility');
+      expect(subscriptionReads, status == 404 ? 1 : 0);
+      if (status == 404) {
+        expect(requests, contains('GET /config'));
+        expect(requests.last, startsWith('GET /stores/'));
+      } else {
+        expect(requests, hasLength(1));
+      }
+    });
+  }
 
   test('Los lives requieren un plan activo y el mínimo de seguidores', () {
     for (final (canSell, followersCount) in [
@@ -156,7 +223,7 @@ void main() {
     expect(days, {4});
   });
 
-  testWidgets('El evento de stock muestra Reservado y desactiva Comprar', (tester) async {
+  testWidgets('El evento de stock muestra Reservado y desactiva ¡Mío!', (tester) async {
     final live = MockSeeds.lives.first;
     final provider = liveRoomProvider(live.id);
     final container = ProviderContainer();
@@ -176,7 +243,7 @@ void main() {
     controller.applyProductStock(event);
     await tester.pump();
     expect(find.text('Reservado'), findsOneWidget);
-    final buy = tester.widget<LiveButton>(find.widgetWithText(LiveButton, 'Comprar'));
+    final buy = tester.widget<LiveButton>(find.widgetWithText(LiveButton, '¡Mío!'));
     expect(buy.onPressed, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();

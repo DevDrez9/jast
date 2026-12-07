@@ -1,9 +1,13 @@
+import '../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/providers/chat_provider.dart';
 
-const chatPurchaseNotice = 'Coordina la entrega con la tienda; cuando esté lista te enviará la tarjeta para pagar';
+const chatPurchaseNotice = AppFeatures.paymentsEnabled
+    ? 'Coordina la entrega con la tienda; cuando esté lista te enviará la tarjeta para pagar'
+    : 'Acuerda el pago y la entrega directamente con la tienda por este chat.';
+const coordinatedSaleNotice = 'Venta coordinada. Acuerden el pago y la entrega directamente.';
 
 /// Abre (o crea) la conversación con un vendedor/comprador y navega a ella.
 /// Usar en "Contactar", "Chatear con la tienda", "Escribir al comprador".

@@ -65,7 +65,7 @@ class _PendingTab extends StatelessWidget {
         title: 'Nada por reseñar',
         message: 'Cuando recibas un pedido podrás contar cómo te fue.',
         actionText: 'Ver mis compras',
-        onAction: () => context.go('/purchases'),
+        onAction: () => context.push('/purchases'),
       );
     }
     final textTheme = Theme.of(context).textTheme;

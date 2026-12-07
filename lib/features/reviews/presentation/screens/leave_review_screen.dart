@@ -95,7 +95,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
           title: order == null ? 'Pedido no encontrado' : 'Todavía no puedes reseñar',
           message: 'No puedes reseñar una orden antes de que el pago haya sido liberado al vendedor.',
           actionText: 'Ver mis compras',
-          onAction: () => context.go('/purchases'),
+          onAction: () => context.push('/purchases'),
         ),
       );
     }

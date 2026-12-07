@@ -92,24 +92,28 @@ class ChatReadResponseDto {
 class ChatSellerDto {
   const ChatSellerDto({
     required this.id,
+    this.userId,
     required this.storeName,
     this.logoUrl,
   });
 
   factory ChatSellerDto.fromJson(Json json) => ChatSellerDto(
         id: asString(json['id']),
+        userId: asStringOrNull(json['userId']),
         storeName: asString(json['storeName']),
         logoUrl: asStringOrNull(json['logoUrl']),
       );
 
   /// sellerId. Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String id;
+  final String? userId;
   /// Ej.: `Tienda Don Pepe`.
   final String storeName;
   final String? logoUrl;
 
   Json toJson() => {
         'id': id,
+        if (userId != null) 'userId': userId,
         'storeName': storeName,
         'logoUrl': logoUrl,
       };

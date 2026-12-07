@@ -94,7 +94,7 @@ class _MyPurchasesScreenState extends ConsumerState<MyPurchasesScreen> {
     }
 
     final groups = groupPurchases(page.data, intentOf);
-    final lastExpired = ref.watch(lastExpiredProvider).value;
+    final lastExpired = AppFeatures.paymentsEnabled ? ref.watch(lastExpiredProvider).value : null;
     final active = groups.where((g) => g.orders.any(orderIsActive)).toList();
     final finished = groups.where((g) => !g.orders.any(orderIsActive)).toList();
 
@@ -184,7 +184,9 @@ class _GroupsList extends ConsumerWidget {
       return EmptyState(
         icon: Icons.shopping_bag_outlined,
         title: emptyTitle,
-        message: 'Cuando compres algo, podrás seguir el envío, ver tu PIN de entrega y confirmar la recepción aquí.',
+        message: AppFeatures.deliveryAvailable
+            ? 'Cuando compres algo, podrás seguir el envío, ver tu PIN de entrega y confirmar la recepción aquí.'
+            : 'Acuerda el pago y la entrega con el vendedor por chat.',
         actionText: 'Explorar productos',
         onAction: () => context.go('/home'),
       );
@@ -273,7 +275,7 @@ class _PurchaseCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(formatBs(group.total), style: AppTypography.price.copyWith(fontSize: 15)),
-                    if (intent != null && intent.status != IntentStatus.paid) ...[
+                    if (AppFeatures.paymentsEnabled && intent != null && intent.status != IntentStatus.paid) ...[
                       const SizedBox(height: AppSpacing.xs),
                       // QR vencido en el reloj pero el back todavía no lo pasó a EXPIRED.
                       intent.isClockExpired
@@ -293,7 +295,7 @@ class _PurchaseCard extends ConsumerWidget {
               reviewed: reviewed.contains(group.orders[i].id),
             ),
           ],
-          if (group.canPay) ...[
+          if (AppFeatures.paymentsEnabled && group.canPay) ...[
             const Divider(),
             Padding(
               padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
@@ -365,9 +367,12 @@ class _OrderRow extends StatelessWidget {
                     spacing: AppSpacing.xs,
                     runSpacing: AppSpacing.xs,
                     children: [
-                      if (order.wasPaid) StatusBadge.delivery(order.deliveryStatus) else StatusBadge.payment(order.paymentStatus),
+                      if (order.wasPaid && AppFeatures.deliveryAvailable)
+                        StatusBadge.delivery(order.deliveryStatus)
+                      else if (AppFeatures.paymentsEnabled)
+                        StatusBadge.payment(order.paymentStatus),
                       // `shipment.deliveryType == PRIORITY`.
-                      if (order.isPriority) StatusBadge.priority(),
+                      if (AppFeatures.deliveryAvailable && order.isPriority) StatusBadge.priority(),
                     ],
                   ),
                 ],

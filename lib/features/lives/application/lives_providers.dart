@@ -35,14 +35,7 @@ final livesFeedProvider = FutureProvider.autoDispose<List<LiveDto>>((ref) async 
     ];
   }
 
-  final api = ref.watch(livesApiProvider);
-  final recommended = await api.recommended(
-    query: const RecommendedLivesQueryDto(section: 'live', limit: 20),
-  );
-  final onAir = recommended.data.where((live) => live.status == 'LIVE').toList();
-  if (onAir.isNotEmpty) return onAir;
-
-  final all = await api.list(
+  final all = await ref.watch(livesApiProvider).list(
     query: const ListLivesQueryDto(scope: 'all', status: 'LIVE'),
   );
   return all.data.where((live) => live.status == 'LIVE').toList();

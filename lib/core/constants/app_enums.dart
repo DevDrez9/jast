@@ -91,7 +91,7 @@ enum PlacementStatus { awaitingPayment, scheduled, active, expired, cancelled }
 enum ViewTarget { product, store }
 
 /// Tipo de ticket de soporte que se puede crear.
-enum SupportEntityType { order, review, payment, general }
+enum SupportEntityType { order, review, payment, general, user, product, live }
 
 /// Por qué falló el pago a la tienda (`payoutFailureCode`).
 enum PayoutFailureCode { noBankAccount, rejected, gatewayError }

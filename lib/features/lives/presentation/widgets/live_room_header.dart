@@ -7,6 +7,7 @@ import '../../../../core/theme/app_spacing.dart';
 import 'follow_button.dart';
 import 'live_chat.dart';
 import 'live_glass.dart';
+import 'live_like_icon.dart';
 
 String liveCount(int count) => count < 10000
     ? NumberFormat('#,##0', 'en').format(count)
@@ -19,14 +20,17 @@ class LiveRoomHeader extends StatelessWidget {
     required this.share,
     required this.exit,
     required this.report,
+    required this.reportLive,
     required this.openCatalog,
     required this.catalogLabel,
     this.tabs,
+    this.likes,
   });
 
   final int views;
+  final int? likes;
   final Widget? tabs;
-  final VoidCallback share, exit, report, openCatalog;
+  final VoidCallback share, exit, report, reportLive, openCatalog;
   final String catalogLabel;
 
   static const height = 48.0;
@@ -70,6 +74,15 @@ class LiveRoomHeader extends StatelessWidget {
                               liveCount(views),
                               semanticsLabel: '$views vistas',
                             ),
+                            if (likes case final count?) ...[
+                              const SizedBox(width: AppSpacing.xs),
+                              const LiveLikeFlower(size: 18),
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                liveCount(count),
+                                semanticsLabel: '$count corazones',
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -111,13 +124,22 @@ class LiveRoomHeader extends StatelessWidget {
                     child: PopupMenuButton<String>(
                       tooltip: 'Más opciones',
                       iconColor: AppColors.textInverse,
-                      onSelected: (action) =>
-                          action == 'report' ? report() : exit(),
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'report':
+                            report();
+                          case 'report-live':
+                            reportLive();
+                          case 'exit':
+                            exit();
+                        }
+                      },
                       itemBuilder: (_) => const [
                         PopupMenuItem(
                           value: 'report',
                           child: Text('Reportar comentario'),
                         ),
+                        PopupMenuItem(value: 'report-live', child: Text('Reportar live')),
                         PopupMenuItem(value: 'exit', child: Text('Cerrar live')),
                       ],
                     ),

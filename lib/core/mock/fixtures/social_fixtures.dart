@@ -1,3 +1,4 @@
+import '../../config/app_features.dart';
 import '../../network/json_utils.dart';
 import '../mock_clock.dart';
 import 'account_fixtures.dart';
@@ -82,7 +83,9 @@ abstract final class SocialFixtures {
     _msg('1b', 'chat_1', 'user_1', 'BUYER', '¿Tienen el iPhone 15 Pro Max en Titanio natural?', ago(minutes: 19)),
     _msg('1c', 'chat_1', 'user_60', 'STAFF', '¡Hola! Sí, tenemos stock en Titanio natural.', ago(minutes: 5), responseTimeSec: 840),
     _msg('2a', 'chat_2', 'user_1', 'BUYER', '¿Ya enviaron mi MacBook?', ago(days: 1, hours: 2)),
-    _msg('2b', 'chat_2', 'user_45', 'SELLER', 'Ya lo marcamos como listo: un repartidor de Jast lo recoge hoy.', ago(days: 1), responseTimeSec: 7200),
+    _msg('2b', 'chat_2', 'user_45', 'SELLER', AppFeatures.deliveryAvailable
+        ? 'Ya lo marcamos como listo: un repartidor de Jast lo recoge hoy.'
+        : 'El producto está listo. Acordemos por chat cómo te lo entrego.', ago(days: 1), responseTimeSec: 7200),
     _msg('3a', 'chat_3', 'user_1', 'BUYER', '¿La talla M le queda a alguien de 1,70?', ago(days: 2)),
     for (final offer in saleOfferFixtures.reversed)
       {

@@ -52,7 +52,7 @@ class LiveFollowerRequirementDto {
 
   bool get blocked => needsPlan || needsFollowers;
   bool get needsPlan => !canSell;
-  bool get needsFollowers => followersCount < required;
+  bool get needsFollowers => required > 0 && followersCount < required;
 }
 
 class LiveProductStockDto {

@@ -54,6 +54,11 @@ abstract final class ApiEndpoints {
   // ── Users ─────────────────────────────────────────────────────────────
   /// GET /users/me — Mi perfil
   static const usersGetMe = ApiEndpoint(HttpMethod.get, '/users/me');
+  static const usersGetBlocks = ApiEndpoint(HttpMethod.get, '/users/me/blocks');
+  static ApiEndpoint usersBlock(String id) =>
+      ApiEndpoint(HttpMethod.post, '/users/${Uri.encodeComponent(id)}/block');
+  static ApiEndpoint usersUnblock(String id) =>
+      ApiEndpoint(HttpMethod.delete, '/users/${Uri.encodeComponent(id)}/block');
   /// PATCH /users/me — Editar mi perfil (nombre, foto y preferencias)
   static const usersUpdateMe = ApiEndpoint(HttpMethod.patch, '/users/me');
   /// POST /users/upgrade-to-seller — Convertirme en vendedor (crea mi tienda)
@@ -539,6 +544,7 @@ abstract final class ApiEndpoints {
   static const livesRecommended = ApiEndpoint(HttpMethod.get, '/lives/recommended', requiresAuth: false);
   static const livesGiftTypes = ApiEndpoint(HttpMethod.get, '/lives/gifts', requiresAuth: false);
   static const livesMine = ApiEndpoint(HttpMethod.get, '/lives/me');
+  static const livesEligibility = ApiEndpoint(HttpMethod.get, '/lives/me/eligibility');
   static const livesEarnings = ApiEndpoint(HttpMethod.get, '/lives/me/earnings');
   static const livesWithdrawEarnings = ApiEndpoint(HttpMethod.post, '/lives/me/earnings/withdraw');
   static const livesCreate = ApiEndpoint(HttpMethod.post, '/lives');

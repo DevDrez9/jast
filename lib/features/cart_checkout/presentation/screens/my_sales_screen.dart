@@ -102,14 +102,16 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
       appBar: AppBar(
         title: const Text('Mis ventas'),
         actions: [
+          if (AppFeatures.paymentsEnabled)
             const PendingHandoffShortcut(role: HandoffRole.seller),
           // Ingresos y ganancia: solo el dueño (al encargado el backend le da 403).
-          if (canSeeProfit)
+          if (AppFeatures.paymentsEnabled && canSeeProfit)
             IconButton(
               tooltip: 'Ingresos',
               icon: const Icon(Icons.insights_outlined),
               onPressed: () => context.push('/store/earnings'),
             ),
+          if (AppFeatures.paymentsEnabled)
           IconButton(
             tooltip: 'Mis cobros',
             icon: const Icon(Icons.payments_outlined),
@@ -123,7 +125,7 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
               title: 'Todavía no tienes ventas',
               message: 'Publica productos y compártelos para recibir tus primeros pedidos.',
               actionText: 'Publicar producto',
-              onAction: () => context.go('/store'),
+              onAction: () => context.push('/store'),
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(
@@ -137,32 +139,33 @@ class _MySalesScreenState extends ConsumerState<MySalesScreen> {
                   const StorePausedBanner(),
                   const SizedBox(height: AppSpacing.md),
                 ],
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _Metric(
-                          label: 'En custodia',
-                          value: formatBs(inEscrow),
+                if (AppFeatures.paymentsEnabled)
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary,
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _Metric(
+                            label: 'En custodia',
+                            value: formatBs(inEscrow),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.lg),
-                      Container(width: 1, height: 40, color: AppColors.secondarySurface),
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(
-                        child: _Metric(
-                          label: 'Liberado',
-                          value: formatBs(released),
+                        const SizedBox(width: AppSpacing.lg),
+                        Container(width: 1, height: 40, color: AppColors.secondarySurface),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(
+                          child: _Metric(
+                            label: 'Liberado',
+                            value: formatBs(released),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
                 if (deliveryEnabled && pendingShipments > 0) ...[
                   const SizedBox(height: AppSpacing.md),
                   // Wrap: en pantallas angostas el badge baja de línea.

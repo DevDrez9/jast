@@ -3,6 +3,7 @@ import '../../features/catalog/presentation/models/catalog_mock_data.dart';
 import '../../features/catalog/presentation/models/catalog_models.dart';
 import '../../features/notifications/domain/models/notification_model.dart';
 import '../config/app_env.dart';
+import '../config/app_features.dart';
 import '../constants/app_enums.dart';
 import '../network/api/admin_orders_api.dart';
 import '../network/api_call.dart';
@@ -58,7 +59,9 @@ class ProductModeration {
     // Demo: la tienda propia sin cuenta bancaria no puede publicar → PAUSED.
     final next = ban
         ? ProductStatus.banned
-        : (mine && !_ref.read(hasBankAccountProvider) ? ProductStatus.paused : ProductStatus.active);
+        : (AppFeatures.paymentsEnabled && mine && !_ref.read(hasBankAccountProvider)
+            ? ProductStatus.paused
+            : ProductStatus.active);
     products.update(product.copyWith(status: next));
     if (mine) {
       _ref.read(notificationsProvider.notifier).notify(

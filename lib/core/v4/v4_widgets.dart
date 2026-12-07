@@ -1,3 +1,4 @@
+import '../config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -156,6 +157,7 @@ class V4SectionTitle extends StatelessWidget {
 }
 
 SnackBarAction? storePausedSnackAction(BuildContext context, Object? error) {
+  if (!AppFeatures.paymentsEnabled) return null;
   // Los notifiers que usan apiTry devuelven el mensaje del backend.
   final paused = error is AppException
       ? error.isStorePausedForbidden

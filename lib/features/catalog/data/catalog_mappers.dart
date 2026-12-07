@@ -158,6 +158,7 @@ Json productToJson(
 /// PublicStoreDto → directorio de tiendas.
 SellerData sellerFromPublicStore(Json j) => SellerData(
       sellerId: asString(j['id']),
+      userId: asStringOrNull(j['userId']),
       storeName: asString(j['storeName']),
       storeIconUrl: asString(j['logoUrl']),
   bannerUrl: asStringOrNull(j['bannerUrl']),

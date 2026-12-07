@@ -53,6 +53,9 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
         SupportEntityType.review => 'Reseñas',
         SupportEntityType.payment => 'Pagos',
         SupportEntityType.general => 'Otros problemas',
+        SupportEntityType.user => 'Usuarios',
+        SupportEntityType.product => 'Publicaciones',
+        SupportEntityType.live => 'Lives',
       };
 
   Future<void> _loadMore() async {

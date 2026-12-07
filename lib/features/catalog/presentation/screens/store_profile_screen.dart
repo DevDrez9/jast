@@ -192,6 +192,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
 
   Future<void> _save() async {
     final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
+    final wasProvisional = ref.read(storeProfileProvider).isProvisional;
     setState(() => _tried = true);
     final locationValid = deliveryEnabled ? _zone != null && _pin != null : _storeCity.isNotEmpty;
     if (!(_formKey.currentState?.validate() ?? false) || !locationValid) {
@@ -232,7 +233,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tienda actualizada')));
     // Siguiente paso del onboarding.
     if (!readiness.kycApproved && readiness.kycStatus != KycStatus.pending && readiness.kycStatus != KycStatus.manualReview) {
-      context.go('/store/verify-identity');
+      context.go(!deliveryEnabled && wasProvisional ? '/store' : '/store/verify-identity');
     } else if (context.canPop()) {
       context.pop();
     } else {
@@ -275,7 +276,9 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
                 decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(AppRadius.md)),
                 child: Text(
                   provisional
-                      ? 'Paso 1 de 3: ponle nombre a tu tienda y dinos dónde recoge el repartidor. Después verificas tu carnet y agregas tu cuenta bancaria.'
+                      ? (AppFeatures.paymentsEnabled
+                          ? 'Paso 1 de 3: ponle nombre a tu tienda y dinos dónde recoge el repartidor. Después verificas tu carnet y agregas tu cuenta bancaria.'
+                          : 'Paso 1 de 2: ponle nombre a tu tienda y dinos dónde recoge el repartidor. Después verificas tu carnet.')
                       : 'Falta tu ubicación de recojo (zona y punto en el mapa): sin ella los compradores no pueden pagar tus productos.',
                   style: textTheme.bodyMedium?.copyWith(color: AppColors.primaryDark),
                 ),
@@ -380,7 +383,12 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
                 }),
               ),
             ],
-            _section('Respuesta automática', 'Cuando un comprador abre una conversación nueva, le llega un mensaje con precio, oferta, stock, tallas y costo de envío estimado.'),
+            _section(
+              'Respuesta automática',
+              deliveryEnabled
+                  ? 'Cuando un comprador abre una conversación nueva, le llega un mensaje con precio, oferta, stock, tallas y costo de envío estimado.'
+                  : 'Cuando un comprador abre una conversación nueva, le llega un mensaje con precio, oferta, stock y tallas.',
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _autoReplyEnabled,

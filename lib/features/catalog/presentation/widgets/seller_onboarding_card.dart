@@ -17,7 +17,7 @@ class SellerOnboardingCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = ref.watch(sellerReadinessProvider);
     if (r.isComplete) return const SizedBox.shrink();
-    final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
+    final deliveryEnabled = r.deliveryEnabled;
     final textTheme = Theme.of(context).textTheme;
 
     Widget step(int n, String title, String subtitle, bool done, String route, {bool waiting = false}) {
@@ -51,17 +51,17 @@ class SellerOnboardingCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Activa tu tienda (${r.doneSteps}/3)', style: textTheme.headlineSmall),
+          Text('Activa tu tienda (${r.doneSteps}/${r.totalSteps})', style: textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Para publicar productos necesitas los 3 pasos.',
+            'Para publicar productos necesitas los ${r.totalSteps} pasos.',
             style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
           ),
           step(
             1,
             deliveryEnabled ? 'Perfil y dirección de recojo' : 'Perfil de la tienda',
             deliveryEnabled ? 'Nombre, ciudad y dónde recoge el repartidor' : 'Nombre y ciudad',
-            r.profileDone && r.hasPickupAddress,
+            r.storeSetupDone,
             '/store/profile',
           ),
           step(
@@ -72,7 +72,13 @@ class SellerOnboardingCard extends ConsumerWidget {
             '/auth/kyc',
             waiting: kycWaiting,
           ),
-          step(3, 'Cuenta bancaria', 'Donde recibes el dinero de tus ventas', r.hasBankAccount, '/store/bank-details'),
+          if (!r.kycApproved && !kycWaiting && r.storeSetupDone)
+            FilledButton(
+              onPressed: () => context.push('/auth/kyc'),
+              child: const Text('Verificar identidad'),
+            ),
+          if (AppFeatures.paymentsEnabled)
+            step(3, 'Cuenta bancaria', 'Donde recibes el dinero de tus ventas', r.hasBankAccount, '/store/bank-details'),
         ],
       ),
     );

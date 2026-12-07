@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/providers/support_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -44,7 +45,9 @@ class SupportHubScreen extends ConsumerWidget {
           option(
             Icons.inventory_2_outlined,
             'Problema con un pedido',
-            'Dañado, distinto o no llegó. Abre una disputa y tu pago queda congelado.',
+            AppFeatures.paymentsEnabled
+                ? 'Dañado, distinto o no llegó. Abre una disputa y tu pago queda congelado.'
+                : 'Consulta qué hacer si tienes un problema con el vendedor.',
             () => context.push('/support/report'),
           ),
           option(
@@ -56,7 +59,8 @@ class SupportHubScreen extends ConsumerWidget {
           option(
             Icons.help_outline,
             'Otro problema',
-            'Tu cuenta, cobros de tu tienda, solicitud de repartidor u otra consulta.',
+            'Tu cuenta${AppFeatures.paymentsEnabled ? ', cobros de tu tienda' : ''}'
+            '${AppFeatures.deliveryAvailable ? ', solicitud de repartidor' : ''} u otra consulta.',
             () => context.push('/support/report?kind=general'),
           ),
           const SizedBox(height: AppSpacing.md),

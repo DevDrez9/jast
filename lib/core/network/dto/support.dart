@@ -255,6 +255,24 @@ class TicketRelatedDto {
 }
 
 /// Body de request: `toJson` omite los campos nulos.
+class CreateReportDto {
+  const CreateReportDto({
+    required this.entityType,
+    required this.relatedEntityId,
+    required this.reason,
+  });
+
+  final SupportEntityType entityType;
+  final String relatedEntityId;
+  final String reason;
+
+  Json toJson() => {
+        'entityType': entityType.api,
+        'relatedEntityId': relatedEntityId,
+        'reason': reason,
+      };
+}
+
 class CreateTicketDto {
   const CreateTicketDto({
     required this.entityType,

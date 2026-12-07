@@ -148,6 +148,7 @@ void main() {
   });
 
   testWidgets('La tarjeta pendiente del chat abre el pago vinculado a la conversación', (tester) async {
+    if (!AppFeatures.paymentsEnabled) return; // Solo aplica con PAYMENTS_ENABLED=true
     useTallViewport(tester);
     PaymentArgs? args;
     final router = GoRouter(routes: [

@@ -1,9 +1,10 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
 
 /// Configuración por entorno, elegida **en la app** (menú ☰ → «Modo demo»).
 ///
-/// - **Modo demo** (por defecto): la app imita el flujo completo con datos de
+/// - **Modo demo** (por defecto solo en debug; las builds release van al servidor): la app imita el flujo completo con datos de
 ///   ejemplo y no hace ninguna petición al backend.
 /// - **Modo servidor**: todos los providers llaman a la API real en
 ///   [apiUrl] (Auth, catálogo, tienda, carrito, checkout, pago, compras,
@@ -22,12 +23,12 @@ class AppEnv {
   static const _kApiUrl = 'app_api_url';
 
   /// Valor por defecto si nunca se tocó el switch.
-  static const bool _demoByDefault = bool.fromEnvironment('USE_MOCK', defaultValue: true);
+  static const bool _demoByDefault = bool.fromEnvironment('USE_MOCK', defaultValue: !kReleaseMode);
 
   /// `--dart-define=ALLOW_DEMO=false` (versión para testers o tiendas):
   /// la app usa **siempre** el servidor de `API_URL`, sin el switch «Modo
   /// demo» ni el editor de servidor en el menú. Ver `compilar_testers.bat`.
-  static const bool allowDemo = bool.fromEnvironment('ALLOW_DEMO', defaultValue: true);
+  static const bool allowDemo = bool.fromEnvironment('ALLOW_DEMO', defaultValue: !kReleaseMode);
 
   static bool _demo = _demoByDefault;
   static String _apiUrl = AppConstants.baseUrl;

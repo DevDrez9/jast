@@ -162,6 +162,8 @@ class RegisterDto {
     this.displayName,
     required this.phone,
     required this.password,
+    required this.acceptTerms,
+    required this.acceptPrivacy,
     this.ci,
   });
 
@@ -175,6 +177,8 @@ class RegisterDto {
   final String password;
   /// Carnet de identidad. Si se envía, la cuenta se crea con roles BUYER + SELLER y una tienda con nombre provisional. Ej.: `1234567`.
   final String? ci;
+  final bool acceptTerms;
+  final bool acceptPrivacy;
 
   Json toJson() => {
         'email': email,
@@ -182,6 +186,8 @@ class RegisterDto {
         'phone': phone,
         'password': password,
         if (ci != null) 'ci': ci,
+        'acceptTerms': acceptTerms,
+        'acceptPrivacy': acceptPrivacy,
       };
 }
 

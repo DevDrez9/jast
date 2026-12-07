@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/auth_state.dart';
 import '../../../../core/config/app_env.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/network/storage_repository.dart';
@@ -90,10 +91,12 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
     ('contact', 'Datos de contacto o spam', 'Teléfonos, enlaces o publicidad.', Icons.block),
   ];
 
-  static final _generalReasons = [
+  List<(String, String, String, IconData)> get _generalReasons => [
     (SupportTopic.account.name, SupportTopic.account.label, 'Acceso, datos, verificación o configuración.', Icons.manage_accounts_outlined),
-    (SupportTopic.payout.name, SupportTopic.payout.label, 'Lo que te paga la plataforma o un pago QR que no se refleja.', Icons.account_balance_wallet_outlined),
-    (SupportTopic.rider.name, SupportTopic.rider.label, 'Tu solicitud para repartir o tu cuenta de repartidor.', Icons.two_wheeler),
+    if (AppFeatures.paymentsEnabled)
+      (SupportTopic.payout.name, SupportTopic.payout.label, 'Lo que te paga la plataforma o un pago QR que no se refleja.', Icons.account_balance_wallet_outlined),
+    if (AppFeatures.deliveryAvailable)
+      (SupportTopic.rider.name, SupportTopic.rider.label, 'Tu solicitud para repartir o tu cuenta de repartidor.', Icons.two_wheeler),
     (SupportTopic.other.name, SupportTopic.other.label, 'Cualquier otra consulta para soporte.', Icons.more_horiz),
   ];
 
@@ -160,7 +163,9 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
             ? 'Consulta enviada. Te avisaremos cuando soporte responda (Mis reclamos).'
             : _isReview
                 ? 'Reporte enviado. Soporte revisará la reseña.'
-                : 'Disputa abierta. Tus fondos quedan congelados hasta que soporte resuelva.'),
+                : AppFeatures.paymentsEnabled
+                    ? 'Disputa abierta. Tus fondos quedan congelados hasta que soporte resuelva.'
+                    : 'Reporte enviado. Soporte revisará el pedido.'),
       ),
     );
   }
@@ -181,10 +186,12 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
             ? EmptyState(
                 icon: Icons.support_agent_outlined,
                 title: 'No hay pedidos para reportar',
-                message: 'Puedes reportar un pedido mientras tu pago esté protegido (antes de que se libere al vendedor). '
-                    'Para reportar una reseña, ábrela desde Mis reseñas.',
+                message: AppFeatures.paymentsEnabled
+                    ? 'Puedes reportar un pedido mientras tu pago esté protegido (antes de que se libere al vendedor). '
+                      'Para reportar una reseña, ábrela desde Mis reseñas.'
+                    : 'Si no pudiste resolver el problema por chat con el vendedor, contacta a soporte desde «Otro problema».',
                 actionText: 'Ver mis compras',
-                onAction: () => context.go('/purchases'),
+                onAction: () => context.push('/purchases'),
               )
             : ListView(
                 padding: const EdgeInsets.all(AppSpacing.margin),
@@ -192,7 +199,9 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
                   Text('¿Con qué pedido tienes un problema?', style: textTheme.headlineMedium),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Solo se pueden reportar pedidos con el pago protegido.',
+                    AppFeatures.paymentsEnabled
+                        ? 'Solo se pueden reportar pedidos con el pago protegido.'
+                        : 'Selecciona el pedido que quieres reportar.',
                     style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
                   ),
                   const SizedBox(height: AppSpacing.md),
@@ -233,8 +242,10 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
                 borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Text(
-                'Al enviar, se abre una disputa: el pago queda congelado y un mediador de Jast decide '
-                '(reembolso total, parcial o liberar al vendedor).',
+                AppFeatures.paymentsEnabled
+                    ? 'Al enviar, se abre una disputa: el pago queda congelado y un mediador de Jast decide '
+                      '(reembolso total, parcial o liberar al vendedor).'
+                    : 'Cuéntale a soporte qué pasó con tu pedido.',
                 style: textTheme.bodySmall?.copyWith(color: AppColors.warningDark),
               ),
             ),

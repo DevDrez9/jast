@@ -111,6 +111,7 @@ class _LiveProductSheetState extends ConsumerState<_LiveProductSheet> {
     );
     final canBuy =
         !room.ended &&
+        !room.kicked &&
         current != null &&
         item.purchasable &&
         item.stockAvailable > 0 &&
@@ -210,21 +211,24 @@ class _LiveProductSheetState extends ConsumerState<_LiveProductSheet> {
               item.stockAvailable == 0 ||
               current == null)
             const Text('Este producto ya no está disponible.'),
-          LiveButton(
-            'Comprar',
-            canBuy
-                ? () => Navigator.pop(
-                    context,
-                    livePurchase(
-                      widget.live,
-                      item,
-                      product,
-                      size: size,
-                      quantity: quantity,
-                    ),
-                  )
-                : null,
-          ),
+          if (!widget.live.isOwner &&
+              !room.isOwner &&
+              room.detail?.isOwner != true)
+            LiveButton(
+              '¡Mío!',
+              canBuy
+                  ? () => Navigator.pop(
+                      context,
+                      livePurchase(
+                        widget.live,
+                        item,
+                        product,
+                        size: size,
+                        quantity: quantity,
+                      ),
+                    )
+                  : null,
+            ),
         ],
       ),
     );

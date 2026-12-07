@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/config/app_features.dart';
@@ -54,13 +54,17 @@ void main() {
       '/admin/shipments',
       '/admin/logistics',
       '/admin/delivery',
-      '/auth/seller-courier-signup',
     ];
     for (final path in paths) {
       expect(deliveryRedirect(path, deliveryEnabled: false), '/', reason: path);
       expect(deliveryRedirect(path, deliveryEnabled: true), isNull, reason: path);
     }
-    for (final path in ['/home', '/orders/order-a', '/admin/lives']) {
+    for (final path in [
+      '/home',
+      '/orders/order-a',
+      '/admin/lives',
+      '/auth/seller-courier-signup',
+    ]) {
       expect(deliveryRedirect(path, deliveryEnabled: false), isNull, reason: path);
     }
   });

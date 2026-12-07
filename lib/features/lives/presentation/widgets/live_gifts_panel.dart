@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/config/app_features.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -76,6 +77,7 @@ class _LiveGiftsPanelState extends ConsumerState<LiveGiftsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (!AppFeatures.liveGiftsEnabled) return const SizedBox.shrink();
     final catalog = ref.watch(giftsCatalogProvider);
     final gifts =
         catalog.value?.data.where((gift) => gift.isActive != false).toList() ??

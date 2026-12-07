@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
@@ -128,7 +129,9 @@ class ReviewsListWidget extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Text(
-          'Todavía no hay reseñas. Las reseñas solo pueden dejarlas compradores con pedidos entregados.',
+          AppFeatures.paymentsEnabled
+              ? 'Todavía no hay reseñas. Las reseñas solo pueden dejarlas compradores con pedidos entregados.'
+              : 'Todavía no hay reseñas.',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textTertiary),
         ),
       );

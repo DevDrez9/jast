@@ -104,7 +104,7 @@ class OrderDetailScreen extends ConsumerWidget {
     final notifier = ref.read(ordersProvider.notifier);
     final intent = ref.watch(intentByIdProvider(order.paymentIntentId));
     final deliveryEnabled = !order.isCoordinated && ref.watch(AppFeatures.deliveryEnabled);
-    final shipment = !order.isCoordinated && (_isBuyer || deliveryEnabled)
+    final shipment = deliveryEnabled
         ? ref.watch(shipmentByIdProvider(order.shipmentId))
         : null;
     final siblings = ref.watch(ordersOfIntentProvider(order.paymentIntentId));
@@ -118,10 +118,10 @@ class OrderDetailScreen extends ConsumerWidget {
         : intent?.serviceFeeAmount;
     final purchaseTotal = intent?.checkoutTotalAmount ??
         (AppEnv.useMock ? intent?.totalAmount : null);
-    final testTools = ref.watch(testToolsEnabledProvider) && AppEnv.useMock;
-    final awaitingPayment = order.isAwaitingPayment && intent != null && intent.isAwaiting;
+    final testTools = AppFeatures.paymentsEnabled && ref.watch(testToolsEnabledProvider) && AppEnv.useMock;
+    final awaitingPayment = AppFeatures.paymentsEnabled && order.isAwaitingPayment && intent != null && intent.isAwaiting;
     final showTracking = order.wasPaid && shipment != null;
-    final lastExpired = _isBuyer ? ref.watch(lastExpiredProvider).value : null;
+    final lastExpired = AppFeatures.paymentsEnabled && _isBuyer ? ref.watch(lastExpiredProvider).value : null;
     final canReportThis = _isBuyer && lastExpired != null && lastExpired.intent.id == order.paymentIntentId && lastExpired.canReport;
 
     return Scaffold(
@@ -130,7 +130,7 @@ class OrderDetailScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(AppSpacing.margin),
         children: [
           // Pago a la tienda fallido: la tienda ve qué hacer y el admin lo reintenta.
-          if (order.payoutFailed && order.paymentStatus == PaymentStatus.heldInEscrow && !_isBuyer) ...[
+          if (AppFeatures.paymentsEnabled && order.payoutFailed && order.paymentStatus == PaymentStatus.heldInEscrow && !_isBuyer) ...[
             _PayoutFailedBanner(order: order, admin: viewer == OrderViewer.admin),
             const SizedBox(height: AppSpacing.md),
           ],
@@ -148,13 +148,13 @@ class OrderDetailScreen extends ConsumerWidget {
                   runSpacing: AppSpacing.xs,
                   children: [
                     if (deliveryEnabled && (shipment?.isPriority ?? order.isPriority)) StatusBadge.priority(),
-                    StatusBadge(
+                    if (AppFeatures.paymentsEnabled) StatusBadge(
                       text: viewer == OrderViewer.store
                           ? order.storeStatusLabel(showDelivery: deliveryEnabled)
                           : order.paymentStatus.label,
                       type: order.paymentStatus.badge,
                     ),
-                    if (_isBuyer && !order.isCoordinated && !showTracking)
+                    if (_isBuyer && deliveryEnabled && !showTracking)
                       StatusBadge(text: order.deliveryStatus.label, type: order.deliveryStatus.badge),
                   ],
                 ),
@@ -203,7 +203,7 @@ class OrderDetailScreen extends ConsumerWidget {
                 ],
               ),
             )
-          else if (_isBuyer && !order.wasPaid && order.paymentStatus == PaymentStatus.refunded)
+          else if (AppFeatures.paymentsEnabled && _isBuyer && !order.wasPaid && order.paymentStatus == PaymentStatus.refunded)
             _Card(
               title: intent?.status == IntentStatus.expired ? 'QR vencido' : 'Compra cancelada',
               child: Column(
@@ -228,9 +228,9 @@ class OrderDetailScreen extends ConsumerWidget {
                 ],
               ),
             )
-          else if (order.isCoordinated)
+          else if (AppFeatures.paymentsEnabled && order.isCoordinated)
             _Card(child: CoordinatedHandoff(order: order, role: _isBuyer ? HandoffRole.buyer : viewer == OrderViewer.store ? HandoffRole.seller : null))
-          else if (_isBuyer) ...[
+          else if (_isBuyer && deliveryEnabled) ...[
             if (shipment != null && order.paymentStatus == PaymentStatus.heldInEscrow && shipment.status.isActive) ...[
               DeliveryPinCard(orderId: order.id, shipment: shipment),
               const SizedBox(height: AppSpacing.md),
@@ -370,7 +370,7 @@ class OrderDetailScreen extends ConsumerWidget {
               ],
             ),
           ),
-          if (_isBuyer && !order.isCoordinated && shipment == null) ...[
+          if (_isBuyer && deliveryEnabled && shipment == null) ...[
             const SizedBox(height: AppSpacing.md),
             const _Card(title: 'Entrega', child: Text('Envío con Jast')),
           ],

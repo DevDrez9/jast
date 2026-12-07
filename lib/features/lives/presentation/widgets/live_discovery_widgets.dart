@@ -21,6 +21,7 @@ import '../../../../core/widgets/jota_pressable.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../application/live_discovery.dart';
 import 'live_glass.dart';
+import 'live_like_icon.dart';
 import 'live_room_header.dart';
 
 const liveRowsSkeleton = SkeletonPulse(child: SkeletonBox(width: 216, height: 112));
@@ -62,6 +63,7 @@ class LiveListingTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(live.store.storeName),
+        if (live.status == 'LIVE') _LiveAudience(live),
         if (live.scheduledAt case final date?) ...[
           Text('${formatDateTime(date.toUtc().subtract(const Duration(hours: 4)))} · Bolivia'),
           if (live.status == 'SCHEDULED') _LiveCountdown(date: date),
@@ -71,6 +73,26 @@ class LiveListingTile extends StatelessWidget {
     ),
     trailing: live.status == 'SCHEDULED' ? _ReminderButton(live: live) : null,
     onTap: open ? () => context.push('/lives/${live.id}') : null,
+  );
+}
+
+class _LiveAudience extends StatelessWidget {
+  const _LiveAudience(this.live);
+
+  final LiveDto live;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: AppSpacing.xs,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Text('${liveCount(live.viewerCount)} espectadores'),
+      const LiveLikeIcon(size: 14),
+      Text(
+        liveCount(live.likesCount),
+        semanticsLabel: '${live.likesCount} corazones',
+      ),
+    ],
   );
 }
 
@@ -183,7 +205,7 @@ class _RecommendedLiveCarouselState extends ConsumerState<RecommendedLiveCarouse
           child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
         ),
         SizedBox(
-          height: 192.0 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2),
+          height: 220.0 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             cacheExtent: 0,
@@ -247,8 +269,14 @@ class _RecommendationCardState extends State<_RecommendationCard> {
                 children: [
                   Text(widget.live.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(widget.live.store.storeName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (widget.live.status == 'LIVE') _LiveAudience(widget.live),
                   if (widget.live.reason case final reason?)
-                    Chip(label: Text(reason, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                      label: Text(reason, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
               ),
             ),
@@ -406,7 +434,7 @@ class _StoreLiveSectionsState extends ConsumerState<StoreLiveSections> {
                     Text('En vivo ahora', style: theme.labelLarge?.copyWith(color: AppColors.primaryDark)),
                     const SizedBox(height: AppSpacing.xs),
                     Text(active.title, style: theme.titleMedium),
-                    Text('${liveCount(active.viewerCount)} espectadores', style: theme.bodySmall),
+                    _LiveAudience(active),
                     const SizedBox(height: AppSpacing.sm),
                     FilledButton(
                       onPressed: () => context.push('/lives/${active.id}'),

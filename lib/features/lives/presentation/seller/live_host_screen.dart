@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_env.dart';
-import '../../../../core/network/dto/lives.dart';
+import '../../../../core/network/dto/dto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -17,9 +17,11 @@ import '../../application/seller_live_mock.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
 import '../widgets/live_effects.dart';
+import '../widgets/live_keep_awake.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_immersive.dart';
 import '../widgets/live_video_view.dart';
+import 'live_catalog_screen.dart';
 import 'live_host_chat.dart';
 import 'live_host_hud.dart';
 import 'live_host_manage.dart';
@@ -41,6 +43,9 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   bool _ending = false;
   bool _pinning = false;
   bool _confirming = false;
+  bool _wasConnected = false;
+  Timer? _connectionStabilityTimer;
+  LivePublisherController? _observedPublisher;
   int _localHearts = 0;
   String? _productId;
 
@@ -56,8 +61,37 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
 
   @override
   void dispose() {
+    _connectionStabilityTimer?.cancel();
+    _observedPublisher?.removeListener(_onPublisherChanged);
     unawaited(_display.set(false));
     super.dispose();
+  }
+
+  bool _isReady(LiveRoomState state, LivePublisherController publisher) =>
+      state.connection == LiveConnection.connected &&
+      publisher.isPublishingVideo &&
+      !publisher.reconnecting &&
+      !publisher.signalLost &&
+      publisher.error == null;
+
+  void _onPublisherChanged() {
+    _trackConnection(ref.read(liveRoomProvider(widget.id)), _observedPublisher!);
+  }
+
+  void _trackConnection(
+    LiveRoomState state,
+    LivePublisherController publisher,
+  ) {
+    if (_wasConnected) return;
+    if (!state.isOwner || state.ended || !_isReady(state, publisher)) {
+      _connectionStabilityTimer?.cancel();
+      _connectionStabilityTimer = null;
+      return;
+    }
+    _connectionStabilityTimer ??= Timer(const Duration(seconds: 5), () {
+      _connectionStabilityTimer = null;
+      _wasConnected = true;
+    });
   }
 
   Future<void> _exit() async {
@@ -197,6 +231,43 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
     });
   }
 
+  Future<void> _editCatalog(LiveRoomState room) async {
+    final detail = room.detail;
+    if (detail == null || _pinning) return;
+    final live = LiveDetailDto.fromJson({
+      ...detail.toJson(),
+      'productsCount': room.catalog.length,
+      'products': room.catalog.map((product) => product.toJson()).toList(),
+    });
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: .85,
+        child: ScaffoldMessenger(
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('Agregar productos'),
+              leading: IconButton(
+                tooltip: 'Cerrar catálogo',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+            body: SafeArea(child: LiveCatalogEditor(live: live, inHost: true)),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || saved != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Catálogo del live actualizado.')),
+    );
+  }
+
   Future<void> _choose(List<LiveProductDto> catalog) async {
     final id = await _sheet([
       for (final product in catalog)
@@ -225,6 +296,15 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
     final provider = liveRoomProvider(widget.id);
     final state = ref.watch(provider);
     final publisher = ref.watch(livePublisherProvider(widget.id));
+    if (!identical(_observedPublisher, publisher)) {
+      _observedPublisher?.removeListener(_onPublisherChanged);
+      _connectionStabilityTimer?.cancel();
+      _connectionStabilityTimer = null;
+      _observedPublisher = publisher;
+      publisher.addListener(_onPublisherChanged);
+    }
+    ref.listen(provider, (_, next) => _trackConnection(next, publisher));
+    _trackConnection(state, publisher);
     ref.listen(provider.select((value) => value.ended), (previous, ended) {
       if (ended && context.mounted) {
         final router = GoRouter.maybeOf(context);
@@ -241,6 +321,7 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
+            LiveKeepAwake(active: !state.ended && !state.kicked),
             LiveVideoView(liveId: widget.id, flipCamera: _mirror),
             const ColoredBox(color: AppColors.scrimLight),
             SafeArea(
@@ -254,7 +335,6 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                     listenable: publisher,
                     builder: (_, _) => LayoutBuilder(
                       builder: (_, constraints) {
-                        final narrowHeight = constraints.maxHeight < 296;
                         final isPortrait = constraints.maxWidth < 550;
                         if (isPortrait &&
                             MediaQuery.orientationOf(context) ==
@@ -268,11 +348,13 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                           publisher,
                           constraints.maxWidth,
                         );
-                        if (!narrowHeight) return layout;
+                        // Keep the composer mounted when the IME changes the height.
                         return SingleChildScrollView(
                           reverse: true,
                           child: SizedBox(
-                            height: 296,
+                            height: constraints.maxHeight < 296
+                                ? 296
+                                : constraints.maxHeight,
                             width: constraints.maxWidth,
                             child: layout,
                           ),
@@ -302,17 +384,13 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
         state.pinnedProduct ??
         state.catalog.firstOrNull;
     final connected = state.connection == LiveConnection.connected;
-    final lost =
-        owner &&
-        (!connected ||
-            publisher.reconnecting ||
-            publisher.signalLost ||
-            publisher.error != null ||
-            (!AppEnv.useMock && publisher.track == null));
+    final ready = _isReady(state, publisher);
+    final lost = owner && !ready;
     final retry =
         state.connection == LiveConnection.disconnected ||
         publisher.signalLost ||
         publisher.error != null;
+    final connectionLabel = _wasConnected ? 'Reconectando…' : 'Conectando…';
     final detail = state.detail;
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.sm),
@@ -329,57 +407,83 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
             children: [
               Row(
                 children: [
-                  if (detail?.status == 'LIVE')
-                    const LiveHostOnAir()
-                  else
-                    const LiveHostPill(child: Text('Transmisión')),
-                  const SizedBox(width: AppSpacing.xs),
-                  LiveHostPill(
-                    child: LiveHostTimer(startedAt: detail?.startedAt),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  LiveHostPill(
+                  Expanded(
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.visibility_outlined, size: 16),
-                        const SizedBox(width: AppSpacing.xs),
-                        Text('${state.viewerCount}'),
+                        Flexible(
+                          flex: 2,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (detail?.status == 'LIVE')
+                                  const LiveHostOnAir()
+                                else
+                                  const LiveHostPill(
+                                    child: Text('Transmisión'),
+                                  ),
+                                const SizedBox(width: AppSpacing.xs),
+                                LiveHostPill(
+                                  child: LiveHostTimer(
+                                    startedAt: detail?.startedAt,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                LiveHostPill(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.visibility_outlined,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Text('${state.viewerCount}'),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                LiveHostLikes(count: state.likesCount),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        if (lost)
+                          Flexible(
+                            child: LiveHostPill(
+                              child: Text(
+                                retry
+                                    ? '$connectionLabel Reintenta la señal'
+                                    : connectionLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        if (retry && owner)
+                          LiveIcon(
+                            Icons.refresh,
+                            'Retomar señal',
+                            () => context.pushReplacement('$_path/prepare'),
+                          ),
+                        if (!owner &&
+                            detail != null &&
+                            !state.ended &&
+                            (AppEnv.useMock
+                                ? ref.read(sellerLiveMockProvider).owns(detail)
+                                : detail.isOwner))
+                          Flexible(
+                            child: LiveButton(
+                              'Preparar transmisión',
+                              () => context.pushReplacement('$_path/prepare'),
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  if (lost)
-                    Flexible(
-                      child: LiveHostPill(
-                        child: Text(
-                          retry
-                              ? 'Reconectando… Reintenta la señal'
-                              : 'Reconectando…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  if (retry && owner)
-                    LiveIcon(
-                      Icons.refresh,
-                      'Retomar señal',
-                      () => context.pushReplacement('$_path/prepare'),
-                    ),
-                  if (!owner &&
-                      detail != null &&
-                      !state.ended &&
-                      (AppEnv.useMock
-                          ? ref.read(sellerLiveMockProvider).owns(detail)
-                          : detail.isOwner))
-                    Flexible(
-                      child: LiveButton(
-                        'Preparar transmisión',
-                        () => context.pushReplacement('$_path/prepare'),
-                      ),
-                    ),
-                  const Spacer(),
                   LiveIcon(Icons.arrow_back, 'Salir de la transmisión', _exit),
                 ],
               ),
@@ -422,6 +526,9 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                           onTab: (gifts) => setState(() => _gifts = gifts),
                           close: () => setState(() => _panel = false),
                           product: product,
+                          editCatalog: owner && state.detail != null && !_pinning
+                              ? () => _editCatalog(state)
+                              : null,
                           changeProduct: owner && state.catalog.isNotEmpty
                               ? () => _choose(state.catalog)
                               : null,
@@ -429,6 +536,11 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                               ? () => _pin(product)
                               : null,
                           gifts: _room.recentGifts,
+                          topLikers: state.topLikers,
+                          topLikersVisible: state.topLikersVisible,
+                          onTopLikersVisibility: owner && connected
+                              ? _room.setTopLikersVisible
+                              : null,
                         ),
                       ),
                   ],
@@ -454,6 +566,8 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                           'Cambiar cámara',
                           owner ? publisher.switchCamera : null,
                         ),
+                        if (owner && publisher.canFilter)
+                          LiveHostFilterControl(publisher),
                         LiveHostControl(
                           Icons.inventory_2_outlined,
                           'Producto',

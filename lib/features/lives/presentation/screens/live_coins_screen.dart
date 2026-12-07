@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -80,7 +81,6 @@ class _LiveCoinsScreenState extends ConsumerState<LiveCoinsScreen> {
     final theme = Theme.of(context).textTheme;
     final wallet = ref.watch(coinWalletProvider);
     final coinValue = ref.watch(giftsCatalogProvider).value?.coinValueBs;
-    final packages = ref.watch(coinPackagesProvider);
     final history = ref.watch(coinHistoryProvider(_page));
 
     return ListView(
@@ -127,25 +127,27 @@ class _LiveCoinsScreenState extends ConsumerState<LiveCoinsScreen> {
             ),
           ),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        Text('Recargar monedas', key: _packagesKey, style: theme.titleLarge),
-        const SizedBox(height: AppSpacing.sm),
-        packages.when(
-          loading: () => const SkeletonPulse(
-            child: Row(
-              children: [
-                Expanded(child: SkeletonBox(height: 112)),
-                SizedBox(width: AppSpacing.gutter),
-                Expanded(child: SkeletonBox(height: 112)),
-              ],
+        if (AppFeatures.paymentsEnabled) ...[
+          const SizedBox(height: AppSpacing.xl),
+          Text('Recargar monedas', key: _packagesKey, style: theme.titleLarge),
+          const SizedBox(height: AppSpacing.sm),
+          ref.watch(coinPackagesProvider).when(
+            loading: () => const SkeletonPulse(
+              child: Row(
+                children: [
+                  Expanded(child: SkeletonBox(height: 112)),
+                  SizedBox(width: AppSpacing.gutter),
+                  Expanded(child: SkeletonBox(height: 112)),
+                ],
+              ),
             ),
+            error: (error, _) => ErrorState.fromError(
+              error,
+              onRetry: () => ref.invalidate(coinPackagesProvider),
+            ),
+            data: (packages) => _packages(context, packages),
           ),
-          error: (error, _) => ErrorState.fromError(
-            error,
-            onRetry: () => ref.invalidate(coinPackagesProvider),
-          ),
-          data: (packages) => _packages(context, packages),
-        ),
+        ],
         const SizedBox(height: AppSpacing.xl),
         Text('Historial', style: theme.titleLarge),
         const SizedBox(height: AppSpacing.sm),

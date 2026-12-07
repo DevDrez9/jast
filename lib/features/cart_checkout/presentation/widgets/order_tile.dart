@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/orders_provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -127,7 +128,7 @@ class OrderTile extends StatelessWidget {
                         style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
                       ),
                     // `profit` = netAmount − costAmount (`unitCost` congelado al vender).
-                    if (asSeller && showProfit && order.wasPaid)
+                    if (AppFeatures.paymentsEnabled && asSeller && showProfit && order.wasPaid)
                       if (order.profit case final profit?)
                         Text(
                           'Ganas ${formatBs(profit)}',
@@ -154,7 +155,12 @@ class OrderTile extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: order.wasPaid
+                    child: !AppFeatures.paymentsEnabled
+                        ? Text(
+                            'Consulta el estado del pedido por chat.',
+                            style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
+                          )
+                        : order.wasPaid
                         ? StatusBadge(
                             text: asSeller
                                 ? order.storeStatusLabel(showDelivery: showDelivery)

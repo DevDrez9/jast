@@ -12,6 +12,7 @@ class OfferDetails {
 
 class SellerData {
   final String sellerId;
+  final String? userId;
   final String storeName;
   final String storeIconUrl;
   final String? bannerUrl;
@@ -30,6 +31,7 @@ class SellerData {
   SellerData({
     this.followersCount = 0,
     required this.sellerId,
+    this.userId,
     required this.storeName,
     required this.storeIconUrl,
     this.bannerUrl,

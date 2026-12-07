@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/dto/dto.dart';
 import '../../../core/network/json_utils.dart';
 import 'me_profile.dart';
 
@@ -42,14 +44,25 @@ class AuthRepository {
   final ApiClient _api;
 
   /// POST /auth/register → `{ accessToken, user }`.
-  Future<String> register({required String email, required String phone, required String password, String? ci, String? displayName}) async {
-    final data = asJson(await _api.post('/auth/register', data: {
-      'email': email,
-      if (displayName != null && displayName.isNotEmpty) 'displayName': displayName,
-      'phone': phone,
-      'password': password,
-      if (ci != null && ci.isNotEmpty) 'ci': ci,
-    }));
+  Future<String> register({
+    required String email,
+    required String phone,
+    required String password,
+    required bool acceptTerms,
+    required bool acceptPrivacy,
+    String? ci,
+    String? displayName,
+  }) async {
+    final body = RegisterDto(
+      email: email,
+      displayName: displayName == null || displayName.isEmpty ? null : displayName,
+      phone: phone,
+      password: password,
+      ci: ci == null || ci.isEmpty ? null : ci,
+      acceptTerms: acceptTerms,
+      acceptPrivacy: acceptPrivacy,
+    );
+    final data = asJson(await _api.send(ApiEndpoints.authRegister, data: body.toJson()));
     return asString(data['accessToken']);
   }
 

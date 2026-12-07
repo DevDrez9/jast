@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -34,6 +35,7 @@ class MyLivesScreen extends ConsumerWidget {
               icon: const Icon(Icons.event_repeat_outlined),
               onPressed: () => context.push('/store/lives/schedules'),
             ),
+            if (AppFeatures.liveGiftsEnabled)
             IconButton(
               tooltip: 'Ganancias de regalos',
               icon: const Icon(Icons.payments_outlined),
@@ -256,7 +258,8 @@ class _LiveRow extends ConsumerWidget {
           const SizedBox(height: AppSpacing.sm),
           if (detail != null)
             Text(
-              '${detail.peakViewers} pico · ${live.likesCount} me gusta · ${detail.giftsCoins ?? 0} monedas en regalos',
+              '${detail.peakViewers} pico · ${live.likesCount} me gusta'
+              '${AppFeatures.liveGiftsEnabled ? ' · ${detail.giftsCoins ?? 0} monedas en regalos' : ''}',
             )
           else if (details?.isLoading == true)
             const SkeletonBox(width: 180, height: 12)

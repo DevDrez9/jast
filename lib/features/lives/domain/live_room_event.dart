@@ -1,5 +1,5 @@
 import '../../../core/network/dto/live_programming.dart';
-import '../../../core/network/dto/lives.dart';
+import '../../../core/network/dto/dto.dart';
 import '../../../core/network/json_utils.dart';
 
 enum LiveConnection { connecting, connected, reconnecting, disconnected }
@@ -72,6 +72,17 @@ sealed class LiveRoomEvent {
         json['media'] is Map
             ? MediaTokenDto.fromJson(asJson(json['media']))
             : null,
+        topLikersVisible: json['topLikersVisible'] == true,
+        topLikers: TopLiker.listFromJson(json['topLikers']),
+      ),
+      'likers.top' when json['visible'] is bool => LiveTopLikers(
+        asString(json['liveId']),
+        json['visible'] == true,
+        TopLiker.listFromJson(json['top']),
+      ),
+      'likers.visibility' when json['visible'] is bool => LiveTopLikersVisibility(
+        asString(json['liveId']),
+        json['visible'] == true,
       ),
       'comment.new' => LiveCommentAdded(_comment(json)),
       'comment.deleted' => LiveCommentDeleted(asString(json['id'])),
@@ -155,13 +166,32 @@ class LiveSnapshot extends LiveRoomEvent {
     this.likesCount,
     this.pinnedComment,
     this.comments,
-    this.media,
-  );
+    this.media, {
+    this.topLikersVisible = false,
+    this.topLikers = const [],
+  });
   final String liveId, status;
   final int viewerCount, likesCount;
   final LiveComment? pinnedComment;
   final List<LiveComment> comments;
   final MediaTokenDto? media;
+  final bool topLikersVisible;
+  final List<TopLiker> topLikers;
+}
+
+class LiveTopLikers extends LiveRoomEvent {
+  const LiveTopLikers(this.liveId, this.visible, this.top);
+
+  final String liveId;
+  final bool visible;
+  final List<TopLiker> top;
+}
+
+class LiveTopLikersVisibility extends LiveRoomEvent {
+  const LiveTopLikersVisibility(this.liveId, this.visible);
+
+  final String liveId;
+  final bool visible;
 }
 
 class LiveConnectionChanged extends LiveRoomEvent {

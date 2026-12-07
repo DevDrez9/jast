@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../config/app_features.dart';
 import '../theme/app_spacing.dart';
 import '../widgets/primary_button.dart';
 import 'v4_providers.dart';
@@ -15,11 +16,13 @@ class StorePausedBanner extends StatelessWidget {
     return V4Notice(
       tone: V4Tone.warning,
       icon: Icons.pause_circle_outline,
-      text: 'Tu tienda está pausada. No aparece en Jast y no puedes vender hasta que pagues tu plan.',
-      action: PrimaryButton(
+      text: AppFeatures.paymentsEnabled
+          ? 'Tu tienda está pausada. No aparece en Jast y no puedes vender hasta que pagues tu plan.'
+          : 'Tu tienda está pausada. Contacta con soporte para reactivarla.',
+      action: AppFeatures.paymentsEnabled ? PrimaryButton(
         text: 'Pagar mi plan',
         onPressed: () => context.push('/subscriptions/mine'),
-      ),
+      ) : null,
     );
   }
 }

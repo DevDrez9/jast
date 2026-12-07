@@ -5,6 +5,7 @@ abstract interface class LiveRoomClient {
   void connect();
   Future<LiveCommentResult> sendComment(String text);
   void sendLikes(int count);
+  Future<String?> setTopLikersVisible(bool visible);
   Future<LiveCommentResult> report(String commentId, String reason);
   Future<LiveCommentResult> pinComment(String commentId);
   Future<LiveCommentResult> deleteComment(String commentId);

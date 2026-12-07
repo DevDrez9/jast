@@ -15,6 +15,9 @@ import '../../core/auth/auth_state.dart';
 import '../../core/config/app_env.dart';
 import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
+import '../../core/error/app_exception.dart';
+import '../../core/widgets/report_sheet.dart';
+import '../../core/widgets/user_block_actions.dart';
 import '../../core/providers/chat_provider.dart';
 import '../../core/realtime/realtime_events.dart';
 import '../../core/realtime/socket_service.dart';
@@ -55,6 +58,35 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   final ScrollController _scrollController = ScrollController();
   Timer? _handoffPoll;
   bool _offerBusy = false;
+  bool _moderationBusy = false;
+
+  Future<void> _moderateUser(String action, String? userId, bool blocked) async {
+    if (_moderationBusy) return;
+    if (userId == null || userId.isEmpty) {
+      showMissingModerationUser(context);
+      return;
+    }
+    setState(() => _moderationBusy = true);
+    try {
+      if (action == 'report-user') {
+        await showReportSheet(context, ref,
+            entityType: SupportEntityType.user, relatedEntityId: userId);
+        return;
+      }
+      final changed = await changeUserBlock(context, ref,
+          userId: userId, block: !blocked);
+      if (!changed || !mounted) return;
+      if (!blocked && ModalRoute.of(context)?.isCurrent == true) {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/chat');
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _moderationBusy = false);
+    }
+  }
 
   Future<void> _offerAction(Future<void> Function() action) async {
     if (_offerBusy) return;
@@ -69,6 +101,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 
   Future<void> _payOffer(SaleOfferDto offer) async {
+    if (!AppFeatures.paymentsEnabled) return;
     final intentId = await ref.read(saleOfferActionsProvider).pay(offer);
     if (!mounted) return;
     await context.push<void>('/checkout/payment', extra: PaymentArgs(intentId: intentId, chatId: widget.chatId));
@@ -116,6 +149,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     if (text.isEmpty) return;
     HapticFeedback.selectionClick();
     _messageController.clear();
+    await _sendText(text);
+  }
+
+  Future<void> _sendText(String text) async {
     final warning = await ref.read(chatSessionsProvider.notifier).sendMessage(widget.chatId, text);
     if (warning != null && mounted) {
       HapticFeedback.mediumImpact();
@@ -181,7 +218,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       if (!mounted || point == null) return;
       await ref.read(chatMessagesProvider.notifier).sendLocation(widget.chatId, point.lat, point.lng);
     } catch (error) {
-      if (mounted) v4Snack(context, error);
+      if (!mounted) return;
+      if (error is AppException && error.statusCode == 403 && !error.isStorePaused) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(chatBlockedMessage)),
+        );
+      } else {
+        v4Snack(context, error);
+      }
     } finally {
       if (mounted) setState(() => _sharingLocation = false);
     }
@@ -194,6 +238,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         (authState.activeRole == AppRole.seller || authState.activeRole == AppRole.storeManager);
     final chat = ref.watch(chatByIdProvider(widget.chatId));
     final messages = ref.watch(conversationMessagesProvider(widget.chatId));
+    final counterpartKind = chat?.myRole == ChatRole.seller ? MessageKind.buyer : MessageKind.seller;
+    final counterpartUserId = chat?.counterpartUserId ?? messages.reversed
+        .where((message) => !message.isMine && message.kind == counterpartKind)
+        .map((message) => message.senderId)
+        .whereType<String>()
+        .firstOrNull;
+    final blocks = counterpartUserId != null ? ref.watch(blockedUsersProvider) : null;
+    final blocked = blocks?.value?.any((user) => user.id == counterpartUserId) ?? false;
     final offers = chat?.productId == null ? null : ref.watch(chatOffersProvider(widget.chatId));
     final byOfferId = {for (final offer in offers?.value ?? const <SaleOfferDto>[]) offer.id: offer};
     final active = (offers?.value ?? [if (chat?.activeOffer != null) chat!.activeOffer!]).where(
@@ -288,16 +340,31 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ],
         ),
         actions: [
-          if (!isSeller)
+          if (!isSeller || chat != null)
             PopupMenuButton<String>(
               tooltip: 'Más opciones',
-              onSelected: (value) {
-                if (value == 'store' && chat != null) context.push('/store-profile/${chat.counterpartId}');
-                if (value == 'report') context.push('/support/report');
+              enabled: !_moderationBusy,
+              onSelected: (value) async {
+                if (value == 'store' && chat != null) {
+                  context.push('/store-profile/${chat.counterpartId}');
+                } else if (value == 'report') {
+                  context.push('/support/report');
+                } else {
+                  await _moderateUser(value, counterpartUserId, blocked);
+                }
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'store', child: Text('Ver tienda')),
-                PopupMenuItem(value: 'report', child: Text('Reportar un pedido')),
+              itemBuilder: (_) => [
+                if (!isSeller) ...const [
+                  PopupMenuItem(value: 'store', child: Text('Ver tienda')),
+                  PopupMenuItem(value: 'report', child: Text('Reportar un pedido')),
+                ],
+                if (chat != null && (counterpartUserId == null || counterpartUserId != Session.userId)) ...[
+                  const PopupMenuItem(value: 'report-user', child: Text('Reportar usuario')),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(blocked ? 'Desbloquear' : 'Bloquear usuario'),
+                  ),
+                ],
               ],
             ),
         ],
@@ -335,16 +402,25 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           if (!paused && chat?.productId != null && order?.isCoordinated != true)
             Padding(
               padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Text(handoffRole == HandoffRole.seller
+              child: Text(AppFeatures.paymentsEnabled && handoffRole == HandoffRole.seller
                   ? 'Crea la tarjeta de venta cuando acuerden el pedido'
                   : chatPurchaseNotice),
             ),
-          if (offers?.hasError == true && offers?.value == null)
+          if (!AppFeatures.paymentsEnabled &&
+              asStore && !paused && productId != null && orderId == null &&
+              !messages.any((message) => message.text == coordinatedSaleNotice))
+            TextButton(
+              onPressed: _offerBusy
+                  ? null
+                  : () => _offerAction(() => _sendText(coordinatedSaleNotice)),
+              child: const Text('Marcar venta coordinada'),
+            ),
+          if (AppFeatures.paymentsEnabled && offers?.hasError == true && offers?.value == null)
             TextButton(
               onPressed: () => ref.invalidate(chatOffersProvider(widget.chatId)),
               child: const Text('No se pudieron actualizar las tarjetas. Reintentar'),
             ),
-          if (asStore && !paused && (chat?.stage == ChatStage.consultaNueva || chat?.stage == ChatStage.porConcretar))
+          if (AppFeatures.paymentsEnabled && asStore && !paused && (chat?.stage == ChatStage.consultaNueva || chat?.stage == ChatStage.porConcretar))
             if (active?.status == SaleOfferStatus.pending)
               TextButton(
                 onPressed: _offerBusy ? null : () => _offerAction(
@@ -370,7 +446,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.xl),
                       child: Text(
-                        'Escribe tu consulta a $name. No compartas teléfonos, enlaces ni datos bancarios: esos mensajes se ocultan y suman una infracción (con 3 se suspende la cuenta). Paga siempre con QR dentro de Jast.',
+                        'Escribe tu consulta a $name. No compartas teléfonos, enlaces ni datos bancarios: esos mensajes se ocultan y suman una infracción (con 3 se suspende la cuenta). '
+                        '${AppFeatures.paymentsEnabled ? 'Paga siempre con QR dentro de Jast.' : ''}',
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium?.copyWith(color: AppColors.textTertiary),
                       ),
@@ -385,6 +462,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                       if (m.kind == MessageKind.saleOffer) {
                         final id = m.meta?['offerId'] ?? m.offer?.id;
                         final offer = byOfferId[id] ?? m.offer;
+                        if (!AppFeatures.paymentsEnabled) {
+                          return _Bubble(
+                            text: coordinatedSaleNotice,
+                            isMine: false,
+                            time: _time(m.sentAt),
+                            kind: MessageKind.system,
+                          );
+                        }
                         if (offer != null) {
                           return SaleOfferBubble(
                             offer: offer,
@@ -409,11 +494,15 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 padding: const EdgeInsets.all(AppSpacing.sm),
                 child: V4Notice(
                   tone: V4Tone.warning,
-                  text: 'Tu tienda está pausada: activa tu plan para responder.',
-                  action: TextButton(
-                    onPressed: () => context.push('/subscriptions/mine'),
-                    child: const Text('Mi plan'),
-                  ),
+                  text: AppFeatures.paymentsEnabled
+                      ? 'Tu tienda está pausada: activa tu plan para responder.'
+                      : 'Tu tienda está pausada. Contacta con soporte para reactivarla.',
+                  action: AppFeatures.paymentsEnabled
+                      ? TextButton(
+                          onPressed: () => context.push('/subscriptions/mine'),
+                          child: const Text('Mi plan'),
+                        )
+                      : null,
                 ),
               ),
             )

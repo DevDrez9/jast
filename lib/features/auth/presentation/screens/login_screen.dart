@@ -122,14 +122,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   children: [
                     Icon(Icons.circle, size: 8, color: AppColors.primary),
                     SizedBox(width: 4),
-                    Text('Comercio Oficial Bolivia', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    Text('Compra y vende en Bolivia', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               const Text('¡Hola de nuevo!', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
               const SizedBox(height: AppSpacing.sm),
-              const Text('Ingresa a Jast y accede a miles de ofertas y tiendas locales.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+              const Text('Ingresa a Jast y accede a las ofertas de tiendas locales.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
               const SizedBox(height: AppSpacing.xl),
 
               // Form Container

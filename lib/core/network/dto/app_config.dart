@@ -3,6 +3,7 @@ import '../../mock/fixtures/config_fixtures.dart';
 class AppConfigDto {
   AppConfigDto.fromJson(Map<String, dynamic> json)
       : marketplaceDirectBuy = json['marketplaceDirectBuy'] as bool? ?? false,
+        paymentsEnabled = json['paymentsEnabled'] as bool? ?? false,
         deliveryEnabled = json['deliveryEnabled'] as bool? ?? false,
         liveMinFollowers = json['liveMinFollowers'] as int? ?? 50,
         maxProductPrice = json['maxProductPrice'] as num? ?? 30000,
@@ -18,6 +19,7 @@ class AppConfigDto {
 
   static final defaults = AppConfigDto.fromJson(appConfigFixture);
   final bool marketplaceDirectBuy;
+  final bool paymentsEnabled;
   final bool deliveryEnabled;
   final int liveMinFollowers;
   final num maxProductPrice;

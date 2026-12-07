@@ -3,12 +3,13 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/app_colors.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../domain/live_room_event.dart';
 import 'live_gifts_panel.dart';
 import 'live_glass.dart';
+import 'live_like_icon.dart';
 
 class LiveEffects extends StatefulWidget {
   const LiveEffects({
@@ -17,31 +18,37 @@ class LiveEffects extends StatefulWidget {
     required this.consume,
     required this.likes,
     required this.panelWidth,
+    this.tapOrigins = const {},
   });
   final LiveGift? gift;
   final ValueChanged<String> consume;
   final int likes;
   final double panelWidth;
+  final Map<int, Offset> tapOrigins;
 
   @override
   State<LiveEffects> createState() => _LiveEffectsState();
 }
 
 class _LiveEffectsState extends State<LiveEffects> {
+  static const _flowerSize = 40.0;
   final _random = Random();
-  final _hearts = <int, double>{};
+  final _hearts = <int, ({double drift, Offset? origin})>{};
 
   @override
   void didUpdateWidget(LiveEffects oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (AppMotion.reduced(context)) return;
-    for (
-      var i = max(oldWidget.likes + 1, widget.likes - 11);
-      i <= widget.likes;
-      i++
-    ) {
-      if (_hearts.length >= 12) _hearts.remove(_hearts.keys.first);
-      _hearts[i] = (_random.nextDouble() - .65) * 70;
+    if (widget.likes <= oldWidget.likes || AppMotion.reduced(context)) return;
+    final box = context.findRenderObject() as RenderBox?;
+    for (var i = oldWidget.likes + 1; i <= widget.likes; i++) {
+      final tap = widget.tapOrigins[i];
+      _hearts[i] = (
+        drift: (_random.nextDouble() - .65) * 70,
+        origin: tap == null || box == null || !box.hasSize
+            ? null
+            : box.globalToLocal(tap) -
+                  const Offset(_flowerSize / 2, _flowerSize / 2),
+      );
     }
   }
 
@@ -52,7 +59,7 @@ class _LiveEffectsState extends State<LiveEffects> {
         builder: (context, constraints) => Stack(
           fit: StackFit.expand,
           children: [
-            if (widget.gift case final gift?)
+            if (widget.gift case final gift? when AppFeatures.liveGiftsEnabled)
               _GiftMoment(
                 key: ValueKey(gift.id),
                 gift: gift,
@@ -62,21 +69,22 @@ class _LiveEffectsState extends State<LiveEffects> {
               for (final heart in _hearts.entries)
                 Positioned(
                   key: ValueKey(heart.key),
-                  right: widget.panelWidth + AppSpacing.xl,
-                  bottom: 64,
+                  right: heart.value.origin == null
+                      ? widget.panelWidth + AppSpacing.xl
+                      : null,
+                  bottom: heart.value.origin == null ? 64 : null,
+                  left: heart.value.origin?.dx,
+                  top: heart.value.origin?.dy,
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0, end: 1),
                     duration: const Duration(milliseconds: 1100),
                     onEnd: () => setState(() => _hearts.remove(heart.key)),
-                    child: const Icon(
-                      Icons.favorite,
-                      color: AppColors.primaryOnDark,
-                    ),
+                    child: const LiveLikeFlower(size: _flowerSize),
                     builder: (_, value, child) => Opacity(
                       opacity: 1 - value,
                       child: Transform.translate(
                         offset: Offset(
-                          heart.value * value,
+                          heart.value.drift * value,
                           -constraints.maxHeight * .63 * value,
                         ),
                         child: child,

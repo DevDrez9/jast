@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_env.dart';
+import '../../../core/config/app_features.dart';
 import '../../../core/network/dto/lives.dart';
+import 'live_camera_filter.dart';
 import 'live_room_controller.dart';
+import 'live_room_options.dart';
 
 final livePublisherProvider = Provider.autoDispose
     .family<LivePublisherController, String>((ref, id) {
@@ -55,10 +59,55 @@ class LivePublisherController extends ChangeNotifier {
   bool _micRequested = true;
   bool _disposed = false;
   String? _error;
+  SharedPreferences? _filterPreferences;
+  LiveCameraFilter _filter = LiveCameraFilter.normal;
 
   LocalVideoTrack? get track => _track ?? _preview;
+
+  /// La vista previa local se puede renderizar antes de publicar en LiveKit.
+  bool get isPublishingVideo =>
+      _mock ||
+      (_track != null && _room?.connectionState == ConnectionState.connected);
   bool get reconnecting => _reconnecting;
   bool get signalLost => _signalLost;
+  LiveCameraFilter get filter => _filter;
+  LiveCameraFilterProcessor? get _filterProcessor => switch (track?.processor) {
+    final LiveCameraFilterProcessor processor => processor,
+    _ => null,
+  };
+  bool get canFilter => _filterProcessor?.available ?? false;
+
+  Future<CameraCaptureOptions> _captureOptions() async {
+    final defaults = livePublisherRoomOptions.defaultCameraCaptureOptions;
+    LiveCameraFilterProcessor? processor;
+    if (AppFeatures.liveFiltersEnabled &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        final preferences = await SharedPreferences.getInstance();
+        _filterPreferences = preferences;
+        _filter = LiveCameraFilter.read(preferences);
+      } catch (_) {
+        _filterPreferences = null;
+      }
+      processor = LiveCameraFilterProcessor(_filter);
+    }
+    return CameraCaptureOptions(
+      params: defaults.params,
+      cameraPosition: _position,
+      processor: processor,
+    );
+  }
+
+  Future<void> setFilter(LiveCameraFilter filter) => _enqueue(() async {
+    final processor = _filterProcessor;
+    if (processor == null || !await processor.setFilter(filter)) return;
+    _filter = filter;
+    if (!_disposed) notifyListeners();
+    final preferences = _filterPreferences;
+    if (preferences != null) await filter.save(preferences);
+  });
 
   /// Abre la cámara local y verifica el permiso del micrófono sin publicar.
   Future<bool> prepare() async {
@@ -67,7 +116,7 @@ class LivePublisherController extends ChangeNotifier {
       _error = null;
       try {
         _preview ??= await LocalVideoTrack.createCameraTrack(
-          CameraCaptureOptions(cameraPosition: _position),
+          await _captureOptions(),
         );
       } catch (_) {
         _error = 'Permite el acceso a la cámara para ver la vista previa.';
@@ -125,7 +174,7 @@ class LivePublisherController extends ChangeNotifier {
       final url = media?.url;
       if (url == null || url.isEmpty || media!.token.isEmpty) return;
 
-      final room = _room = Room();
+      final room = _room = Room(roomOptions: livePublisherRoomOptions);
       room.addListener(_syncConnection);
       try {
         await room.connect(url, media.token);
@@ -134,7 +183,7 @@ class LivePublisherController extends ChangeNotifier {
         if (participant == null) throw StateError('No hay participante local');
         final camera = await participant.setCameraEnabled(
           true,
-          cameraCaptureOptions: CameraCaptureOptions(cameraPosition: _position),
+          cameraCaptureOptions: await _captureOptions(),
         );
         if (_disposed || !identical(_media, media)) return;
         final track = camera?.track;
@@ -147,6 +196,7 @@ class LivePublisherController extends ChangeNotifier {
           throw StateError('El micrófono no está disponible');
         }
         _track = track;
+        _signalLost = room.connectionState == ConnectionState.disconnected;
         _isMicOn = _micRequested;
         notifyListeners();
       } catch (_) {

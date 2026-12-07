@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +28,8 @@ import 'product_form_screen.dart';
 import '../../../lives/presentation/seller/seller_live_access.dart';
 import '../../../../core/providers/store_provider.dart';
 import '../../../../core/providers/seller_onboarding_provider.dart';
+import '../../../../core/providers/share_provider.dart';
+import '../../../../core/widgets/share_store_sheet.dart';
 import '../widgets/seller_onboarding_card.dart';
 import '../../../../core/widgets/app_drawer.dart';
 
@@ -41,14 +44,20 @@ class MyProductsScreen extends ConsumerWidget {
     final readiness = ref.read(sellerReadinessProvider);
     final blocker = readiness.publishBlocker;
     if (blocker == null) return false;
+    final needsProfile = !AppFeatures.paymentsEnabled && readiness.kycApproved;
+    final (label, route) = needsProfile
+        ? ('Completar perfil', '/store/profile')
+        : readiness.kycApproved
+        ? ('Agregar cuenta', '/store/bank-details')
+        : ('Verificar', '/auth/kyc');
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(blocker),
           action: SnackBarAction(
-            label: readiness.kycApproved ? 'Agregar cuenta' : 'Verificar',
-            onPressed: () => context.push(readiness.kycApproved ? '/store/bank-details' : '/auth/kyc'),
+            label: label,
+            onPressed: () => context.push(route),
           ),
         ),
       );
@@ -67,7 +76,7 @@ class MyProductsScreen extends ConsumerWidget {
         ..showSnackBar(
           SnackBar(
             content: Text('Tu plan ${tier.label} permite $limit publicaciones activas.'),
-            action: SnackBarAction(label: 'Mejorar plan', onPressed: () => context.push('/subscriptions/plans')),
+            action: AppFeatures.paymentsEnabled ? SnackBarAction(label: 'Mejorar plan', onPressed: () => context.push('/subscriptions/plans')) : null,
           ),
         );
       return;
@@ -86,7 +95,7 @@ class MyProductsScreen extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     // `costPrice` / `unitProfit` / `marginPercent` (GET /products/mine): solo el dueño.
     final paused = ref.watch(storePausedProvider);
-    final canSeeProfit = ref.watch(canSeeProfitProvider);
+    final canSeeProfit = AppFeatures.paymentsEnabled && ref.watch(canSeeProfitProvider);
     const pausedBanner = Padding(
       padding: EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.margin, AppSpacing.margin, 0),
       child: StorePausedBanner(),
@@ -97,11 +106,31 @@ class MyProductsScreen extends ConsumerWidget {
     // Menú ☰ solo en la pestaña (en /store/products se ve «atrás»).
     final isTab = GoRouterState.of(context).uri.path == '/store';
     final auth = ref.watch(authProvider);
-    final showLives = isTab &&
+    final showLives = AppFeatures.livesEnabled && isTab &&
         auth is AuthAuthenticated &&
         auth.isSeller &&
         auth.activeRole == AppRole.seller;
     final livesAccess = showLives ? const SellerLiveAccess() : null;
+    final sellerId = CatalogMockData.currentSellerId;
+    final canShare = isTab && sellerId.isNotEmpty &&
+        auth is AuthAuthenticated && auth.activeRole == AppRole.seller &&
+        ref.watch(shareLinkProvider((productId: null, sellerId: sellerId))) != null;
+    final profile = canShare ? ref.watch(storeProfileProvider) : null;
+    final shareStoreButton = profile == null
+        ? null
+        : Center(
+            child: OutlinedButton.icon(
+              onPressed: () => showShareStoreSheet(
+                context,
+                ref,
+                sellerId: sellerId,
+                storeName: profile.storeName,
+                logoUrl: profile.logoUrl,
+              ),
+              icon: const Icon(Icons.share_outlined),
+              label: const Text('Compartir mi tienda'),
+            ),
+          );
     return Scaffold(
       drawer: isTab ? const AppDrawer() : null,
       appBar: AppBar(
@@ -136,6 +165,7 @@ class MyProductsScreen extends ConsumerWidget {
               children: [
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),
                 EmptyState(
                   icon: Icons.inventory_2_outlined,
@@ -153,6 +183,7 @@ class MyProductsScreen extends ConsumerWidget {
               children: [
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.margin, AppSpacing.margin, AppSpacing.sm),
@@ -212,10 +243,10 @@ class MyProductsScreen extends ConsumerWidget {
                                   ..showSnackBar(
                                     SnackBar(
                                       content: Text('Tu plan ${tier.label} permite $limit publicaciones activas.'),
-                                      action: SnackBarAction(
+                                      action: AppFeatures.paymentsEnabled ? SnackBarAction(
                                         label: 'Mejorar plan',
                                         onPressed: () => context.push('/subscriptions/plans'),
-                                      ),
+                                      ) : null,
                                     ),
                                   );
                                 return;

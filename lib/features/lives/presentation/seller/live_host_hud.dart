@@ -5,9 +5,35 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../application/live_publisher_controller.dart';
+import '../widgets/live_camera_filter_selector.dart';
 import '../widgets/live_chat.dart';
 import '../widgets/live_glass.dart';
+import '../widgets/live_like_icon.dart';
+import '../widgets/live_room_header.dart' show liveCount;
 import 'seller_live_widgets.dart';
+
+class LiveHostFilterControl extends StatelessWidget {
+  const LiveHostFilterControl(this.publisher, {super.key});
+
+  final LivePublisherController publisher;
+
+  @override
+  Widget build(BuildContext context) => LiveHostControl(
+    Icons.filter_alt_outlined,
+    'Filtros',
+    () => showModalBottomSheet<void>(
+      context: context,
+      barrierColor: Colors.transparent,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: LiveCameraFilterSelector(publisher: publisher),
+        ),
+      ),
+    ),
+  );
+}
 
 class LiveHostPill extends StatelessWidget {
   const LiveHostPill({super.key, required this.child});
@@ -22,6 +48,24 @@ class LiveHostPill extends StatelessWidget {
         vertical: AppSpacing.xs,
       ),
       child: child,
+    ),
+  );
+}
+
+class LiveHostLikes extends StatelessWidget {
+  const LiveHostLikes({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => LiveHostPill(
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const LiveLikeFlower(size: 18),
+        const SizedBox(width: AppSpacing.xs),
+        Text(liveCount(count), semanticsLabel: '$count me gusta'),
+      ],
     ),
   );
 }

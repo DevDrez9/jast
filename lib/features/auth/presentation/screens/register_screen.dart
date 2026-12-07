@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../core/utils/legal_links.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../../core/widgets/custom_text_input.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -24,6 +26,7 @@ class RegisterScreen extends ConsumerStatefulWidget {
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _quieroVender = false;
   bool _termsCheck = false;
+  bool _privacyCheck = false;
   bool _submitting = false;
   final _formKey = GlobalKey<FormState>();
   bool _validateOnInteraction = false;
@@ -43,7 +46,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
-  /// POST /auth/register (mock): email, phone, password y `ci` opcional.
+  /// Registro con aceptación de términos y privacidad y `ci` opcional.
   /// Devuelve la sesión directamente. Con `ci` la cuenta ya es vendedora
   /// (tienda provisional, KYC sin verificar) y sigue el onboarding:
   /// perfil de tienda → KYC → cuenta bancaria.
@@ -51,6 +54,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     if (!_termsCheck) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Debes aceptar los términos y condiciones')),
+      );
+      return;
+    }
+    if (!_privacyCheck) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Debes aceptar la política de privacidad')),
       );
       return;
     }
@@ -62,6 +71,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           email: _emailController.text.trim(),
           phone: '+591${_phoneController.text.trim()}',
           password: _passwordController.text,
+          acceptTerms: _termsCheck,
+          acceptPrivacy: _privacyCheck,
           ci: _quieroVender ? _ciController.text.trim() : null,
         );
     // El router redirige: comprador → /home, vendedor nuevo → /store/profile.
@@ -70,6 +81,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     // 409: "El correo electrónico, celular o carnet de identidad ya están registrados".
     if (error != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
+
+  Widget _legalLink(BuildContext context, LegalLink link, {String? label}) => Semantics(
+    link: true,
+    child: InkWell(
+      onTap: () => link.open(context),
+      child: Text(label ?? link.label, style: const TextStyle(
+        fontSize: 11,
+        color: AppColors.primary,
+        decoration: TextDecoration.underline,
+      )),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +142,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: AppSpacing.sm),
                 const Text('Crea tu cuenta en Jast', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
                 const SizedBox(height: 4),
-                const Text('Compra con pago QR protegido y entrega de Jast, o abre tu tienda y vende en toda Bolivia.', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                const Text(
+                  AppFeatures.paymentsEnabled
+                      ? 'Compra con pago QR protegido y entrega de Jast, o abre tu tienda y vende en toda Bolivia.'
+                      : 'Encuentra productos de tiendas de toda Bolivia, conversa con el vendedor y coordina la entrega por chat, o abre tu tienda y vende.',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                ),
                 
                 const SizedBox(height: AppSpacing.lg),
                 // Banner
@@ -134,8 +162,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Compra protegida', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            Text('Tu pago queda en custodia hasta que recibes el pedido', style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                            Text(
+                              AppFeatures.paymentsEnabled
+                                  ? 'Compra protegida'
+                                  : 'Vendedores verificados',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            Text(
+                              AppFeatures.paymentsEnabled
+                                  ? 'Tu pago queda en custodia hasta que recibes el pedido'
+                                  : 'Las tiendas verifican su identidad antes de vender',
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                            ),
                           ],
                         ),
                       )
@@ -261,7 +299,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                     ),
                                   ],
                                 ),
-                                const Text('Habilita tu tienda, publica tu catálogo y cobra por QR: Jast te paga al confirmarse la entrega.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                                const Text(
+                                  AppFeatures.paymentsEnabled
+                                      ? 'Habilita tu tienda, publica tu catálogo y cobra por QR: Jast te paga al confirmarse la entrega.'
+                                      : 'Habilita tu tienda, publica tu catálogo, haz lives y atiende a tus compradores por chat.',
+                                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
                               ],
                             ),
                           ),
@@ -292,7 +335,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               ),
                               const Padding(
                                 padding: EdgeInsets.only(top: 4),
-                                child: Text('Después configurarás tu tienda (nombre, ciudad), verificarás tu carnet y agregarás tu cuenta bancaria.', style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                child: Text(
+                                  AppFeatures.paymentsEnabled
+                                      ? 'Después configurarás tu tienda (nombre, ciudad), verificarás tu carnet y agregarás tu cuenta bancaria.'
+                                      : 'Después configurarás tu tienda (nombre, ciudad) y verificarás tu carnet.',
+                                  style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
+                                ),
                               ),
                             ],
                           ),
@@ -303,17 +351,58 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
 
-                // Terms
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(
                       width: 24, height: 24,
-                      child: Checkbox(value: _termsCheck, activeColor: AppColors.primary, onChanged: (v) => setState(() => _termsCheck = v ?? false)),
+                      child: Checkbox(
+                        key: const ValueKey('register-terms-checkbox'),
+                        value: _termsCheck,
+                        activeColor: AppColors.primary,
+                        onChanged: (value) => setState(() => _termsCheck = value ?? false),
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text('Acepto los Términos y Condiciones, las Políticas de Privacidad y la cobertura de Protección al Comprador Jast en todo el territorio boliviano.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          const TextSpan(text: 'Acepto los '),
+                          WidgetSpan(
+                            child: _legalLink(
+                              context,
+                              LegalLink.terms,
+                              label: 'Términos y condiciones',
+                            ),
+                          ),
+                        ]),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 24, height: 24,
+                      child: Checkbox(
+                        key: const ValueKey('register-privacy-checkbox'),
+                        value: _privacyCheck,
+                        activeColor: AppColors.primary,
+                        onChanged: (value) => setState(() => _privacyCheck = value ?? false),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          const TextSpan(text: 'Acepto la '),
+                          WidgetSpan(child: _legalLink(context, LegalLink.privacy)),
+                        ]),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      ),
                     ),
                   ],
                 ),
@@ -365,8 +454,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Pago seguro con QR', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            Text('Desde la app de tu banco, con un solo QR por compra', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                            Text(
+                              AppFeatures.paymentsEnabled
+                                  ? 'Pago seguro con QR'
+                                  : 'Coordina por chat',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            Text(
+                              AppFeatures.paymentsEnabled
+                                  ? 'Desde la app de tu banco, con un solo QR por compra'
+                                  : 'Acuerda el pago y la entrega directamente con el vendedor',
+                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                            ),
                           ],
                         ),
                       ),

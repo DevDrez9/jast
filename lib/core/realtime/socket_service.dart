@@ -6,6 +6,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../features/catalog/presentation/models/catalog_mock_data.dart';
 import '../auth/auth_provider.dart';
 import '../config/app_env.dart';
+import '../config/app_features.dart';
 import '../constants/app_enums.dart';
 import '../constants/enum_codec.dart';
 import '../network/api/rider_runs_api.dart';
@@ -26,7 +27,8 @@ extension SocketStatusX on SocketStatus {
   String get label => switch (this) {
         SocketStatus.off => 'Sin sesión',
         SocketStatus.connecting => 'Conectando…',
-        SocketStatus.connected => 'Chat, pagos y envíos en vivo',
+        SocketStatus.connected => 'Chat${AppFeatures.paymentsEnabled ? ', pagos' : ''}'
+            '${AppFeatures.deliveryAvailable ? ' y envíos' : ''} en vivo',
         SocketStatus.disconnected => 'Desconectado: se usa el respaldo por consulta',
         SocketStatus.error => 'No se pudo conectar: se usa el respaldo por consulta',
       };
@@ -363,7 +365,10 @@ class SocketService extends Notifier<SocketStatus> {
 
   void _onError(dynamic data) {
     if (!ref.mounted) return;
-    final text = data is String ? data : asString(asJson(data)['message'], data?.toString() ?? '');
+    final json = asJson(data);
+    final text = asInt(json['statusCode']) == 403 && json['code'] != 'STORE_PAUSED'
+        ? chatBlockedMessage
+        : data is String ? data : asString(json['message'], data?.toString() ?? '');
     if (text.isEmpty) return;
     if (text.contains('suspendida por infracciones')) {
       _close();

@@ -12,52 +12,67 @@ import 'store_provider.dart';
 /// 1. Perfil de tienda (`PATCH /stores/profile`), con recojo si hay delivery.
 ///    Sin recojo se puede publicar, pero el checkout falla.
 /// 2. KYC aprobado por un ADMIN (`POST /auth/kyc/upload` → `APPROVED`).
-/// 3. Cuenta bancaria (`PATCH /stores/bank-details`).
+/// 3. Cuenta bancaria si están habilitados los pagos.
 class SellerReadiness {
   const SellerReadiness({
     required this.profileDone,
     required this.kycStatus,
     required this.hasBankAccount,
     this.hasPickupAddress = true,
+    this.deliveryEnabled = AppFeatures.deliveryAvailable,
   });
 
   final bool profileDone;
 
   /// Dirección de recojo configurada (la exige el checkout).
   final bool hasPickupAddress;
+  final bool deliveryEnabled;
   final KycStatus kycStatus;
   final bool hasBankAccount;
 
   bool get kycApproved => kycStatus == KycStatus.approved;
 
   /// Requisitos del backend para publicar o reactivar productos.
-  bool get canPublish => kycApproved && hasBankAccount;
+  bool get canPublish => publishBlocker == null;
 
-  bool get isComplete => profileDone && hasPickupAddress && canPublish;
+  bool get storeSetupDone => profileDone && (!deliveryEnabled || hasPickupAddress);
 
-  int get totalSteps => 3;
+  bool get isComplete => storeSetupDone && canPublish;
 
-  int get doneSteps => [profileDone && hasPickupAddress, kycApproved, hasBankAccount].where((d) => d).length;
+  int get totalSteps => AppFeatures.paymentsEnabled ? 3 : 2;
+
+  int get doneSteps => [
+    storeSetupDone,
+    kycApproved,
+    if (AppFeatures.paymentsEnabled) hasBankAccount,
+  ].where((done) => done).length;
 
   /// Aviso para la tienda: sin recojo nadie puede comprarle.
   String? get checkoutBlocker =>
-      hasPickupAddress ? null : 'Configura tu ubicación de recojo (zona y punto en el mapa): sin ella los compradores no pueden pagar tus productos.';
+      !deliveryEnabled || hasPickupAddress ? null : 'Configura tu ubicación de recojo (zona y punto en el mapa): sin ella los compradores no pueden pagar tus productos.';
 
-  /// Mensaje exacto del backend (400) cuando falta un requisito, o null.
+  /// Mensaje para el vendedor cuando falta un requisito de publicación.
   String? get publishBlocker {
     if (!kycApproved) return 'Debes tener el KYC aprobado antes de publicar productos.';
-    if (!hasBankAccount) return 'Debes configurar una cuenta bancaria antes de publicar productos.';
+    if (!AppFeatures.paymentsEnabled && !profileDone) {
+      return 'Debes completar el perfil de tu tienda antes de publicar productos.';
+    }
+    if (AppFeatures.paymentsEnabled && !hasBankAccount) {
+      return 'Debes configurar una cuenta bancaria antes de publicar productos.';
+    }
     return null;
   }
 }
 
 final sellerReadinessProvider = Provider<SellerReadiness>((ref) {
   final auth = ref.watch(authProvider);
+  final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
   return SellerReadiness(
     profileDone: !ref.watch(storeProfileProvider).isProvisional,
     kycStatus: auth is AuthAuthenticated ? auth.kycStatus : KycStatus.unverified,
     hasBankAccount: ref.watch(hasBankAccountProvider),
-    hasPickupAddress: !ref.watch(AppFeatures.deliveryEnabled) ||
+    deliveryEnabled: deliveryEnabled,
+    hasPickupAddress: deliveryEnabled &&
         (ref.watch(storePickupProvider(CatalogMockData.currentSellerId))?.hasLocation ?? false),
   );
 });

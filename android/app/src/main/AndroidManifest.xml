@@ -1,8 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Backend JOTA (API REST + Socket.IO). Sin esto la app de release no
          tiene red (en debug lo agrega el manifest de debug). -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- v4: escanear QR de etiquetas/entregas y GPS del repartidor en ruta. -->
+    <!-- Cámara para publicaciones, identidad y lives. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Audio y conectividad durante los lives. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -12,20 +13,21 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!-- GPS del repartidor con la pantalla apagada: servicio en primer plano
-         con notificación fija (geolocator, Android 14 exige el tipo location). -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <!-- Excluir el permiso de ubicación en primer plano aportado por plugins. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" tools:node="remove"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- Guardar el QR de pago en la galería (paquete gal; solo Android ≤ 10). -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <!-- Guardar el QR de pago en la galería (paquete gal; solo Android ≤ 9). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" tools:replace="android:maxSdkVersion"/>
     <application
         android:label="Jast"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
-        android:requestLegacyExternalStorage="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Geolocator enlaza el servicio al cargar el plugin. Conserva el
+             enlace y quita el tipo que permite promoverlo a ubicación en primer plano. -->
+        <service android:name="com.baseflow.geolocator.GeolocatorLocationService"
+            tools:remove="android:foregroundServiceType"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -52,6 +54,15 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="jast" android:host="open"/>
+            </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="api.buyjastsell.app"/>
+                <data android:pathPrefix="/t/"/>
+                <data android:pathPrefix="/p/"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

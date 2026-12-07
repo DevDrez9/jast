@@ -1,17 +1,19 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/auth/auth_provider.dart';
 import '../../../core/auth/auth_state.dart';
+import '../../../core/config/app_features.dart';
 import '../../../core/config/app_env.dart';
 import '../../../core/mock/mock_seeds.dart';
 import '../../../core/network/api/live_media_api.dart';
 import '../../../core/network/api/lives_api.dart';
 import '../../../core/network/api_call.dart';
-import '../../../core/network/dto/lives.dart';
+import '../../../core/network/dto/dto.dart';
 import '../../../core/providers/orders_provider.dart';
 import '../data/mock_live_room.dart';
 import '../data/socket_live_room_client.dart';
@@ -32,12 +34,20 @@ final liveRoomProvider = StateNotifierProvider.autoDispose
       }
       final detail = ref.read(liveDetailProvider(id).future);
       void Function()? releasePublishing;
+      void Function()? releaseLikes;
       final controller = LiveRoomController(ref, id, detail, (active) {
         if (active) {
           releasePublishing ??= ref.keepAlive().close;
         } else {
           releasePublishing?.call();
           releasePublishing = null;
+        }
+      }, onLikesPending: (pending) {
+        if (pending) {
+          releaseLikes ??= ref.keepAlive().close;
+        } else {
+          releaseLikes?.call();
+          releaseLikes = null;
         }
       });
       if (AppEnv.useMock) {
@@ -54,8 +64,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     this._ref,
     this.liveId,
     Future<LiveDetailDto> detail,
-    this._keepPublishing,
-  ) : super(initialLiveRoomState) {
+    this._keepPublishing, {
+    void Function(bool)? onLikesPending,
+  }) : _onLikesPending = onLikesPending,
+       super(initialLiveRoomState) {
     ready = _open(detail);
   }
 
@@ -63,6 +75,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   final Ref _ref;
   final String liveId;
   final void Function(bool) _keepPublishing;
+  final void Function(bool)? _onLikesPending;
   bool _starting = false;
   int _mockPeak = 0;
   int _mockComments = 0;
@@ -73,6 +86,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   bool _interactionAllowed = false;
   int _mediaRevision = 0;
   int _pinRevision = 0;
+  int _topVisibilityRevision = 0;
+  bool _changingTopVisibility = false;
   final _shownGiftIds = <String>{};
   final _recentGifts = <LiveGift>[];
   List<LiveGift> get recentGifts => List.unmodifiable(_recentGifts);
@@ -184,7 +199,13 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
       } else {
         final access = await _getAccess();
         if (mounted && !state.ended) {
-          _connect(SocketLiveRoomClient(access, refreshAccess: _getAccess));
+          _connect(
+            SocketLiveRoomClient(
+              access,
+              refreshAccess: _getAccess,
+              onLikesPending: _onLikesPending,
+            ),
+          );
         }
       }
     } catch (error) {
@@ -237,15 +258,17 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
 
   void _connect(LiveRoomClient client) {
     _client = client;
-    _subscription = client.events.listen(_onEvent);
+    _subscription = client.events.listen(handleRoomEvent);
     client.connect();
   }
 
-  void _onEvent(LiveRoomEvent event) {
+  @visibleForTesting
+  void handleRoomEvent(LiveRoomEvent event) {
     if (!mounted || state.ended || state.kicked) return;
     switch (event) {
       case LiveSnapshot():
         if (event.liveId != liveId) return;
+        _topVisibilityRevision++;
         final media = event.media;
         final hasMedia =
             media != null &&
@@ -255,6 +278,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           streamStatus: event.status,
           viewerCount: event.viewerCount,
           likesCount: event.likesCount,
+          topLikersVisible: event.topLikersVisible,
+          topLikers: state.isOwner || event.topLikersVisible
+              ? event.topLikers
+              : const [],
           comments: event.comments,
           pinnedComment: () => event.pinnedComment,
           canInteract: _interactionAllowed,
@@ -297,12 +324,27 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
         state = state.copyWith(pinnedComment: () => event.comment);
       case LiveLikes():
         state = state.copyWith(likesCount: event.likesCount);
+      case LiveTopLikers():
+        if (event.liveId != liveId) return;
+        _topVisibilityRevision++;
+        state = state.copyWith(
+          topLikersVisible: event.visible,
+          topLikers: state.isOwner || event.visible ? event.top : const [],
+        );
+      case LiveTopLikersVisibility():
+        if (event.liveId != liveId) return;
+        _topVisibilityRevision++;
+        state = state.copyWith(
+          topLikersVisible: event.visible,
+          topLikers: !state.isOwner && !event.visible ? const [] : null,
+        );
       case LiveViewers():
         if (AppEnv.useMock && state.isOwner) {
           _mockPeak = max(_mockPeak, event.viewerCount);
         }
         state = state.copyWith(viewerCount: event.viewerCount);
       case LiveGiftSent():
+        if (!AppFeatures.liveGiftsEnabled) break;
         if (state.isOwner && !_shownGiftIds.contains(event.gift.id)) {
           if (AppEnv.useMock) {
             _ref.read(sellerLiveMockProvider).recordGift(liveId, event.gift);
@@ -448,6 +490,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     if (state.ended || state.kicked || !state.canInteract) {
       return 'No puedes enviar regalos en este live';
     }
+    if (!AppFeatures.liveGiftsEnabled) return 'Los regalos en lives están desactivados.';
     if (quantity < 1 || quantity > 99) {
       return 'La cantidad debe estar entre 1 y 99';
     }
@@ -523,6 +566,27 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
+  Future<String?> setTopLikersVisible(bool visible) async {
+    final client = _client;
+    if (!_canManage || client == null) return 'No puedes administrar este live';
+    if (_changingTopVisibility) return 'Ya hay un cambio de visibilidad en curso';
+    _changingTopVisibility = true;
+    final revision = _topVisibilityRevision;
+    try {
+      final error = await client.setTopLikersVisible(visible);
+      if (error == null &&
+          mounted &&
+          _canManage &&
+          identical(client, _client) &&
+          revision == _topVisibilityRevision) {
+        state = state.copyWith(topLikersVisible: visible);
+      }
+      return error;
+    } finally {
+      _changingTopVisibility = false;
+    }
+  }
+
   Future<String?> pinProduct(String productId) => _pin(productId);
   Future<String?> unpin() => _pin(null);
 
@@ -593,6 +657,11 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
       state = state.copyWith(detail: detail, playbackUrl: detail.playbackUrl);
       _finish(detail.endedReason ?? state.endedReason ?? 'MANUAL');
     });
+  }
+
+  void applyCatalog(LiveDetailDto live) {
+    if (!mounted || !_canManage) return;
+    state = state.copyWith(detail: live, catalog: live.products);
   }
 
   void applyMockCatalog(LiveDetailDto live) {
@@ -678,7 +747,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
         ),
         'likesCount': state.likesCount,
         'commentsCount': detail.commentsCount + _mockComments,
-        'giftsCoins': mock.summary(liveId).coins,
+        if (AppFeatures.liveGiftsEnabled) 'giftsCoins': mock.summary(liveId).coins,
         'endedReason': reason,
         'products': [
           for (final product in state.catalog)
@@ -701,8 +770,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     if (owner) {
       _ref.invalidate(myLivesProvider);
       _ref.invalidate(liveDetailProvider(liveId));
-      _ref.invalidate(liveEarningsProvider);
-      _ref.invalidate(giftSummaryProvider(liveId));
+      if (AppFeatures.liveGiftsEnabled) {
+        _ref.invalidate(liveEarningsProvider);
+        _ref.invalidate(giftSummaryProvider(liveId));
+      }
     }
     if (AppEnv.useApi && !kicked && state.detail?.status != 'ENDED') {
       unawaited(_loadFinalDetail());

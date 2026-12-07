@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/auth/auth_state.dart';
 
@@ -33,25 +32,18 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     context.go('/home');
   }
 
+  // Igual que la pantalla nativa (flutter_native_splash): fondo negro y el
+  // logo a 192 dp, para que el paso de una a otra no se note.
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      backgroundColor: AppColors.primary,
+      backgroundColor: Colors.black,
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.storefront, size: 80, color: AppColors.textInverse),
-            SizedBox(height: 16),
-            Text(
-              'Jast',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: AppColors.surface,
-              ),
-            ),
-          ],
+        child: Image(
+          image: AssetImage('assets/branding/splash_logo.png'),
+          width: 192,
+          height: 192,
+          semanticLabel: 'Jast',
         ),
       ),
     );

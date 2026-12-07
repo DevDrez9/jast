@@ -1,124 +1,170 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/auth_state.dart';
+import '../../../../core/config/app_features.dart';
+import '../../../../core/constants/app_enums.dart';
+import '../../../../core/providers/seller_onboarding_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/widgets/jota_pressable.dart';
-import '../../../../core/providers/seller_onboarding_provider.dart';
+import '../../../../core/widgets/sell_on_jast.dart';
 
-/// Upgrade de rol: vender (POST /users/upgrade-to-seller). Los
-/// repartidores (rol DELIVERY) los crea el admin, no hay auto-registro.
-class SellerCourierSignupScreen extends ConsumerWidget {
+class SellerCourierSignupScreen extends ConsumerStatefulWidget {
   const SellerCourierSignupScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SellerCourierSignupScreen> createState() =>
+      _SellerCourierSignupScreenState();
+}
+
+class _SellerCourierSignupScreenState
+    extends ConsumerState<SellerCourierSignupScreen> {
+  bool _upgrading = false;
+
+  Future<void> _startSelling() async {
+    final auth = ref.read(authProvider.notifier);
+    setState(() => _upgrading = true);
+    final error = await auth.upgradeToSeller();
+    if (!mounted) return;
+    setState(() => _upgrading = false);
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    final user = ref.read(authProvider);
+    if (user is! AuthAuthenticated || !user.isSeller) return;
+    auth.setRole(AppRole.seller);
+    context.push('/store/profile');
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final isSeller = auth is AuthAuthenticated && auth.isSeller;
-    final readiness = ref.watch(sellerReadinessProvider);
+    final readiness = isSeller ? ref.watch(sellerReadinessProvider) : null;
+    final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
     final textTheme = Theme.of(context).textTheme;
+
+    final (label, route) = switch (readiness) {
+      SellerReadiness(isComplete: true) => ('Ir a mi tienda', '/store'),
+      SellerReadiness(storeSetupDone: false) => (
+        'Completar perfil de la tienda',
+        '/store/profile',
+      ),
+      SellerReadiness(kycApproved: false) => (
+        'Verificar identidad',
+        '/auth/kyc',
+      ),
+      SellerReadiness() => ('Agregar cuenta bancaria', '/store/bank-details'),
+      null => ('Empezar a vender', null),
+    };
 
     return Scaffold(
       appBar: AppBar(title: const Text('Vender en Jast')),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.margin),
         children: [
-          Text('¿Cómo quieres participar en Jast?', style: textTheme.headlineLarge),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Puedes comprar y vender con la misma cuenta.',
-            style: textTheme.bodyLarge?.copyWith(color: AppColors.textTertiary),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            decoration: BoxDecoration(
+              color: AppColors.primaryDark,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.storefront_outlined,
+                  size: 40,
+                  color: Colors.white,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Abre tu tienda en Jast',
+                  style: textTheme.headlineMedium?.copyWith(
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  sellerInvitationDescription,
+                  style: textTheme.bodyLarge?.copyWith(color: Colors.white),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.xl),
-          _RoleOption(
-            icon: Icons.storefront_outlined,
-            title: isSeller ? 'Ya eres vendedor' : 'Quiero vender',
-            description: isSeller
-                ? (readiness.isComplete
-                    ? 'Tu tienda está activa.'
-                    : 'Completa tu tienda: ${readiness.doneSteps} de ${readiness.totalSteps} pasos (perfil y recojo, identidad, cuenta bancaria).')
-                : 'Publica tu catálogo y cobra por QR. Jast recoge y entrega tus pedidos. Pasos: perfil y dirección de recojo, verificar tu carnet y cuenta bancaria.',
-            onTap: () async {
-              // POST /users/upgrade-to-seller → tienda provisional → onboarding.
-              if (!isSeller) {
-                final error = await ref.read(authProvider.notifier).upgradeToSeller();
-                if (!context.mounted) return;
-                if (error != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-                  return;
-                }
-                context.push('/store/profile');
-                return;
-              }
-              if (readiness.isComplete) {
-                context.go('/store');
-              } else if (!readiness.profileDone || !readiness.hasPickupAddress) {
-                context.push('/store/profile');
-              } else if (!readiness.kycApproved) {
-                context.push('/auth/kyc');
-              } else {
-                context.push('/store/bank-details');
-              }
-            },
+          const SizedBox(height: AppSpacing.lg),
+          _SignupStep(
+            number: 1,
+            title: 'Perfil de la tienda',
+            description: deliveryEnabled
+                ? 'Elige un nombre y registra tu ubicación de recojo.'
+                : 'Elige un nombre y la ciudad de tu tienda.',
           ),
-          // 05-11-2026: nadie se registra como repartidor; las cuentas las
-          // crea el admin (personal propio o asociados).
+          const _SignupStep(
+            number: 2,
+            title: 'Verificar identidad',
+            description:
+                'Ten tu carnet a mano para verificar tu identidad con Didit.',
+          ),
+          if (AppFeatures.paymentsEnabled)
+            const _SignupStep(
+              number: 3,
+              title: 'Cuenta bancaria',
+              description: 'Agrega la cuenta donde recibirás tus cobros.',
+            ),
+          const SizedBox(height: AppSpacing.lg),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed:
+                _upgrading || (!isSeller && !canShowSellerInvitation(auth))
+                ? null
+                : route == null
+                ? _startSelling
+                : () {
+                    ref.read(authProvider.notifier).setRole(AppRole.seller);
+                    if (route == '/store') {
+                      context.go(route);
+                    } else {
+                      context.push(route);
+                    }
+                  },
+            child: Text(_upgrading ? 'Abriendo tu tienda…' : label),
+          ),
         ],
       ),
     );
   }
 }
 
-class _RoleOption extends StatelessWidget {
-  const _RoleOption({
-    required this.icon,
+class _SignupStep extends StatelessWidget {
+  const _SignupStep({
+    required this.number,
     required this.title,
     required this.description,
-    this.onTap,
   });
 
-  final IconData icon;
+  final int number;
   final String title;
   final String description;
-  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return JotaPressable(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: const BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle),
-              child: Icon(icon, color: AppColors.primary),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: textTheme.headlineSmall),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(description, style: textTheme.bodyMedium),
-                ],
-              ),
-            ),
-            if (onTap != null) const Icon(Icons.chevron_right, color: AppColors.textTertiary),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: CircleAvatar(
+      backgroundColor: AppColors.primaryLight,
+      foregroundColor: AppColors.primaryDark,
+      child: Text('$number'),
+    ),
+    title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+    subtitle: Text(description),
+  );
 }

@@ -26,6 +26,10 @@ class SupportApi {
   /// Respuesta: `SupportTicketEntity`.
   Future<SupportTicketEntity> createTicket(CreateTicketDto body, {Options? options}) async => SupportTicketEntity.fromJson(asJson(await _api.send(ApiEndpoints.supportCreateTicket, data: body.toJson(), options: options)));
 
+  Future<void> createReport(CreateReportDto body) async {
+    await _api.send(ApiEndpoints.supportCreateTicket, data: body.toJson());
+  }
+
   /// Mis tickets (disputas, reportes y consultas que abrí)
   ///
   /// `GET /support/my-tickets` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).

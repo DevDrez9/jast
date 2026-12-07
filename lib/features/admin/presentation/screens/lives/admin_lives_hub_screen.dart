@@ -1,3 +1,4 @@
+import '../../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/theme/app_colors.dart';
@@ -14,9 +15,11 @@ class AdminLivesHubScreen extends StatelessWidget {
       child: adminRows([
         for (final (label, icon, path) in const [
           ('Transmisiones', Icons.live_tv_outlined, 'broadcasts'),
-          ('Regalos', Icons.card_giftcard_outlined, 'gifts'),
-          ('Monedas', Icons.toll_outlined, 'coins'),
-          ('Pagos de regalos', Icons.receipt_long_outlined, 'gift-payouts'),
+          if (AppFeatures.liveGiftsEnabled) ...[
+            ('Regalos', Icons.card_giftcard_outlined, 'gifts'),
+            ('Monedas', Icons.toll_outlined, 'coins'),
+            ('Pagos de regalos', Icons.receipt_long_outlined, 'gift-payouts'),
+          ],
         ])
           ListTile(
             leading: Icon(icon, color: AppColors.primary),

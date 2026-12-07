@@ -9,6 +9,7 @@ import '../../../core/config/app_features.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/mock/fixtures/live_programming_fixtures.dart';
 import '../../../core/network/api/live_programming_api.dart';
+import '../../../core/network/api/lives_api.dart';
 import '../../../core/network/api/stores_api.dart';
 import '../../../core/network/dto/live_programming.dart';
 import '../../../core/network/dto/lives.dart';
@@ -26,6 +27,13 @@ final sellerLiveEligibilityProvider = FutureProvider.autoDispose<LiveFollowerReq
   ref.watch(sessionScopeProvider);
   final rejected = ref.watch(_rejectedEligibilityProvider);
   if (rejected != null) return rejected;
+  if (AppEnv.useApi) {
+    try {
+      return await ref.watch(livesApiProvider).eligibility();
+    } on AppException catch (error) {
+      if (error.statusCode != 404 || !ref.mounted) rethrow;
+    }
+  }
   final config = ref.watch(appConfigProvider.future);
   final canSell = AppEnv.useMock
       ? Future.value(true)

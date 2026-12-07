@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -141,20 +142,34 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
     final chat = RegExp(r'^/chat/(?!conversation/)([^/?]+)$').firstMatch(route);
     if (chat != null) route = '/chat/conversation/${chat.group(1)}';
     route = appRouteForLink(route);
-    // Las rutas de tabs se reemplazan (go); el resto se apila (push).
-    const tabs = ['/chat', '/home', '/sales', '/rider', '/rider/runs', '/rider/shipments', '/warehouse'];
-    if (tabs.contains(route)) {
-      context.go(route);
-    } else {
-      context.push(route);
-    }
+    context.push(route);
   }
 
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(notificationsProvider);
     final unread = ref.watch(unreadNotificationsProvider);
-    final items = all.where((n) => _filter.matches(n.type)).toList()
+    final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
+    final filters = [
+      for (final filter in _Filter.values)
+        if ((filter != _Filter.orders || deliveryEnabled) &&
+            (filter != _Filter.payments || AppFeatures.paymentsEnabled))
+          filter,
+    ];
+    final items = all.where((n) {
+      if (!AppFeatures.paymentsEnabled && n.type == NotificationType.finance) return false;
+      if (!deliveryEnabled &&
+          (n.type == NotificationType.logistics || n.type == NotificationType.delivery)) return false;
+      if (n.link != null) {
+        final path = Uri.tryParse(appRouteForLink(n.link!))?.path;
+        if (path != null &&
+            (featureRedirect(path) != null ||
+                deliveryRedirect(path, deliveryEnabled: deliveryEnabled) != null)) {
+          return false;
+        }
+      }
+      return _filter.matches(n.type);
+    }).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final textTheme = Theme.of(context).textTheme;
 
@@ -199,10 +214,10 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin, vertical: AppSpacing.sm + 2),
-              itemCount: _Filter.values.length,
+              itemCount: filters.length,
               separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.sm),
               itemBuilder: (context, i) {
-                final f = _Filter.values[i];
+                final f = filters[i];
                 final selected = f == _filter;
                 return ChoiceChip(
                   label: Text(f.label),
@@ -235,7 +250,9 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
                           icon: Icons.notifications_none,
                           title: 'Estás al día',
                           message: _filter == _Filter.all
-                              ? 'Aquí verás el avance de tus pedidos, pagos y mensajes.'
+                              ? 'Aquí verás ${deliveryEnabled ? 'el avance de tus pedidos, ' : ''}'
+                                  '${AppFeatures.paymentsEnabled ? 'pagos y ' : ''}'
+                                  'mensajes de Jast y de otros usuarios.'
                               : 'No tienes notificaciones de ${_filter.label.toLowerCase()}.',
                         ),
                       ),

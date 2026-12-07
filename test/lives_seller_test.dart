@@ -1,17 +1,284 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/config/app_features.dart';
+import 'package:jota_store/core/constants/app_enums.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
+import 'package:jota_store/core/network/api/lives_api.dart';
+import 'package:jota_store/core/network/api_client.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
+import 'package:jota_store/core/providers/catalog_provider.dart';
+import 'package:jota_store/features/catalog/presentation/models/catalog_models.dart';
+import 'package:jota_store/features/lives/application/live_publisher_controller.dart';
 import 'package:jota_store/features/lives/application/live_room_controller.dart';
 import 'package:jota_store/features/lives/application/seller_live_mock.dart';
+import 'package:jota_store/features/lives/domain/live_room_event.dart';
+import 'package:jota_store/features/lives/domain/live_room_state.dart';
+import 'package:jota_store/features/lives/presentation/seller/live_catalog_screen.dart';
 import 'package:jota_store/features/lives/presentation/seller/live_form_screen.dart';
+import 'package:jota_store/features/lives/presentation/seller/live_host_hud.dart';
 import 'package:jota_store/features/lives/presentation/seller/live_host_screen.dart';
 import 'package:jota_store/features/lives/presentation/seller/live_prepare_screen.dart';
 import 'package:jota_store/features/lives/presentation/seller/my_lives_screen.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_keep_awake.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_like_icon.dart';
 
 void main() {
+  testWidgets('El host guarda el catálogo completo durante el live', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.view.physicalSize = const Size(1000, 500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const id = 'host-catalog';
+    Product product(String id, {ProductStatus status = ProductStatus.active}) =>
+        Product(
+          id: id,
+          title: 'Producto $id',
+          price: 100,
+          imageUrls: const [],
+          sellerId: 'seller',
+          subcategoryId: '',
+          department: '',
+          city: '',
+          stockAvailable: 3,
+          status: status,
+        );
+    Map<String, dynamic> liveProduct(String id, {bool pinned = false}) => {
+      'productId': id,
+      'title': 'Producto $id',
+      'price': 100,
+      'livePrice': pinned ? 80 : null,
+      'currentPrice': pinned ? 80 : 100,
+      'stockAvailable': 3,
+      'pinned': pinned,
+      'sortOrder': pinned ? 0 : 1,
+    };
+
+    final pinned = liveProduct('fijado', pinned: true);
+    final seed = MockSeeds.lives.firstWhere(MockSeeds.ownsLive);
+    final live = LiveDetailDto.fromJson({
+      ...seed.toJson(),
+      'id': id,
+      'status': 'LIVE',
+      'endedAt': null,
+      'isOwner': true,
+      'productsCount': 2,
+      'products': [pinned, liveProduct('quitar')],
+    });
+    final requests = <RequestOptions>[];
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(options);
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: {
+                  ...live.toJson(),
+                  'products': [pinned, liveProduct('agregar')],
+                },
+              ),
+            );
+          },
+        ),
+      );
+    addTearDown(dio.close);
+    final publisher = _TestPublisher()..setPublished(true);
+    final provider = liveRoomProvider(id);
+    final wakeChanges = <bool>[];
+    final container = ProviderContainer(
+      overrides: [
+        liveWakelockToggleProvider.overrideWithValue(
+          (enabled) async => wakeChanges.add(enabled),
+        ),
+        provider.overrideWith(
+          (ref) =>
+              _TestHostRoom(ref, id, live: live)
+                ..setConnection(LiveConnection.connected),
+        ),
+        livePublisherProvider(id).overrideWith((ref) {
+          ref.onDispose(publisher.dispose);
+          return publisher;
+        }),
+        liveCatalogApiProvider.overrideWithValue(LivesApi(ApiClient(dio))),
+        loadLiveSellerProducts.overrideWith((ref) async {}),
+        myProductsProvider.overrideWithValue([
+          product('fijado'),
+          product('quitar'),
+          product('agregar'),
+          product('inactivo', status: ProductStatus.paused),
+        ]),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: LiveHostScreen(id: id)),
+      ),
+    );
+    expect(wakeChanges, [true]);
+    expect(find.text('Gestionar live'), findsOneWidget);
+    final add = find.text('Agregar productos');
+    expect(add.hitTestable(), findsOneWidget);
+    await tester.tap(add);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    Finder row(String id) =>
+        find.widgetWithText(SwitchListTile, 'Producto $id');
+    final pinnedTile = tester.widget<SwitchListTile>(row('fijado'));
+    expect(pinnedTile.value, isTrue);
+    expect(pinnedTile.onChanged, isNull);
+    expect(find.text('Producto inactivo'), findsNothing);
+    expect(tester.widget<SwitchListTile>(row('quitar')).value, isTrue);
+    await tester.tap(row('quitar'));
+    await tester.pump();
+    await tester.ensureVisible(row('agregar'));
+    await tester.tap(row('agregar'));
+    await tester.pump();
+    await tester.tap(find.text('Guardar catálogo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final request = requests.single;
+    expect(request.method, 'PUT');
+    expect(request.path, '/lives/$id/products');
+    final items = (request.data as Map)['items'] as List;
+    expect(items.map((item) => item['productId']), ['fijado', 'agregar']);
+    expect(items.first['livePrice'], 80);
+    expect(container.read(provider).catalog.map((item) => item.productId), [
+      'fijado',
+      'agregar',
+    ]);
+    expect(find.text('Catálogo del live actualizado.'), findsOneWidget);
+    expect(find.byType(LiveHostScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(wakeChanges.last, isFalse);
+  });
+
+  testWidgets(
+    'El HUD distingue el arranque de una caída tras cinco segundos estables',
+    (tester) async {
+      tester.view.physicalSize = const Size(932, 430);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const id = 'host-connection';
+      final publisher = _TestPublisher();
+      late _TestHostRoom room;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            liveRoomProvider(
+              id,
+            ).overrideWith((ref) => room = _TestHostRoom(ref, id)),
+            livePublisherProvider(id).overrideWith((ref) {
+              ref.onDispose(publisher.dispose);
+              return publisher;
+            }),
+          ],
+          child: const MaterialApp(home: LiveHostScreen(id: id)),
+        ),
+      );
+
+      void expectConnecting() {
+        expect(find.text('Conectando…'), findsOneWidget);
+        expect(find.text('Reconectando…'), findsNothing);
+      }
+
+      expectConnecting();
+      room.setConnection(LiveConnection.connected);
+      await tester.pump();
+      expectConnecting();
+      room.setConnection(LiveConnection.reconnecting);
+      await tester.pump();
+      expectConnecting();
+
+      publisher.setPublished(true);
+      await tester.pump();
+      expectConnecting();
+      room.setConnection(LiveConnection.connected);
+      await tester.pump();
+      expect(find.text('Conectando…'), findsNothing);
+      expect(find.text('Reconectando…'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 4));
+      publisher.setPublished(false);
+      await tester.pump();
+      expectConnecting();
+
+      publisher.setPublished(true);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      room.setConnection(LiveConnection.reconnecting);
+      await tester.pump();
+      expectConnecting();
+
+      room.setConnection(LiveConnection.connected);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      publisher.setPublished(false);
+      await tester.pump();
+      expect(find.text('Reconectando…'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('El HUD actualiza el contador de me gusta con una kantuta', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const id = 'host-likes';
+    late _TestHostRoom room;
+    final publisher = _TestPublisher()..setPublished(true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          liveRoomProvider(id).overrideWith((ref) {
+            room = _TestHostRoom(ref, id)
+              ..setConnection(LiveConnection.connected)
+              ..setLikesCount(1233);
+            return room;
+          }),
+          livePublisherProvider(id).overrideWith((ref) {
+            ref.onDispose(publisher.dispose);
+            return publisher;
+          }),
+        ],
+        child: const MaterialApp(home: LiveHostScreen(id: id)),
+      ),
+    );
+
+    final likes = find.byType(LiveHostLikes);
+    final flower = find.descendant(
+      of: likes,
+      matching: find.byType(LiveLikeFlower),
+    );
+    expect(tester.widget<LiveLikeFlower>(flower).size, 18);
+    final initial = find.descendant(of: likes, matching: find.text('1,233'));
+    expect(initial, findsOneWidget);
+
+    room.setLikesCount(1234);
+    await tester.pump();
+    expect(initial, findsNothing);
+    final count = find.descendant(of: likes, matching: find.text('1,234'));
+    expect(tester.widget<Text>(count).semanticsLabel, '1234 me gusta');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final size in [const Size(640, 360), const Size(932, 430)]) {
     testWidgets('El host en demo cabe a ${size.width} × ${size.height}', (
       tester,
@@ -51,14 +318,43 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.text('Gestionar live'), findsOneWidget);
+      final comment = find.byType(EditableText);
+      await tester.tap(comment);
+      await tester.pump();
+      expect(
+        tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
+        isTrue,
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+      await tester.pump();
+      expect(
+        tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
+        isTrue,
+      );
+      await tester.enterText(comment, 'Hola desde la tienda');
+      await tester.tap(find.byTooltip('Enviar comentario'));
+      await tester.pump();
+      expect(
+        container.read(provider).comments.map((item) => item.text),
+        contains('Hola desde la tienda'),
+      );
+      tester.view.resetViewInsets();
+      await tester.pump();
       expect(find.text('Finalizar live').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Micrófono'), findsOneWidget);
       await tester.tap(find.byTooltip('Micrófono'));
       await tester.pump();
       expect(find.byTooltip('Mic. apagado'), findsOneWidget);
-      await tester.tap(find.text('Regalos'));
-      await tester.pump();
-      expect(find.text('Últimos regalos'), findsOneWidget);
+      if (AppFeatures.liveGiftsEnabled) {
+        await tester.tap(find.text('Regalos'));
+        await tester.pump();
+        expect(find.text('Últimos regalos'), findsOneWidget);
+      } else {
+        expect(find.text('Regalos'), findsNothing);
+        expect(find.text('Productos'), findsOneWidget);
+      }
       await tester.pump(const Duration(seconds: 5));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -67,7 +363,9 @@ void main() {
     });
   }
 
-  testWidgets('Mis lives muestra En vivo, Próximos y Terminados', (tester) async {
+  testWidgets('Mis lives muestra En vivo, Próximos y Terminados', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: MyLivesScreen())),
     );
@@ -128,4 +426,36 @@ void main() {
     expect(live.products.single.livePrice, isNull);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _TestHostRoom extends LiveRoomController {
+  _TestHostRoom(Ref ref, String id, {LiveDetailDto? live})
+    : super(ref, id, Completer<LiveDetailDto>().future, (_) {}) {
+    state = initialLiveRoomState.copyWith(
+      isOwner: true,
+      connection: LiveConnection.reconnecting,
+      detail: live,
+      catalog: live?.products,
+    );
+  }
+
+  void setConnection(LiveConnection connection) {
+    state = state.copyWith(connection: connection);
+  }
+
+  void setLikesCount(int count) {
+    state = state.copyWith(likesCount: count);
+  }
+}
+
+class _TestPublisher extends LivePublisherController {
+  bool _published = false;
+
+  @override
+  bool get isPublishingVideo => _published;
+
+  void setPublished(bool published) {
+    _published = published;
+    notifyListeners();
+  }
 }

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../network/api/app_config_api.dart';
 import '../network/dto/app_config.dart';
 
-/// Cache de configuraci?n durante la vida del ProviderScope.
+/// Cache de configuración durante la vida del ProviderScope.
 final appConfigProvider = FutureProvider<AppConfigDto>((ref) async {
   try {
     return await ref.watch(appConfigApiProvider).fetch();
@@ -13,18 +13,55 @@ final appConfigProvider = FutureProvider<AppConfigDto>((ref) async {
 });
 
 abstract final class AppFeatures {
-  static final deliveryEnabled = Provider<bool>((ref) =>
-      const bool.fromEnvironment('DELIVERY_ENABLED') ||
-      (ref.watch(appConfigProvider).value?.deliveryEnabled ?? false));
+  static const paymentsEnabled = bool.fromEnvironment('PAYMENTS_ENABLED');
+  static const liveGiftsEnabled = bool.fromEnvironment('LIVE_GIFTS_ENABLED');
+  static const deliveryAvailable = bool.fromEnvironment('DELIVERY_ENABLED');
+  static const livesEnabled = bool.fromEnvironment('LIVES_ENABLED', defaultValue: true);
+  static const liveFiltersEnabled = bool.fromEnvironment(
+    'LIVE_FILTERS_ENABLED',
+    defaultValue: true,
+  );
+
+  static final deliveryEnabled = Provider<bool>((ref) => deliveryAvailable);
+}
+
+bool _matchesRoute(String path, String prefix) =>
+    path == prefix || path.startsWith('$prefix/');
+
+String? featureRedirect(String path) {
+  if (!AppFeatures.paymentsEnabled &&
+      const [
+        '/checkout', '/cart/checkout', '/payments', '/subscriptions',
+        '/store/featured', '/store/featured-credits', '/store/payments',
+        '/store/bank-details', '/store/earnings', '/pending-handoff', '/purchases',
+        '/admin/plans',
+      ].any((prefix) => _matchesRoute(path, prefix))) {
+    return '/';
+  }
+  if (!AppFeatures.liveGiftsEnabled &&
+      const [
+        '/lives/coins',
+        '/store/lives/earnings',
+        '/admin/lives/coins',
+        '/admin/lives/gifts',
+        '/admin/lives/gift-payouts',
+      ].any((prefix) => _matchesRoute(path, prefix))) {
+    return '/';
+  }
+  if (!AppFeatures.livesEnabled &&
+      const ['/lives', '/store/lives', '/admin/lives']
+          .any((prefix) => _matchesRoute(path, prefix))) {
+    return '/';
+  }
+  return null;
 }
 
 bool isDeliveryRoute(String path) =>
     const [
-      '/rider', '/warehouse', '/tracking', '/scan',
+      '/rider', '/warehouse', '/tracking', '/scan', '/account/addresses',
       '/admin/warehouses', '/admin/zones', '/admin/shifts', '/admin/runs',
       '/admin/shipments', '/admin/live-map', '/admin/logistics', '/admin/delivery',
-      '/auth/seller-courier-signup',
-    ].any((prefix) => path == prefix || path.startsWith('$prefix/')) ||
+    ].any((prefix) => _matchesRoute(path, prefix)) ||
     RegExp(r'^/orders/[^/]+/label(?:/|$)').hasMatch(path);
 
 String? deliveryRedirect(String path, {required bool deliveryEnabled}) =>

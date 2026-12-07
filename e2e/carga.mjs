@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { arr } from './modules/core.mjs';
 
-const back = 'http://localhost:4000';
-const image = 'http://localhost:3003';
-const live = 'http://localhost:4100';
+const back = process.env.E2E_BACK_URL || 'http://localhost:4000';
+const image = process.env.E2E_IMAGE_URL || 'http://localhost:3003';
+const live = process.env.E2E_LIVE_URL || 'http://localhost:4100';
 const roles = { buyer: '70000002', store: '70000003', admin: '70000001' };
 const names = { a: 'Público', b: 'Comprador', c: 'Tienda/admin', d: 'Escrituras', e: 'ImgeJast', f: 'Microlive' };
 const ok = (status) => status >= 200 && status < 300;

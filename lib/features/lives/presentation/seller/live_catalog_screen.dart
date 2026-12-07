@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_env.dart';
+import '../../../../core/constants/app_enums.dart';
 import '../../../../core/network/api/lives_api.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/providers/catalog_provider.dart';
@@ -16,10 +17,15 @@ import '../../../catalog/presentation/models/catalog_models.dart';
 import '../../application/live_room_controller.dart';
 import '../../application/lives_providers.dart';
 import '../../application/seller_live_mock.dart';
+import '../../domain/live_room_state.dart';
 import 'seller_live_widgets.dart';
 
 final loadLiveSellerProducts = FutureProvider.autoDispose<void>(
   (ref) => ref.watch(productsProvider.notifier).loadMine(allPages: true),
+);
+
+final liveCatalogApiProvider = Provider<LivesApi?>(
+  (ref) => AppEnv.useMock ? null : ref.watch(livesApiProvider),
 );
 
 class LiveCatalogScreen extends ConsumerWidget {
@@ -29,7 +35,6 @@ class LiveCatalogScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(liveDetailProvider(id));
-    final loadingProducts = ref.watch(loadLiveSellerProducts);
     return Scaffold(
       appBar: AppBar(title: const Text('Catálogo del live')),
       body: SafeArea(
@@ -50,17 +55,7 @@ class LiveCatalogScreen extends ConsumerWidget {
                     'Puedes cambiar el catálogo de un live en preparación o en vivo de tu tienda.',
               );
             }
-            return loadingProducts.when(
-              loading: () => const SellerLiveSkeleton(),
-              error: (error, _) => ErrorState.fromError(
-                error,
-                onRetry: () => ref.invalidate(loadLiveSellerProducts),
-              ),
-              data: (_) => _CatalogForm(
-                live: live,
-                products: ref.watch(myProductsProvider),
-              ),
-            );
+            return LiveCatalogEditor(live: live);
           },
         ),
       ),
@@ -68,10 +63,47 @@ class LiveCatalogScreen extends ConsumerWidget {
   }
 }
 
+class LiveCatalogEditor extends ConsumerWidget {
+  const LiveCatalogEditor({super.key, required this.live, this.inHost = false});
+
+  final LiveDetailDto live;
+  final bool inHost;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(loadLiveSellerProducts)
+        .when(
+          loading: () => const SellerLiveSkeleton(),
+          error: (error, _) => ErrorState.fromError(
+            error,
+            onRetry: () => ref.invalidate(loadLiveSellerProducts),
+          ),
+          data: (_) {
+            final products = ref.watch(myProductsProvider);
+            return _CatalogForm(
+              live: live,
+              products: inHost
+                  ? products
+                        .where((p) => p.status == ProductStatus.active)
+                        .toList()
+                  : products,
+              inHost: inHost,
+            );
+          },
+        );
+  }
+}
+
 class _CatalogForm extends ConsumerStatefulWidget {
-  const _CatalogForm({required this.live, required this.products});
+  const _CatalogForm({
+    required this.live,
+    required this.products,
+    required this.inHost,
+  });
   final LiveDetailDto live;
   final List<Product> products;
+  final bool inHost;
 
   @override
   ConsumerState<_CatalogForm> createState() => _CatalogFormState();
@@ -90,11 +122,32 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
   bool _validate = false;
 
   Future<void> _save() async {
+    if (_saving) return;
     setState(() => _validate = true);
     final products = {for (final p in widget.products) p.id: p};
     final selected = _rows.entries
         .where((entry) => entry.value.active)
         .toList();
+    final live = widget.live;
+    if (widget.inHost) {
+      final room = ref.read(liveRoomProvider(live.id));
+      if (!room.isOwner || room.ended || room.kicked) {
+        showSellerLiveError(context, 'El live ya no está disponible.');
+        return;
+      }
+      final pinnedId = room.pinnedProduct?.productId;
+      if (pinnedId != null && !selected.any((row) => row.key == pinnedId)) {
+        showSellerLiveError(context, 'Desfija el producto antes de quitarlo.');
+        return;
+      }
+      if (selected.any((row) => !products.containsKey(row.key))) {
+        showSellerLiveError(
+          context,
+          'Quita los productos que ya no están activos antes de guardar.',
+        );
+        return;
+      }
+    }
     if (selected.length > 100) {
       showSellerLiveError(context, 'Puedes activar hasta 100 productos.');
       return;
@@ -102,13 +155,14 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
     for (final entry in selected) {
       final row = entry.value;
       final product = products[entry.key];
-      if ((product != null && row.priceError(product.price) != null) ||
+      if ((!widget.inHost &&
+              product != null &&
+              row.priceError(product.price) != null) ||
           row.orderError != null) {
         return;
       }
     }
     setState(() => _saving = true);
-    final live = widget.live;
     final items = [
       for (final entry in selected)
         LiveCatalogItemDto(
@@ -119,7 +173,8 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
         ),
     ];
     try {
-      if (AppEnv.useMock) {
+      final api = ref.read(liveCatalogApiProvider);
+      if (api == null) {
         final catalog = [
           for (final item in items)
             if (products[item.productId] case final product?)
@@ -161,14 +216,21 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
               .applyMockCatalog(updated);
         }
       } else {
-        await ref
-            .read(livesApiProvider)
-            .setCatalog(live.id, SetLiveCatalogDto(items: items));
+        final room = widget.inHost
+            ? ref.read(liveRoomProvider(live.id).notifier)
+            : null;
+        final updated = await api.setCatalog(
+          live.id,
+          SetLiveCatalogDto(items: items),
+        );
+        room?.applyCatalog(updated);
       }
       if (!mounted) return;
       ref.invalidate(liveDetailProvider(live.id));
       ref.invalidate(myLivesProvider);
-      if (context.canPop()) {
+      if (widget.inHost) {
+        Navigator.of(context).pop(true);
+      } else if (context.canPop()) {
         context.pop();
       } else {
         context.go('/store/lives');
@@ -191,43 +253,48 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
         icon: Icons.inventory_2_outlined,
         title: 'Tu tienda no tiene productos',
         message: 'Publica un producto para agregarlo al catálogo del live.',
-        actionText: 'Ir a mi tienda',
-        onAction: () => context.go('/store'),
+        actionText: widget.inHost ? null : 'Ir a mi tienda',
+        onAction: widget.inHost ? null : () => context.push('/store'),
       );
     }
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-            children: [
-              for (final product in products)
-                _product(
-                  product.id,
-                  product.title,
-                  product.coverImage,
-                  product.price,
-                ),
-              for (final product in unavailable)
-                _product(
-                  product.productId,
-                  product.title,
-                  product.imageUrl,
-                  product.price,
-                  editable: false,
-                ),
-            ],
+    return PopScope(
+      canPop: !widget.inHost || !_saving,
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.margin,
+              ),
+              children: [
+                for (final product in products)
+                  _product(
+                    product.id,
+                    product.title,
+                    product.coverImage,
+                    product.price,
+                  ),
+                for (final product in unavailable)
+                  _product(
+                    product.productId,
+                    product.title,
+                    product.imageUrl,
+                    product.price,
+                    editable: false,
+                  ),
+              ],
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(AppSpacing.margin),
-          child: PrimaryButton(
-            text: 'Guardar catálogo',
-            isLoading: _saving,
-            onPressed: _saving ? null : _save,
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.margin),
+            child: PrimaryButton(
+              text: 'Guardar catálogo',
+              isLoading: _saving,
+              onPressed: _saving ? null : _save,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -242,6 +309,7 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
       id,
       () => _CatalogRow(order: '${_rows.length.clamp(0, 1000)}'),
     );
+    final pinned = widget.inHost && widget.live.pinnedProduct?.productId == id;
     return Column(
       key: ValueKey(id),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,15 +319,20 @@ class _CatalogFormState extends ConsumerState<_CatalogForm> {
           secondary: AppNetworkImage(url: image, width: 48, height: 48),
           title: Text(name),
           subtitle: Text(
-            'Precio actual: ${formatBs(currentPrice)} · ${row.active ? 'Activo' : 'Inactivo'}',
+            pinned
+                ? 'Fijado · Desfíjalo para quitarlo'
+                : widget.inHost && !editable
+                ? 'Ya no está activo en la tienda'
+                : 'Precio actual: ${formatBs(currentPrice)} · ${row.active ? 'Activo' : 'Inactivo'}',
             style: sellerLiveNumberStyle(context),
           ),
           value: row.active,
-          onChanged: _saving
+          onChanged:
+              _saving || pinned || (widget.inHost && !editable && !row.active)
               ? null
               : (active) => setState(() => row.active = active),
         ),
-        if (row.active && editable) ...[
+        if (row.active && editable && !widget.inHost) ...[
           const Text('Precio final en el live (opcional)'),
           TextFormField(
             initialValue: row.price,

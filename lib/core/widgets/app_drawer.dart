@@ -18,6 +18,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/status_labels.dart';
+import 'sell_on_jast.dart';
 import 'status_badge.dart';
 
 /// Menú ☰ de la app (pestañas principales y login).
@@ -83,7 +84,7 @@ class AppDrawer extends ConsumerWidget {
         : activeRole;
     final demo = AppEnv.isDemo;
     final textTheme = Theme.of(context).textTheme;
-    final socket = AppEnv.useApi ? ref.watch(socketStatusProvider) : SocketStatus.off;
+    final socket = AppEnv.allowDemo && AppEnv.useApi ? ref.watch(socketStatusProvider) : SocketStatus.off;
 
     void go(String path) {
       Navigator.of(context).pop();
@@ -128,10 +129,27 @@ class AppDrawer extends ConsumerWidget {
             ),
             const Divider(height: 1),
 
+            if (canShowSellerInvitation(auth))
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                child: Material(
+                  color: AppColors.primaryDark,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    iconColor: Colors.white,
+                    textColor: Colors.white,
+                    leading: const Icon(Icons.storefront_outlined),
+                    title: const Text('Vender en Jast'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => go(sellerSignupRoute),
+                  ),
+                ),
+              ),
+
             // ── Conexión ────────────────────────────────────────────
-            const _SectionLabel('Conexión'),
-            // Versión para testers (`ALLOW_DEMO=false`): siempre el servidor.
-            if (AppEnv.allowDemo)
+            if (AppEnv.allowDemo) ...[
+              const _SectionLabel('Conexión'),
               SwitchListTile(
                 secondary: Icon(demo ? Icons.science_outlined : Icons.cloud_done_outlined),
                 title: const Text('Modo demo'),
@@ -139,8 +157,7 @@ class AppDrawer extends ConsumerWidget {
                 value: demo,
                 onChanged: (v) => _setDemo(context, ref, v),
               ),
-            if (!demo) ...[
-              if (AppEnv.allowDemo)
+              if (!demo) ...[
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
                   title: const Text('Servidor'),
@@ -148,17 +165,19 @@ class AppDrawer extends ConsumerWidget {
                   trailing: const Icon(Icons.edit_outlined, size: 20),
                   onTap: () => _editServer(context, ref),
                 ),
-              const _HealthTile(),
-              ListTile(
-                leading: const Icon(Icons.bolt_outlined),
-                title: const Text('Tiempo real'),
-                subtitle: Text(socket.label),
-                trailing: StatusBadge(text: socket.badge, type: socket.badgeType),
-              ),
+                const _HealthTile(),
+                ListTile(
+                  leading: const Icon(Icons.bolt_outlined),
+                  title: const Text('Tiempo real'),
+                  subtitle: Text(socket.label),
+                  trailing: StatusBadge(text: socket.badge, type: socket.badgeType),
+                ),
+              ],
             ],
             // Visitante: la cuenta se pide recién para comprar o vender.
             if (user == null) ...[
               const Divider(height: 1),
+              if (AppFeatures.livesEnabled)
               ListTile(
                 leading: const Icon(Icons.live_tv_outlined),
                 title: const Text('Lives'),
@@ -236,7 +255,7 @@ class AppDrawer extends ConsumerWidget {
             ],
             // Las cuentas del seed solo en modo demo o en depuración: no en la
             // build de testers.
-            if (demo || kDebugMode)
+            if (AppEnv.allowDemo && (demo || kDebugMode))
             Padding(
               padding: const EdgeInsets.all(AppSpacing.margin),
               child: Text(

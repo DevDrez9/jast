@@ -17,6 +17,9 @@ import '../../core/widgets/app_drawer.dart';
 import '../../core/config/app_env.dart';
 import '../catalog/presentation/models/catalog_mock_data.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/legal_links.dart';
+import '../../core/widgets/sell_on_jast.dart';
+import 'blocked_users_screen.dart';
 
 /// Perfil: datos del usuario, modo (comprar / mi tienda / encargado /
 /// repartidor) y accesos por rol. Con «Modo pruebas» se ven todas las
@@ -50,12 +53,6 @@ class AccountScreen extends ConsumerWidget {
     final user = auth is AuthAuthenticated ? auth : null;
     final isSellerMode = user?.activeRole == AppRole.seller;
     final canSell = user?.isSeller ?? false;
-    final isStaff = user != null &&
-        (user.isAdmin ||
-            user.isStoreManager ||
-            user.isDelivery ||
-            user.isWarehouseOperator ||
-            user.roles.contains('SUPPORT'));
     final textTheme = Theme.of(context).textTheme;
     // «Modo pruebas» (cambiar de rol sin tenerlo, botones «Simular…») solo
     // existe en el modo demo: con el servidor cada rol sale de `/users/me`.
@@ -74,6 +71,7 @@ class AccountScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: AppSpacing.bottomNavClearance),
         children: [
+          if (canShowSellerInvitation(auth)) const SellOnJastCard(),
           Container(
             color: AppColors.surface,
             padding: const EdgeInsets.all(AppSpacing.margin),
@@ -105,7 +103,7 @@ class AccountScreen extends ConsumerWidget {
               ],
             ),
           ),
-          if (user?.activeRole == AppRole.buyer)
+          if (AppFeatures.paymentsEnabled && user?.activeRole == AppRole.buyer)
             Padding(
               padding: const EdgeInsets.all(AppSpacing.margin),
               child: Card(
@@ -119,7 +117,7 @@ class AccountScreen extends ConsumerWidget {
                 ),
               ),
             ),
-          const PendingHandoffShortcut(),
+          if (AppFeatures.paymentsEnabled) const PendingHandoffShortcut(),
           if (user != null)
             _Section(
               children: [
@@ -155,20 +153,6 @@ class AccountScreen extends ConsumerWidget {
                 ),
               ],
             ),
-          // 05-11-2026: nadie se registra como repartidor; solo el admin los crea.
-          // El personal de Jast (admin, soporte, repartidor, depósito) y los
-          // encargados no abren tienda desde aquí.
-          if (deliveryEnabled && !canSell && !isStaff)
-            _Section(
-              children: [
-                _Tile(
-                  icon: Icons.storefront_outlined,
-                  title: 'Quiero vender en Jast',
-                  subtitle: 'Abre tu tienda: Jast recoge y entrega tus pedidos',
-                  onTap: () => context.push('/auth/seller-courier-signup'),
-                ),
-              ],
-            ),
           if (isSellerMode)
             _Section(
               title: 'Mi tienda',
@@ -176,28 +160,34 @@ class AccountScreen extends ConsumerWidget {
                 _Tile(
                   icon: Icons.storefront_outlined,
                   title: 'Perfil de la tienda',
-                  subtitle: 'Datos, ubicación de recojo y respuesta automática',
+                  subtitle: deliveryEnabled ? 'Datos, ubicación de recojo y respuesta automática' : 'Datos y respuesta automática',
                   onTap: () => context.push('/store/profile'),
                 ),
-                _Tile(icon: Icons.inventory_2_outlined, title: 'Mis productos', onTap: () => context.go('/store')),
+                _Tile(icon: Icons.inventory_2_outlined, title: 'Mis productos', onTap: () => context.push('/store')),
                 _Tile(icon: Icons.local_offer_outlined, title: 'Ofertas', onTap: () => context.push('/offers')),
+                if (AppFeatures.paymentsEnabled)
                 _Tile(icon: Icons.campaign_outlined, title: 'Destacados', subtitle: 'Aparece primero en la portada', onTap: () => context.push('/store/featured')),
                 _Tile(icon: Icons.groups_outlined, title: 'Encargados', subtitle: 'Hasta 4 personas para el chat y los pedidos', onTap: () => context.push('/store/staff')),
+                if (AppFeatures.paymentsEnabled)
                 _Tile(icon: Icons.payments_outlined, title: 'Mis cobros', onTap: () => context.push('/store/payments')),
-                _Tile(icon: Icons.account_balance_outlined, title: 'Datos bancarios', onTap: () => context.push('/store/bank-details')),
+                if (AppFeatures.paymentsEnabled)
+                  _Tile(icon: Icons.account_balance_outlined, title: 'Datos bancarios', onTap: () => context.push('/store/bank-details')),
+                if (AppFeatures.paymentsEnabled)
                 _Tile(
                   icon: Icons.workspace_premium_outlined,
                   title: 'Mi plan',
                   subtitle: 'Plan actual: ${ref.watch(storePlanProvider).label} · comisión ${_percent(ref.watch(storePlanProvider).commission)}',
                   onTap: () => context.push('/subscriptions/mine'),
                 ),
+                if (AppFeatures.paymentsEnabled)
                 _Tile(
                   icon: Icons.local_fire_department_outlined,
                   title: 'Destacados de premio',
                   subtitle: 'Gratis cada cierto número de ventas',
                   onTap: () => context.push('/store/featured-credits'),
                 ),
-                _Tile(icon: Icons.insights_outlined, title: 'Ganancias', subtitle: 'Reporte de ventas, costos y comisión', onTap: () => context.push('/store/earnings')),
+                if (AppFeatures.paymentsEnabled)
+                  _Tile(icon: Icons.insights_outlined, title: 'Ganancias', subtitle: 'Reporte de ventas, costos y comisión', onTap: () => context.push('/store/earnings')),
                 _Tile(icon: Icons.public_outlined, title: 'Ver mi tienda pública', onTap: () => context.push('/store-profile/${CatalogMockData.currentSellerId}')),
               ],
             ),
@@ -210,6 +200,7 @@ class AccountScreen extends ConsumerWidget {
                 subtitle: 'Nombre visible y contraseña',
                 onTap: () => context.push('/account/data'),
               ),
+              if (deliveryEnabled)
               _Tile(icon: Icons.location_on_outlined, title: 'Mis direcciones', subtitle: 'Dónde recibes tus pedidos', onTap: () => context.push('/account/addresses')),
               _Tile(icon: Icons.star_outline_rounded, title: 'Mis reseñas', onTap: () => context.push('/reviews/my-reviews')),
               _Tile(icon: Icons.notifications_none, title: 'Notificaciones', onTap: () => context.push('/notifications')),
@@ -229,6 +220,16 @@ class AccountScreen extends ConsumerWidget {
                 onTap: () => context.push('/auth/enable-2fa'),
               ),
               _Tile(icon: Icons.privacy_tip_outlined, title: 'Privacidad', onTap: () => context.push('/auth/privacy')),
+              if (user != null)
+                _Tile(
+                  icon: Icons.block_outlined,
+                  title: 'Usuarios bloqueados',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const BlockedUsersScreen()),
+                  ),
+                ),
+              for (final link in LegalLink.values)
+                _Tile(icon: Icons.open_in_new, title: link.label, onTap: () => link.open(context)),
             ],
           ),
           _Section(
@@ -238,7 +239,7 @@ class AccountScreen extends ConsumerWidget {
               _Tile(
                 icon: Icons.help_outline,
                 title: 'Otro problema',
-                subtitle: 'Cuenta, cobros, solicitud de repartidor u otra consulta',
+                subtitle: deliveryEnabled ? 'Cuenta, cobros, solicitud de repartidor u otra consulta' : 'Cuenta u otra consulta',
                 onTap: () => context.push('/support/report?kind=general'),
               ),
               _Tile(
@@ -247,6 +248,7 @@ class AccountScreen extends ConsumerWidget {
                 subtitle: 'Estado y respuesta de tus disputas y reportes',
                 onTap: () => context.push('/support/mine'),
               ),
+              if (AppFeatures.paymentsEnabled)
               _Tile(
                 icon: Icons.receipt_long_outlined,
                 title: 'Pagué un QR que venció',

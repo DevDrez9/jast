@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/network/dto/lives.dart';
+import '../../../../core/config/app_features.dart';
+import '../../../../core/network/dto/dto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import 'seller_live_widgets.dart';
@@ -12,6 +13,7 @@ import '../../application/lives_providers.dart';
 import '../../domain/live_room_event.dart';
 import '../widgets/live_chat.dart';
 import '../widgets/live_glass.dart';
+import '../widgets/live_top_likers.dart';
 
 class LiveHostManage extends ConsumerWidget {
   const LiveHostManage({
@@ -21,9 +23,13 @@ class LiveHostManage extends ConsumerWidget {
     required this.onTab,
     required this.close,
     required this.product,
+    required this.editCatalog,
     required this.changeProduct,
     required this.pin,
     required this.gifts,
+    required this.topLikers,
+    required this.topLikersVisible,
+    required this.onTopLikersVisibility,
   });
 
   final String id;
@@ -31,9 +37,13 @@ class LiveHostManage extends ConsumerWidget {
   final ValueChanged<bool> onTab;
   final VoidCallback close;
   final LiveProductDto? product;
+  final VoidCallback? editCatalog;
   final VoidCallback? changeProduct;
   final VoidCallback? pin;
   final List<LiveGift> gifts;
+  final List<TopLiker> topLikers;
+  final bool topLikersVisible;
+  final Future<String?> Function(bool)? onTopLikersVisibility;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => LiveGlass(
@@ -61,26 +71,46 @@ class LiveHostManage extends ConsumerWidget {
             Expanded(
               child: _Tab(
                 text: 'Productos',
-                selected: !showGifts,
+                selected: !AppFeatures.liveGiftsEnabled || !showGifts,
                 open: () => onTab(false),
               ),
             ),
-            Expanded(
-              child: _Tab(
-                text: 'Regalos',
-                selected: showGifts,
-                open: () => onTab(true),
+            if (AppFeatures.liveGiftsEnabled)
+              Expanded(
+                child: _Tab(
+                  text: 'Regalos',
+                  selected: showGifts,
+                  open: () => onTab(true),
+                ),
               ),
-            ),
           ],
         ),
         Expanded(
           child: ListView(
             key: ValueKey(showGifts),
             padding: const EdgeInsets.all(AppSpacing.sm),
-            children: showGifts
-                ? _giftRows(context, ref)
-                : _productRows(context),
+            children: [
+              if (AppFeatures.liveGiftsEnabled && showGifts)
+                ..._giftRows(context, ref)
+              else
+                ..._productRows(context),
+              const Divider(),
+              Text(
+                'Top corazones',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: AppColors.textInverse,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              _TopLikersSwitch(
+                visible: topLikersVisible,
+                onChanged: onTopLikersVisibility,
+              ),
+              if (topLikers.isEmpty)
+                const Text('Aún no hay corazones')
+              else
+                LiveTopLikersList(topLikers),
+            ],
           ),
         ),
       ],
@@ -89,78 +119,81 @@ class LiveHostManage extends ConsumerWidget {
 
   List<Widget> _productRows(BuildContext context) {
     final selected = product;
-    if (selected == null) {
-      return [const Text('El catálogo del live está vacío.')];
-    }
     return [
-      Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: AppNetworkImage(
-              url: selected.imageUrl,
-              width: 44,
-              height: 44,
+      if (editCatalog != null)
+        LiveButton('Agregar productos', editCatalog, outlined: true),
+      if (selected == null)
+        const Text('El catálogo del live está vacío.')
+      else ...[
+        Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              child: AppNetworkImage(
+                url: selected.imageUrl,
+                width: 44,
+                height: 44,
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  selected.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    selected.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    formatBs(selected.currentPrice),
+                    style: sellerLiveNumberStyle(
+                      context,
+                      color: AppColors.textInverse,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<bool>(
+              tooltip: 'Opciones del producto',
+              icon: const Icon(Icons.more_vert, color: AppColors.textInverse),
+              onSelected: (choose) =>
+                  choose ? changeProduct?.call() : pin?.call(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: true,
+                  enabled: changeProduct != null,
+                  child: const Text('Cambiar producto'),
                 ),
-                Text(
-                  formatBs(selected.currentPrice),
-                  style: sellerLiveNumberStyle(
-                    context,
-                    color: AppColors.textInverse,
+                PopupMenuItem(
+                  value: false,
+                  enabled: pin != null,
+                  child: Text(
+                    selected.pinned ? 'Quitar fijado' : 'Fijar producto',
                   ),
                 ),
               ],
             ),
-          ),
-          PopupMenuButton<bool>(
-            tooltip: 'Opciones del producto',
-            icon: const Icon(Icons.more_vert, color: AppColors.textInverse),
-            onSelected: (choose) =>
-                choose ? changeProduct?.call() : pin?.call(),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: true,
-                enabled: changeProduct != null,
-                child: const Text('Cambiar producto'),
-              ),
-              PopupMenuItem(
-                value: false,
-                enabled: pin != null,
-                child: Text(
-                  selected.pinned ? 'Quitar fijado' : 'Fijar producto',
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      Row(
-        children: [
-          Icon(
-            Icons.circle,
-            size: 8,
-            color: selected.stockAvailable > 0
-                ? AppColors.success
-                : AppColors.error,
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Flexible(child: Text('Stock: ${selected.stockAvailable} unidades')),
-        ],
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      LiveButton(selected.pinned ? 'Quitar fijado' : 'Fijar producto', pin),
-      LiveButton('Cambiar producto', changeProduct, outlined: true),
+          ],
+        ),
+        Row(
+          children: [
+            Icon(
+              Icons.circle,
+              size: 8,
+              color: selected.stockAvailable > 0
+                  ? AppColors.success
+                  : AppColors.error,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(child: Text('Stock: ${selected.stockAvailable} unidades')),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        LiveButton(selected.pinned ? 'Quitar fijado' : 'Fijar producto', pin),
+        LiveButton('Cambiar producto', changeProduct, outlined: true),
+      ],
     ];
   }
 
@@ -226,6 +259,64 @@ class LiveHostManage extends ConsumerWidget {
         ),
       ),
   ];
+}
+
+class _TopLikersSwitch extends StatefulWidget {
+  const _TopLikersSwitch({required this.visible, required this.onChanged});
+
+  final bool visible;
+  final Future<String?> Function(bool)? onChanged;
+
+  @override
+  State<_TopLikersSwitch> createState() => _TopLikersSwitchState();
+}
+
+class _TopLikersSwitchState extends State<_TopLikersSwitch> {
+  bool _pending = false;
+
+  Future<void> _change(bool visible) async {
+    final change = widget.onChanged;
+    if (change == null || _pending) return;
+    setState(() => _pending = true);
+    final error = await change(visible);
+    if (!mounted) return;
+    setState(() => _pending = false);
+    if (error != null) showSellerLiveError(context, error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !_pending && widget.onChanged != null;
+    // Row propio: en el panel estrecho del modo horizontal, SwitchListTile
+    // dibujaba el interruptor fuera de su zona táctil.
+    return MergeSemantics(
+      child: InkWell(
+        onTap: enabled ? () => _change(!widget.visible) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Mostrar a los espectadores',
+                  style: TextStyle(
+                    color: enabled
+                        ? AppColors.textInverse
+                        : AppColors.textInverseMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Switch(
+                value: widget.visible,
+                onChanged: enabled ? _change : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Tab extends StatelessWidget {

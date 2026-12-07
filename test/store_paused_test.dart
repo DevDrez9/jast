@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
@@ -68,6 +69,7 @@ Future<void> _pumpSellerHome(WidgetTester tester, {required bool canSell}) async
 
 void main() {
   testWidgets('Mi tienda muestra el aviso cuando canSell es false', (tester) async {
+    if (!AppFeatures.paymentsEnabled) return; // Solo aplica con PAYMENTS_ENABLED=true
     await _pumpSellerHome(tester, canSell: false);
 
     expect(find.byType(StorePausedBanner), findsOneWidget);

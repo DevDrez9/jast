@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_features.dart';
 import '../../../../core/providers/earnings_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -35,6 +36,14 @@ class StoreEarningsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!AppFeatures.paymentsEnabled) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ingresos')),
+        body: const Center(
+          child: Text('Coordina el cobro directamente con tus compradores por chat.', textAlign: TextAlign.center),
+        ),
+      );
+    }
     final query = ref.watch(earningsQueryProvider);
     final async = ref.watch(storeEarningsProvider(query));
     return Scaffold(

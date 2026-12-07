@@ -17,6 +17,7 @@ import '../../application/live_publisher_controller.dart';
 import '../../application/live_room_controller.dart';
 import '../../application/lives_providers.dart';
 import '../../application/seller_live_mock.dart';
+import '../widgets/live_camera_filter_selector.dart';
 import 'seller_live_widgets.dart';
 import 'live_schedule_screen.dart';
 
@@ -136,7 +137,7 @@ class _PreLiveState extends ConsumerState<_PreLive> {
               aspectRatio: 16 / 9,
               child: ListenableBuilder(
                 listenable: Listenable.merge([_preview, publisher]),
-                builder: (_, _) => switch (_preview.track ?? publisher?.track) {
+                builder: (_, _) => switch (publisher?.track ?? _preview.track) {
                   final track? => VideoTrackRenderer(
                     track,
                     key: ObjectKey(track),
@@ -154,6 +155,13 @@ class _PreLiveState extends ConsumerState<_PreLive> {
                   ),
                 },
               ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([_preview, publisher]),
+            builder: (_, _) => LiveCameraFilterSelector(
+              publisher: publisher?.track != null ? publisher! : _preview,
+              enabled: !_starting,
             ),
           ),
           if (_checking)

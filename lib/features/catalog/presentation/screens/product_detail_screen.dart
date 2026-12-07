@@ -15,6 +15,7 @@ import '../../../../core/providers/favorites_provider.dart';
 import '../../../../core/providers/moderation_provider.dart';
 import '../../../../core/providers/share_provider.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../../../core/widgets/report_sheet.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -122,6 +123,12 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               icon: const Icon(Icons.share_outlined),
               onPressed: () => copyShareLink(context, shareLink, what: 'el producto'),
             ),
+          IconButton(
+            tooltip: 'Reportar publicación',
+            icon: const Icon(Icons.flag_outlined),
+            onPressed: () => showReportSheet(context, ref,
+                entityType: SupportEntityType.product, relatedEntityId: product.id),
+          ),
           FavoriteButton(
             isFavorite: isFavorite,
             withBackground: false,

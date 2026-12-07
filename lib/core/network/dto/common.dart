@@ -41,16 +41,20 @@ class ApiErrorResponseDto {
 class ChatBuyerDto {
   const ChatBuyerDto({
     required this.user,
+    this.userId,
   });
 
   factory ChatBuyerDto.fromJson(Json json) => ChatBuyerDto(
         user: ProfilePictureDto.fromJson(asJson(json['user'])),
+        userId: asStringOrNull(json['userId']),
       );
 
   final ProfilePictureDto user;
+  final String? userId;
 
   Json toJson() => {
         'user': user.toJson(),
+        if (userId != null) 'userId': userId,
       };
 }
 

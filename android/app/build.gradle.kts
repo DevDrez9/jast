@@ -80,3 +80,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Match flutter_webrtc 1.3.0, which keeps this dependency internal.
+    implementation("io.github.webrtc-sdk:android:137.7151.04")
+}

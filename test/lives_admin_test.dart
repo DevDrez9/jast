@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/features/admin/presentation/screens/lives/admin_gift_payouts_screen.dart';
@@ -41,8 +42,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Lives'), findsOneWidget);
-    expect(find.text('Monedas'), findsOneWidget);
+    final giftRows = AppFeatures.liveGiftsEnabled ? findsOneWidget : findsNothing;
+    expect(find.text('Monedas'), giftRows);
+    expect(find.text('Regalos'), giftRows);
+    expect(find.text('Pagos de regalos'), giftRows);
+    expect(find.text('Transmisiones'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    if (!AppFeatures.liveGiftsEnabled) return;
 
     await tester.tap(find.text('Regalos'));
     await tester.pumpAndSettle();

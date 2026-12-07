@@ -9,6 +9,7 @@ import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../application/live_publisher_controller.dart';
 import '../../application/live_room_controller.dart';
+import '../../application/live_room_options.dart';
 
 class LiveVideoView extends ConsumerWidget {
   const LiveVideoView({
@@ -130,7 +131,7 @@ class _LiveViewerState extends State<_LiveViewer> {
             media.token.isEmpty) {
           return;
         }
-        final room = _room = Room();
+        final room = _room = Room(roomOptions: liveViewerRoomOptions);
         room.addListener(_syncTrack);
         await room.connect(url, media.token);
         if (mounted && revision == _revision) _syncTrack();

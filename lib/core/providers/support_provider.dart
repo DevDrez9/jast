@@ -57,17 +57,18 @@ class SupportTicket {
 
   /// Admin, GENERAL: correo y celular de quien escribió (`related`).
   final String? userContact;
+  final SupportEntityType? reportedEntityType;
 
   bool get isReviewReport => reviewId != null;
   bool get isPaymentReport => paymentIntentId != null;
 
-  SupportEntityType get entityType => isGeneral
+  SupportEntityType get entityType => reportedEntityType ?? (isGeneral
       ? SupportEntityType.general
       : isPaymentReport
           ? SupportEntityType.payment
           : isReviewReport
               ? SupportEntityType.review
-              : SupportEntityType.order;
+              : SupportEntityType.order);
   bool get isOpen => status == SupportTicketStatus.open || status == SupportTicketStatus.inProgress;
 
   const SupportTicket({
@@ -95,6 +96,7 @@ class SupportTicket {
     this.isGeneral = false,
     this.topic,
     this.userContact,
+    this.reportedEntityType,
   });
 
   SupportTicket copyWith({
@@ -129,6 +131,7 @@ class SupportTicket {
         isGeneral: isGeneral,
         topic: topic,
         userContact: userContact,
+        reportedEntityType: reportedEntityType,
       );
 }
 

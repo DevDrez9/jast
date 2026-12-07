@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import '../../../lives/presentation/widgets/live_discovery_widgets.dart';
 import 'dart:async';
 
@@ -30,6 +31,7 @@ import '../../../offers_ranking/presentation/widgets/featured_stores_widget.dart
 import '../widgets/home_featured_widget.dart';
 import '../models/catalog_models.dart';
 import '../../../../core/widgets/app_drawer.dart';
+import '../../../../core/widgets/sell_on_jast.dart';
 
 /// Home del comprador. Diales 4/4/6 (descubrimiento).
 class HomeCatalogScreen extends ConsumerStatefulWidget {
@@ -42,6 +44,7 @@ class HomeCatalogScreen extends ConsumerStatefulWidget {
 class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   final _searchController = TextEditingController();
   Timer? _debounce;
+  bool _drawerOpen = false;
 
   /// Índices que ya hicieron su entrada: los reciclados por scroll no re-animan.
   final _alreadyAnimated = <int>{};
@@ -50,6 +53,21 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   void initState() {
     super.initState();
     _searchController.text = ref.read(searchQueryProvider);
+    if (AppEnv.useApi) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final loadedAt = ref.read(catalogLoadedAtProvider);
+        if (loadedAt == null ||
+            DateTime.now().difference(loadedAt) < const Duration(seconds: 30)) {
+          return;
+        }
+        if (!ref.read(catalogFeedProvider).isLoading) {
+          ref.invalidate(catalogFeedProvider);
+        }
+        ref.invalidate(homeFeaturedProductsProvider);
+        ref.invalidate(homeFeaturedStoresProvider);
+      });
+    }
   }
 
   @override
@@ -67,6 +85,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   }
 
   void _clearFilters() {
+    _debounce?.cancel();
     _searchController.clear();
     ref.read(searchQueryProvider.notifier).state = '';
     ref.read(selectedCategoryProvider.notifier).state = 'Todos';
@@ -101,12 +120,18 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
         );
     return [
       if (local.isNotEmpty) ...[
-        header('En ${location.city}', 'Tiendas de tu ciudad: envío local, llega antes'),
+        header('En ${location.city}', AppFeatures.deliveryAvailable
+            ? 'Tiendas de tu ciudad: envío local, llega antes'
+            : 'Explora productos de tiendas de tu ciudad'),
         _grid(local, offset: 0),
       ] else
-        header('Todavía no hay productos en ${location.city}', 'Mira lo que llega desde otras ciudades'),
+        header('Todavía no hay productos en ${location.city}', AppFeatures.deliveryAvailable
+            ? 'Mira lo que llega desde otras ciudades'
+            : 'Explora productos de otras ciudades'),
       if (others.isNotEmpty) ...[
-        header('Del resto de Bolivia', 'Llegan por envío interciudad'),
+        header('Del resto de Bolivia', AppFeatures.deliveryAvailable
+            ? 'Llegan por envío interciudad'
+            : 'Explora productos de tiendas de otros departamentos'),
         _grid(others, offset: local.length),
       ],
     ];
@@ -146,14 +171,15 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
     // Atrás de Android con una búsqueda o categoría activa: vuelve a la
     // portada en vez de cerrar la app.
     return PopScope(
-      canPop: isBrowsing,
+      canPop: isBrowsing || _drawerOpen,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || isBrowsing || _drawerOpen) return;
         FocusScope.of(context).unfocus();
         _clearFilters();
       },
       child: Scaffold(
       drawer: const AppDrawer(),
+      onDrawerChanged: (isOpen) => setState(() => _drawerOpen = isOpen),
       backgroundColor: AppColors.background,
       appBar: AppBar(
         centerTitle: false,
@@ -191,13 +217,15 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
           child: CustomScrollView(
           slivers: [
             const SliverToBoxAdapter(child: _CategoryFilters()),
-            if (isBrowsing)
+            if (canShowSellerInvitation(auth))
+              const SliverToBoxAdapter(child: SellOnJastBanner()),
+            if (AppFeatures.livesEnabled && isBrowsing)
               const SliverToBoxAdapter(child: RecommendedLiveCarousel(title: 'Lives para ti')),
-            if (query.isNotEmpty)
+            if (AppFeatures.livesEnabled && query.isNotEmpty)
               SliverToBoxAdapter(child: RecommendedLiveCarousel(
                 title: 'En vivo sobre "$query"', term: query,
               )),
-            if (sellerMode) const SliverToBoxAdapter(child: SellerLiveAccess()),
+            if (AppFeatures.livesEnabled && sellerMode) const SliverToBoxAdapter(child: SellerLiveAccess()),
             if (isBrowsing && catalog.hasValue)
               const SliverToBoxAdapter(child: HomeFeaturedProducts()),
             if (isBrowsing && catalog.hasValue)

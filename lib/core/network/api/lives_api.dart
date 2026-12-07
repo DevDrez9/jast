@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api_client.dart';
 import '../api_endpoints.dart';
+import '../dto/live_programming.dart';
 import '../dto/lives.dart';
 import '../json_utils.dart';
 
@@ -64,6 +65,12 @@ class LivesApi {
       ),
     ),
   );
+
+  /// `GET /lives/me/eligibility` — requiere sesión y rol SELLER.
+  Future<LiveFollowerRequirementDto> eligibility() async =>
+      LiveFollowerRequirementDto.fromJson(
+        asJson(await _api.send(ApiEndpoints.livesEligibility)),
+      );
 
   /// `GET /lives/me/earnings` — requiere sesión y rol SELLER.
   Future<LiveEarningsDto> earnings({Options? options}) async =>

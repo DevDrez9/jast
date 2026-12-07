@@ -1,7 +1,7 @@
 name: jota_store
 description: "Jast: compra y vende en Bolivia."
 publish_to: 'none'
-version: 0.3.0+3
+version: 1.0.0+4
 
 environment:
   sdk: ^3.9.2
@@ -38,6 +38,8 @@ dependencies:
   # Comprador: guardar el QR de pago en la galería para pagar desde la app
   # del banco en el mismo celular.
   gal: ^2.3.0
+  share_plus: ^11.1.0
+  wakelock_plus: ^1.4.0
   # Push (FCM). Inactivo hasta poner android/app/google-services.json e
   # ios/Runner/GoogleService-Info.plist (ver lib/core/push/push_service.dart).
   firebase_core: ^4.1.0
@@ -52,6 +54,33 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.6
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/splash_logo.png
+    - assets/branding/app_icon.png
+    - assets/lives/kantuta.png
+    - assets/lives/kantuta_silhouette.png
+
+# Icono y pantalla de arranque con el logo de Jast. Regenerar con:
+#   dart run flutter_launcher_icons && dart run flutter_native_splash:create
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/branding/app_icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: assets/branding/app_icon_foreground.png
+  min_sdk_android: 21
+
+flutter_native_splash:
+  color: "#000000"
+  image: assets/branding/splash_logo.png
+  android_12:
+    color: "#000000"
+    image: assets/branding/splash_android12.png
+    icon_background_color: "#000000"
+  fullscreen: false

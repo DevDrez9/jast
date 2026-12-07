@@ -17,10 +17,18 @@ export function credentials(label) {
   };
 }
 
+function registrationBody(label) {
+  return {
+    ...credentials(label),
+    acceptTerms: true,
+    acceptPrivacy: true,
+  };
+}
+
 export async function freshAccount(role, { label = role, verifyLogin = true } = {}) {
   if (Object.hasOwn(accounts, label)) return accounts[label];
   accounts[label] = null;
-  const body = credentials(label);
+  const body = registrationBody(label);
   const storeName = label === 'SELLER' ? marker : marker + ' ' + label;
   if (role === 'SELLER') body.ci = String(randomInt(10000000, 99000000));
   const created = await call('registrar ' + label, 'POST', registerPath, { body },
@@ -95,12 +103,12 @@ export async function registro() {
   await call('generar 2FA requiere rol vendedor', 'POST', '/auth/2fa/generate', buyer, (r) => r.status === 403);
   for (const key of ['phone', 'email']) {
     await call('rechazar duplicado de ' + key, 'POST', registerPath,
-      { body: { ...credentials('duplicado'), [key]: buyer.credentials[key] } }, (r) => r.status === 409);
+      { body: { ...registrationBody('duplicado'), [key]: buyer.credentials[key] } }, (r) => r.status === 409);
   }
   await call('rechazar contraseña débil', 'POST', registerPath,
-    { body: { ...credentials('débil'), password: 'abcdefgh' } }, (r) => r.status === 400);
+    { body: { ...registrationBody('débil'), password: 'abcdefgh' } }, (r) => r.status === 400);
   await call('rechazar DTO inválido', 'POST', registerPath,
-    { body: { ...credentials('inválido'), email: 'correo-invalido', phone: '1' } }, (r) => r.status === 400);
+    { body: { ...registrationBody('inválido'), email: 'correo-invalido', phone: '1' } }, (r) => r.status === 400);
   const changed = await call('cambiar contraseña', 'POST', '/auth/change-password',
     { token: buyer.token, body: { currentPassword: buyer.credentials.password, newPassword: nextPassword } });
   if (!apiOk(changed)) return;

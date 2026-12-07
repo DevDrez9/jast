@@ -15,7 +15,7 @@ class PrivacyScreen extends ConsumerWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar cuenta', style: TextStyle(color: AppColors.error)),
+        title: const Text('Eliminar mi cuenta', style: TextStyle(color: AppColors.error)),
         content: const Text('Esta acción es irreversible. ¿Estás seguro de que deseas eliminar tu cuenta permanentemente?'),
         actions: [
           TextButton(

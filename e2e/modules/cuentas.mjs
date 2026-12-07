@@ -30,7 +30,7 @@ export async function chat() {
   const session = await openChat(product);
   if (!session) return;
   const buyer = { token: tok.buyer };
-  const text = 'Hola, prueba E2E ' + randomUUID();
+  const text = 'Hola, prueba E2E ' + randomUUID().replaceAll('-', '').replace(/\d/g, (digit) => 'ghijklmnop'[Number(digit)]);
   const path = '/chat/sessions/' + session.id + '/messages';
   const sent = await call('comprador envía mensaje', 'POST', path, { ...buyer, body: { content: text } });
   await call('tienda puede leer el mensaje', 'GET', path, { token: tok.store },

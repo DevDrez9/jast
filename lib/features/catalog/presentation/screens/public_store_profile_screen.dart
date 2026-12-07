@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'dart:async';
 
 import '../../../lives/application/live_discovery.dart';
@@ -9,8 +10,12 @@ import '../../../../core/widgets/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/share_provider.dart';
+import '../../../../core/widgets/share_store_sheet.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/widgets/report_sheet.dart';
+import '../../../../core/widgets/user_block_actions.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/providers/analytics_provider.dart';
@@ -39,6 +44,32 @@ class PublicStoreProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScreen> {
+  bool _moderationBusy = false;
+
+  Future<void> _moderateUser(String action, String? userId, bool blocked) async {
+    if (_moderationBusy) return;
+    if (userId == null || userId.isEmpty) {
+      showMissingModerationUser(context);
+      return;
+    }
+    setState(() => _moderationBusy = true);
+    try {
+      if (action == 'report') {
+        await showReportSheet(context, ref,
+            entityType: SupportEntityType.user, relatedEntityId: userId);
+        return;
+      }
+      final changed = await changeUserBlock(context, ref,
+          userId: userId, block: !blocked);
+      if (changed && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(blocked ? 'Usuario desbloqueado.' : 'Usuario bloqueado.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _moderationBusy = false);
+    }
+  }
   bool _covered = false;
 
   Future<void> _refreshLives() async {
@@ -59,7 +90,7 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
     if (current && _covered) {
       _covered = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_refreshLives());
+        if (AppFeatures.livesEnabled && mounted) unawaited(_refreshLives());
       });
     }
     // GET /stores/:sellerId + GET /products?sellerId= (en mock, local).
@@ -94,6 +125,9 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
         ),
       );
     }
+    final userId = seller.userId;
+    final blocks = userId != null ? ref.watch(blockedUsersProvider) : null;
+    final blocked = blocks?.value?.any((user) => user.id == userId) ?? false;
     final products = ref.watch(storeProductsProvider(sellerId));
     final reviews = ref.watch(sellerReviewsProvider(sellerId));
     final storeViews = ref.watch(viewsProvider)['store:$sellerId'] ?? 0;
@@ -103,7 +137,7 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
       if (context.mounted) ref.read(viewsProvider.notifier).record(ViewTarget.store, sellerId, ownerSellerId: sellerId);
     });
 
-    final onAir = ref.watch(storeLiveNowProvider(sellerId)).value?.firstOrNull;
+    final onAir = AppFeatures.livesEnabled ? ref.watch(storeLiveNowProvider(sellerId)).value?.firstOrNull : null;
 
     return DefaultTabController(
       length: 3,
@@ -129,11 +163,30 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
                 iconTheme: const IconThemeData(color: AppColors.textInverse),
                 // «Compartir» solo si GET /config/share dice enabled.
                 actions: [
-                  if (ref.watch(shareLinkProvider((productId: null, sellerId: sellerId))) case final link?)
+                  if (ref.watch(shareLinkProvider((productId: null, sellerId: sellerId))) != null)
                     IconButton(
                       tooltip: 'Compartir tienda',
                       icon: const Icon(Icons.share_outlined),
-                      onPressed: () => copyShareLink(context, link, what: 'la tienda'),
+                      onPressed: () => showShareStoreSheet(
+                        context,
+                        ref,
+                        sellerId: sellerId,
+                        storeName: seller.storeName,
+                        logoUrl: seller.storeIconUrl,
+                      ),
+                    ),
+                  if (userId == null || userId != Session.userId)
+                    PopupMenuButton<String>(
+                      tooltip: 'Más opciones',
+                      enabled: !_moderationBusy,
+                      onSelected: (action) => _moderateUser(action, userId, blocked),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'report', child: Text('Reportar')),
+                        PopupMenuItem(
+                          value: 'block',
+                          child: Text(blocked ? 'Desbloquear' : 'Bloquear'),
+                        ),
+                      ],
                     ),
                 ],
                 flexibleSpace: FlexibleSpaceBar(
@@ -231,6 +284,7 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
                   ],
                 ),
               ),
+              if (AppFeatures.livesEnabled)
               SliverToBoxAdapter(child: StoreLiveSections(sellerId: sellerId)),
             ],
             body: TabBarView(

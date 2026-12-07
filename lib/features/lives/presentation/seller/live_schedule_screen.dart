@@ -1,3 +1,4 @@
+import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -59,16 +60,19 @@ class LiveRequirementsBlock extends ConsumerWidget {
                 ),
                 if (requirement.needsPlan) ...[
                   const V4Notice(
-                    text: 'Tu plan venció o no está activo. Págalo para volver a hacer lives.',
+                    text: AppFeatures.paymentsEnabled
+                        ? 'Tu plan venció o no está activo. Págalo para volver a hacer lives.'
+                        : 'Tu plan no está activo. Contacta con soporte para reactivarlo.',
                     tone: V4Tone.warning,
                   ),
                   const SizedBox(height: AppSpacing.sm),
+                  if (AppFeatures.paymentsEnabled)
                   PrimaryButton(
                     text: 'Ir a Mi plan',
                     onPressed: () => _openPlan(context, ref),
                   ),
                 ],
-                if (!requirement.needsPlan || requirement.required > 0)
+                if (requirement.required > 0)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(requirement.needsFollowers

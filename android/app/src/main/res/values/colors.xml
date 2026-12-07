@@ -3,4 +3,5 @@
     <!-- Marca Jast: rojo claro (#E31445) y rojo oscuro (#78011E). -->
     <color name="jast_red">#E31445</color>
     <color name="jast_dark_red">#78011E</color>
+	<color name="ic_launcher_background">#000000</color>
 </resources>

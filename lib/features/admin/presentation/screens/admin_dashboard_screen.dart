@@ -103,6 +103,7 @@ class AdminDashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _buildNavigationCard(context, 'Buscar órdenes (#JST, correo, celular, tienda)', Icons.manage_search, () => context.push('/admin/orders')),
+            if (AppFeatures.livesEnabled)
             _buildNavigationCard(context, 'Lives', Icons.live_tv_outlined, () => context.push('/admin/lives')),
             _buildNavigationCard(context, 'Usuarios y Sanciones', Icons.manage_accounts, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminUsersScreen()))),
             _buildNavigationCard(context, 'Verificación KYC', Icons.verified_user, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminKycScreen()))),
@@ -112,9 +113,12 @@ class AdminDashboardScreen extends ConsumerWidget {
             if (deliveryEnabled) _buildNavigationCard(context, 'Turnos de reparto', Icons.calendar_view_week_outlined, () => context.push('/admin/shifts')),
             if (deliveryEnabled) _buildNavigationCard(context, 'Tarifas de envío', Icons.price_change_outlined, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDeliveryRatesScreen()))),
             if (deliveryEnabled) _buildNavigationCard(context, 'Liquidación de repartidores', Icons.request_quote_outlined, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDeliveryReportScreen()))),
+            if (AppFeatures.paymentsEnabled)
             _buildNavigationCard(context, 'Pagos por verificar (QR vencido)', Icons.receipt_long, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminPaymentReportsScreen()))),
+            if (AppFeatures.paymentsEnabled)
             _buildNavigationCard(context, 'Destacados', Icons.campaign_outlined, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminFeaturedScreen()))),
             _buildNavigationCard(context, 'Resolución de Disputas', Icons.gavel, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDisputesScreen()))),
+            if (AppFeatures.paymentsEnabled)
             _buildNavigationCard(context, 'Planes, suscripciones y premios', Icons.subscriptions, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminSubscriptionsScreen()))),
             // v4: logística por depósito, rutas e identidad.
             if (deliveryEnabled) _buildNavigationCard(context, 'Zonas de reparto', Icons.palette_outlined, () => context.push('/admin/zones')),

@@ -26,6 +26,10 @@ extension ChatSessionListItemDtoMapper on ChatSessionListItemDto {
       id: id,
       myRole: asSeller ? ChatRole.seller : ChatRole.buyer,
       counterpartId: asSeller ? buyerId : sellerId,
+      counterpartUserId: (asSeller ? buyer.userId : seller.userId) ??
+          (last?.kind == (asSeller ? MessageKind.buyer : MessageKind.seller)
+              ? last?.senderId
+              : null),
       counterpartName: asSeller ? buyer.user.displayName : seller.storeName,
       productId: productId,
       orderId: orderId,
@@ -54,6 +58,7 @@ extension MessageEntityMapper on MessageEntity {
   ChatMessage toDomain({required String myUserId, String? senderName}) => ChatMessage(
         id: id,
         text: content,
+        senderId: senderId,
         isMine: senderId != null && senderId == myUserId,
         sentAt: createdAt,
         meta: meta,
@@ -166,6 +171,9 @@ extension SupportTicketEntityMapper on SupportTicketEntity {
       'GENERAL' => (topic?.label ?? 'Otro problema', 'Media'),
       'PAYMENT' => ('Reporte de pago de un QR vencido', 'Media'),
       'REVIEW' => ('Reseña reportada', 'Baja'),
+      'USER' => ('Usuario reportado', 'Media'),
+      'PRODUCT' => ('Publicación reportada', 'Media'),
+      'LIVE' => ('Live reportado', 'Media'),
       _ => ('Ticket $entityType', 'Media'),
     };
     return SupportTicket(
@@ -191,6 +199,10 @@ extension SupportTicketEntityMapper on SupportTicketEntity {
       resolvedAt: resolvedAt,
       imageUrls: imageUrls,
       isGeneral: entityType == 'GENERAL',
+      reportedEntityType: enumFromApiOrNull(
+        const [SupportEntityType.user, SupportEntityType.product, SupportEntityType.live],
+        entityType,
+      ),
       topic: topic,
       userContact: userContact,
     );
