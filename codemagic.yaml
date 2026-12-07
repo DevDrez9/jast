@@ -8,6 +8,19 @@
 #    (tipo Apple Distribution) usando esa misma clave. Codemagic crea solo
 #    el perfil App Store para devdrez.jotaStore.
 workflows:
+  # Prueba mínima: sin clave de Apple ni firma. Solo comprueba que Codemagic
+  # asigna una máquina macOS a esta cuenta.
+  prueba-maquina:
+    name: Prueba de máquina (sin firma)
+    max_build_duration: 10
+    environment:
+      flutter: stable
+    triggering:
+      events: []
+    scripts:
+      - name: Versión de Flutter
+        script: flutter --version
+
   ios-appstore:
     name: iOS → App Store Connect
     max_build_duration: 60
