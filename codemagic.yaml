@@ -14,7 +14,7 @@ workflows:
     name: Prueba de máquina (sin firma)
     max_build_duration: 10
     environment:
-      flutter: stable
+      flutter: 3.35.6
     triggering:
       events: []
     scripts:
@@ -27,7 +27,7 @@ workflows:
     integrations:
       app_store_connect: jast-asc
     environment:
-      flutter: stable
+      flutter: 3.35.6
       xcode: 26.5
       cocoapods: default
       ios_signing:
