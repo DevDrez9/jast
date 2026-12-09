@@ -145,15 +145,21 @@ class _LiveViewerState extends State<_LiveViewer> {
   void _syncTrack() {
     final room = _room;
     if (!mounted || room == null) return;
-    final track = room.connectionState == ConnectionState.connected
+    final publication = room.connectionState == ConnectionState.connected
         ? room.remoteParticipants.values
               .expand((participant) => participant.videoTrackPublications)
-              .where((publication) => !publication.muted)
-              .map((publication) => publication.track)
-              .whereType<VideoTrack>()
+              .where(
+                (publication) =>
+                    !publication.muted && publication.track is VideoTrack,
+              )
               .firstOrNull
         : null;
-    if (!identical(track, _track)) setState(() => _track = track);
+    final track = publication?.track as VideoTrack?;
+    if (identical(track, _track)) return;
+    setState(() => _track = track);
+    if (publication != null) {
+      unawaited(publication.setVideoQuality(VideoQuality.HIGH));
+    }
   }
 
   Future<void> _close() async {
