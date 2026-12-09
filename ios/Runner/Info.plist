@@ -68,6 +68,8 @@
 		<string>Jast usa el micrófono para transmitir tu voz durante los lives.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Jast usa tu ubicación para sugerir un punto en el mapa cuando eliges compartir el lugar de entrega por chat.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>Jast usa tu ubicación solo mientras usas la app, para sugerir un punto en el mapa cuando eliges compartir el lugar de entrega por chat. No la usa en segundo plano.</string>
 		<key>NSAppTransportSecurity</key>
 		<dict>
 			<key>NSAllowsLocalNetworking</key>
