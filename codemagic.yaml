@@ -40,6 +40,8 @@ workflows:
     scripts:
       - name: Dependencias de Flutter
         script: flutter pub get
+      - name: Eliminar API privada de iOS
+        script: bash tool/patch_ios_private_api.sh
       - name: Perfiles de firma
         script: xcode-project use-profiles
       - name: Compilar IPA
