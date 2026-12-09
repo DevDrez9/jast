@@ -3,7 +3,7 @@ import 'package:jota_store/features/lives/application/live_room_options.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 void main() {
-  test('el vendedor captura en 1080p con una capa adicional en 720p', () {
+  test('el vendedor captura en 1080p sin capas de simulcast', () {
     final options = livePublisherRoomOptions;
     final camera = options.defaultCameraCaptureOptions;
     final publish = options.defaultVideoPublishOptions;
@@ -15,14 +15,14 @@ void main() {
       camera.copyWith(cameraPosition: CameraPosition.back).params,
       camera.params,
     );
-    expect(publish.simulcast, isTrue);
+    expect(publish.simulcast, isFalse);
     expect(
       publish.degradationPreference,
       DegradationPreference.maintainResolution,
     );
     expect(publish.videoEncoding?.maxBitrate, 3800000);
     expect(publish.videoEncoding?.maxFramerate, 30);
-    expect(publish.videoSimulcastLayers, [VideoParametersPresets.h720_169]);
+    expect(publish.videoSimulcastLayers, isEmpty);
   });
 
   test('el espectador desactiva adaptive stream y conserva dynacast', () {
