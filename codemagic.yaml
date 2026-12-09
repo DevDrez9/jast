@@ -28,7 +28,7 @@ workflows:
       app_store_connect: jast-asc
     environment:
       flutter: 3.35.6
-      xcode: 26.5
+      xcode: 27.0
       cocoapods: default
       ios_signing:
         distribution_type: app_store
