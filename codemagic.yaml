@@ -28,7 +28,8 @@ workflows:
       app_store_connect: jast-asc
     environment:
       flutter: 3.35.6
-      xcode: 27.0
+      # No subir a Xcode 27 hasta adoptar UIScene (requiere Flutter >= 3.38): con el iOS 27 SDK la app se cierra al abrir. Apple exige el iOS 27 SDK desde abril de 2027.
+      xcode: 26.5
       cocoapods: default
       ios_signing:
         distribution_type: app_store
