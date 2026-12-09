@@ -13,6 +13,7 @@ import '../constants/app_enums.dart';
 import '../mock/mock_seeds.dart';
 import '../error/app_exception.dart';
 import '../network/api/chat_api.dart';
+import '../network/api/payment_qr_api.dart';
 import '../network/api_call.dart';
 import '../network/dto/dto.dart';
 import '../network/dto/sale_offer.dart';
@@ -305,23 +306,91 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   /// Aplica el filtro de seguridad y avanza la etapa automáticamente:
   /// al 5º mensaje la conversación pasa a POR_CONCRETAR. Devuelve un aviso
   /// para mostrar si el mensaje fue ocultado.
-  /// Con [confirmDelivery] espera la respuesta del servidor por REST.
-  Future<String?> sendMessage(String chatId, String text, {bool confirmDelivery = false}) async {
-    if (AppEnv.useApi) return _sendRemote(chatId, text, confirmDelivery: confirmDelivery);
+  Future<void> sendPaymentQr(String chatId) async {
+    final messages = _ref.read(chatMessagesProvider.notifier);
+    if (AppEnv.useMock) {
+      final qr = await _ref.read(paymentQrApiProvider).load();
+      if (!mounted) return;
+      if (!qr.hasImage || qr.isExpiredAt(DateTime.now())) {
+        throw ServerException(
+          qr.hasImage
+              ? 'Tu QR de cobro venció, sube uno nuevo'
+              : 'Primero sube tu QR de cobro',
+          statusCode: 409,
+        );
+      }
+      messages.add(
+        chatId,
+        'QR de pago',
+        isMine: true,
+        kind: MessageKind.paymentQr,
+        meta: qr.toJson(),
+      );
+      _touch(chatId, 'QR de pago', isMine: true, kind: MessageKind.paymentQr);
+      return;
+    }
+    await _api.sendPaymentQr(chatId);
+    if (!mounted) return;
+    await Future.wait([messages.load(chatId), load()]);
+  }
+
+  Future<void> markPaid(String chatId) async {
+    final messages = _ref.read(chatMessagesProvider.notifier);
+    if (AppEnv.useApi) await _api.markPaid(chatId);
+    if (!mounted) return;
+    state = [
+      for (final chat in state)
+        if (chat.id == chatId)
+          chat.copyWith(stage: ChatStage.ventaConcluida)
+        else
+          chat,
+    ];
+    if (AppEnv.useMock) {
+      const notice = 'La tienda marcó este pedido como pagado';
+      messages.add(chatId, notice, isMine: false, kind: MessageKind.system);
+      _touch(chatId, notice, kind: MessageKind.system);
+    } else {
+      await Future.wait([messages.load(chatId), load()]);
+    }
+  }
+
+  /// Con [confirmDelivery] o [fromLiveClaim] espera la respuesta por REST.
+  Future<String?> sendMessage(
+    String chatId,
+    String text, {
+    bool confirmDelivery = false,
+    bool fromLiveClaim = false,
+  }) async {
+    if (AppEnv.useApi) {
+      return _sendRemote(
+        chatId,
+        text,
+        confirmDelivery: confirmDelivery,
+        fromLiveClaim: fromLiveClaim,
+      );
+    }
     return _mockSendMessage(chatId, text);
   }
 
   /// Socket.IO `sendMessage` (el mensaje vuelve por `newMessage`) o, si el
   /// socket está caído, `POST /chat/sessions/:id/messages`.
-  Future<String?> _sendRemote(String chatId, String text, {required bool confirmDelivery}) async {
+  Future<String?> _sendRemote(
+    String chatId,
+    String text, {
+    required bool confirmDelivery,
+    required bool fromLiveClaim,
+  }) async {
     final content = text.length > 2000 ? text.substring(0, 2000) : text;
-    if (!confirmDelivery &&
+    if (!confirmDelivery && !fromLiveClaim &&
         _ref.read(socketServiceProvider.notifier).sendMessage(chatId, content)) {
       markAsRead(chatId, remote: false);
       return null;
     }
     try {
-      final m = await _api.sendMessage(chatId, SendMessageBodyDto(content: content));
+      final m = await _api.sendMessage(
+        chatId,
+        SendMessageBodyDto(content: content, fromLiveClaim: fromLiveClaim),
+      );
       _ref.read(chatMessagesProvider.notifier).appendRemote(m);
       applyIncoming(m);
       markAsRead(chatId, remote: false);

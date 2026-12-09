@@ -231,6 +231,16 @@ abstract final class ApiEndpoints {
   static const chatGetUnread = ApiEndpoint(HttpMethod.get, '/chat/unread-count');
   /// POST /chat/sessions/{sessionId}/read — Marcar una conversación como leída
   static ApiEndpoint chatMarkRead(String sessionId) => ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/read');
+  static const _storePaymentQrPath = '/stores/me/payment-qr';
+  static const storePaymentQr = ApiEndpoint(HttpMethod.get, _storePaymentQrPath);
+  static const updateStorePaymentQr = ApiEndpoint(HttpMethod.put, _storePaymentQrPath);
+  static const deleteStorePaymentQr = ApiEndpoint(HttpMethod.delete, _storePaymentQrPath);
+
+  static ApiEndpoint chatPaymentQr(String sessionId) =>
+      ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/payment-qr');
+  static ApiEndpoint chatMarkPaid(String sessionId) =>
+      ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/mark-paid');
+
   /// POST /chat/sessions/{sessionId}/messages — Enviar un mensaje por REST (respaldo del socket)
   static ApiEndpoint chatSendMessage(String sessionId) => ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/messages');
   /// GET /chat/sessions/{sessionId}/messages — Historial de mensajes de una conversación

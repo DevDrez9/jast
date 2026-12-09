@@ -80,7 +80,7 @@ enum IntentStatus {
 enum PaymentPurpose { checkout, featured, subscription }
 
 /// Autor de un mensaje del chat.
-enum MessageKind { buyer, seller, staff, autoReply, system, location, saleOffer }
+enum MessageKind { buyer, seller, staff, autoReply, system, location, saleOffer, paymentQr }
 
 /// Destacados pagados.
 enum FeaturedTarget { product, store }

@@ -501,12 +501,16 @@ class CreateChatSessionDto {
 class SendMessageBodyDto {
   const SendMessageBodyDto({
     required this.content,
+    this.fromLiveClaim = false,
   });
+
+  final bool fromLiveClaim;
 
   /// Ej.: `Hola, ¿tienen talla M?`.
   final String content;
 
   Json toJson() => {
         'content': content,
+        if (fromLiveClaim) 'fromLiveClaim': true,
       };
 }

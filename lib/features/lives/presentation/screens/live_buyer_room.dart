@@ -345,37 +345,24 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
       '¡Mío! Quiero ${current.title}$size × ${request.quantity} a '
       '${formatBs(current.currentPrice)} (precio del live «${live.title}»$normalPrice)',
       confirmDelivery: true,
+      fromLiveClaim: true,
     );
     if (!mounted) return;
     if (error != null) {
       messenger.showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('¡Listo! Le avisamos a la tienda por chat.'),
-        action: SnackBarAction(
-          label: 'Ver chat',
-          onPressed: () {
-            if (!mounted) return;
-            // Al pasar a vertical el live se reconstruye y este State puede
-            // desmontarse: se toma el router antes para abrir el chat igual.
-            final router = GoRouter.of(context);
-            unawaited(
-              widget.inPortrait(
-                () => router.push<void>(
-                  '/chat/conversation/$chatId',
-                  extra: live.store.storeName,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
     if (_room.canInteract && !_room.muted && !_room.ended && !_room.kicked) {
       unawaited(_announcePurchase(current.title));
     }
+    // El cambio a vertical puede desmontar el State del live.
+    final router = GoRouter.of(context);
+    await widget.inPortrait(
+      () => router.push<void>(
+        '/chat/conversation/$chatId',
+        extra: live.store.storeName,
+      ),
+    );
   }
 
   Future<void> _announcePurchase(String title) async {

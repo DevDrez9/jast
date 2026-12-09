@@ -21,6 +21,14 @@ class ChatApi {
   ChatApi(this._api);
   final ApiClient _api;
 
+  Future<void> sendPaymentQr(String sessionId) async {
+    await _api.send(ApiEndpoints.chatPaymentQr(sessionId));
+  }
+
+  Future<void> markPaid(String sessionId) async {
+    await _api.send(ApiEndpoints.chatMarkPaid(sessionId));
+  }
+
   Future<SaleOfferDto> createOffer(String sessionId, int quantity, {String? variantId, String? size}) async =>
       SaleOfferDto.fromJson(asJson(await _api.send(
         ApiEndpoints.chatOffers(sessionId, method: HttpMethod.post),

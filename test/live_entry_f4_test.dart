@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,13 +46,23 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    // Canal nativo de las barras del sistema (LiveImmersive): sin este mock la
-    // llamada no responde en los tests y nunca se pasa a vertical.
+    // LiveImmersive espera tanto a SystemChrome como a las barras de Android
+    // antes de ejecutar la navegación.
     const bars = MethodChannel('devdrez.jota_store/live_system_bars');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(bars, (_) async => null);
-    addTearDown(() => messenger.setMockMethodCallHandler(bars, null));
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) => SynchronousFuture<Object?>(null),
+    );
+    messenger.setMockMethodCallHandler(
+      bars,
+      (_) => SynchronousFuture<Object?>(null),
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      messenger.setMockMethodCallHandler(bars, null);
+    });
   });
 
   Future<void> pump(WidgetTester tester) async {
@@ -180,14 +191,16 @@ void main() {
           container.read(liveRoomProvider(detail.id)).comments.map((c) => c.text),
           contains('¡Mío! 🛍️ Polera'),
         );
-        expect(find.byType(LiveBuyerRoom), findsOneWidget);
-        expect(
-          find.text('¡Listo! Le avisamos a la tienda por chat.'),
-          findsOneWidget,
-        );
-        // Abrir el chat pasa por el giro a vertical (canal nativo), que no
-        // responde en los tests: se comprueba en el teléfono.
-        expect(find.widgetWithText(SnackBarAction, 'Ver chat'), findsOneWidget);
+        final conversation = find.text('Chat ${chat.id}');
+        // El live puede seguir animándose durante la transición de ruta.
+        for (
+          var frame = 0;
+          frame < 10 && conversation.evaluate().isEmpty;
+          frame++
+        ) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(conversation, findsOneWidget);
         await close(tester);
       },
     );

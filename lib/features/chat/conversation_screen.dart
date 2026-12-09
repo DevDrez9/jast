@@ -16,6 +16,7 @@ import '../../core/config/app_env.dart';
 import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
 import '../../core/error/app_exception.dart';
+import '../../core/network/api_call.dart';
 import '../../core/widgets/report_sheet.dart';
 import '../../core/widgets/user_block_actions.dart';
 import '../../core/providers/chat_provider.dart';
@@ -27,6 +28,9 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/status_labels.dart';
 import '../../core/widgets/jota_pressable.dart';
 import 'domain/models/chat_session_model.dart';
+import '../../core/network/dto/payment_qr.dart';
+import '../catalog/presentation/screens/store_payment_qr_screen.dart';
+import 'payment_qr_widgets.dart';
 import '../../core/network/dto/app_config.dart';
 import '../../core/network/dto/sale_offer.dart';
 import '../../core/providers/catalog_provider.dart';
@@ -59,6 +63,61 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   Timer? _handoffPoll;
   bool _offerBusy = false;
   bool _moderationBusy = false;
+  bool _paymentBusy = false;
+
+  Future<void> _paymentAction({required bool markPaid}) async {
+    if (_paymentBusy) return;
+    setState(() => _paymentBusy = true);
+    try {
+      if (markPaid) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Marcar como pagado'),
+            content: const Text(
+              '¿Confirmas que recibiste el pago? El chat pasará a Concretados.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Confirmar'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+      }
+
+      final chats = ref.read(chatSessionsProvider.notifier);
+      if (markPaid) {
+        await chats.markPaid(widget.chatId);
+      } else {
+        await chats.sendPaymentQr(widget.chatId);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final qrConflict = !markPaid && error is AppException && error.statusCode == 409;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(apiErrorText(error)),
+          action: qrConflict
+              ? SnackBarAction(
+                  label: 'QR de cobro',
+                  onPressed: () {
+                    if (mounted) context.push(StorePaymentQrScreen.route);
+                  },
+                )
+              : null,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _paymentBusy = false);
+    }
+  }
 
   Future<void> _moderateUser(String action, String? userId, bool blocked) async {
     if (_moderationBusy) return;
@@ -487,6 +546,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     },
                   ),
           ),
+          StorePaymentActions(
+            asStore: asStore,
+            stage: chat?.stage,
+            busy: _paymentBusy,
+            onSendQr: () => _paymentAction(markPaid: false),
+            onMarkPaid: () => _paymentAction(markPaid: true),
+          ),
           if (blockReply)
             SafeArea(
               top: false,
@@ -618,7 +684,12 @@ class _Bubble extends StatelessWidget {
                   ),
                 ),
               ),
-            if (point != null)
+            if (kind == MessageKind.paymentQr)
+              PaymentQrMessage(
+                qr: PaymentQrDto.fromJson(meta ?? const {}),
+                foreground: isMine ? AppColors.textInverse : AppColors.textPrimary,
+              )
+            else if (point != null)
               SizedBox(
                 width: 215,
                 child: Column(

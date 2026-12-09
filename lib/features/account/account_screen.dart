@@ -1,6 +1,7 @@
 import '../cart_checkout/presentation/screens/pending_handoff_screen.dart';
 import '../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
+import '../catalog/presentation/screens/store_payment_qr_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -170,6 +171,11 @@ class AccountScreen extends ConsumerWidget {
                 _Tile(icon: Icons.groups_outlined, title: 'Encargados', subtitle: 'Hasta 4 personas para el chat y los pedidos', onTap: () => context.push('/store/staff')),
                 if (AppFeatures.paymentsEnabled)
                 _Tile(icon: Icons.payments_outlined, title: 'Mis cobros', onTap: () => context.push('/store/payments')),
+                _Tile(
+                  icon: Icons.qr_code_outlined,
+                  title: 'QR de cobro',
+                  onTap: () => context.push(StorePaymentQrScreen.route),
+                ),
                 if (AppFeatures.paymentsEnabled)
                   _Tile(icon: Icons.account_balance_outlined, title: 'Datos bancarios', onTap: () => context.push('/store/bank-details')),
                 if (AppFeatures.paymentsEnabled)

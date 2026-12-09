@@ -27,6 +27,7 @@ import '../../features/offers_ranking/presentation/screens/create_offer_screen.d
 import '../../features/catalog/presentation/screens/my_products_screen.dart';
 import '../../features/catalog/presentation/screens/bank_details_screen.dart';
 import '../../features/catalog/presentation/screens/store_profile_screen.dart';
+import '../../features/catalog/presentation/screens/store_payment_qr_screen.dart';
 import '../../features/catalog/presentation/screens/category_management_screen.dart';
 import '../../features/catalog/presentation/screens/public_store_profile_screen.dart';
 import '../../features/catalog/presentation/screens/product_detail_screen.dart';
@@ -623,6 +624,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/store/bank-details', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const BankDetailsScreen()),
+      GoRoute(
+        path: StorePaymentQrScreen.route,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const StorePaymentQrScreen(),
+      ),
       GoRoute(path: '/store/profile', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreProfileScreen()),
       GoRoute(path: '/store/categories', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CategoryManagementScreen()),
       GoRoute(

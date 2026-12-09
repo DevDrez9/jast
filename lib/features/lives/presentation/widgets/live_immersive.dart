@@ -5,13 +5,14 @@ class LiveImmersive {
   static const _systemBars = MethodChannel(
     'devdrez.jota_store/live_system_bars',
   );
-  static Future<void> _chrome = Future.value();
+  static Future<void>? _pendingChrome;
   bool _immersive = false;
 
   Future<void> set(bool immersive) {
-    if (_immersive == immersive) return _chrome;
+    final pending = _pendingChrome;
+    if (_immersive == immersive) return pending ?? Future<void>.value();
     _immersive = immersive;
-    return _chrome = _chrome
+    final transition = (pending ?? Future<void>.value())
         .then((_) async {
           await SystemChrome.setPreferredOrientations(
             immersive
@@ -29,5 +30,12 @@ class LiveImmersive {
           }
         })
         .catchError((Object _) {});
+    // Comparte solo el trabajo pendiente entre pantallas. Un Future ya
+    // completado conserva la zona asíncrona donde se creó.
+    final completion = transition.whenComplete(() {
+      if (identical(_pendingChrome, transition)) _pendingChrome = null;
+    });
+    _pendingChrome = transition;
+    return completion;
   }
 }
