@@ -312,15 +312,15 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           (offer.status == SaleOfferStatus.pending && offer.expiresAt.isAfter(DateTime.now())),
     ).firstOrNull;
     final productId = chat?.productId;
-    final asStore = chat?.myRole == ChatRole.seller || (AppEnv.useMock && isSeller);
+    final asStore = chat?.myRole == ChatRole.seller;
     final product = asStore && productId != null ? ref.watch(productByIdProvider(productId)) : null;
     final productDetail = AppEnv.useApi && asStore && productId != null
         ? ref.watch(productDetailProvider(productId)) : null;
     final config = ref.watch(appConfigProvider).value ?? AppConfigDto.defaults;
     final query = GoRouterState.of(context).uri.queryParameters;
     final orderId = query['orderId'] ?? chat?.orderId;
-    final handoffRole = query['as'] == 'seller' || asStore || (chat == null && isSeller)
-        ? HandoffRole.seller : HandoffRole.buyer;
+    final sellerView = chat == null ? query['as'] == 'seller' || isSeller : asStore;
+    final handoffRole = sellerView ? HandoffRole.seller : HandoffRole.buyer;
     final paused = ref.watch(storePausedProvider) && handoffRole == HandoffRole.seller;
     // La sesión solo identifica la primera orden; el servidor valida si hay
     // un pedido pagado en curso en las conversaciones con orden vinculada.
@@ -399,7 +399,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ],
         ),
         actions: [
-          if (!isSeller || chat != null)
+          if (!sellerView || chat != null)
             PopupMenuButton<String>(
               tooltip: 'Más opciones',
               enabled: !_moderationBusy,
@@ -413,7 +413,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 }
               },
               itemBuilder: (_) => [
-                if (!isSeller) ...const [
+                if (!sellerView) ...const [
                   PopupMenuItem(value: 'store', child: Text('Ver tienda')),
                   PopupMenuItem(value: 'report', child: Text('Reportar un pedido')),
                 ],

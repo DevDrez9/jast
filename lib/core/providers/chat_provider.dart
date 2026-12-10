@@ -117,17 +117,25 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     String productTitle = '',
     String? orderId,
   }) async {
+    final asStore = _actingAsStore;
+    final fromSale = asStore && orderId != null && orderId.isNotEmpty;
+    if (asStore && !fromSale && (productId == null || productId.isEmpty)) {
+      return (id: null, error: 'Escríbele al comprador desde el detalle de la venta');
+    }
     if (AppEnv.useMock) {
       return (
-        id: openOrCreate(counterpartId: counterpartId, counterpartName: counterpartName, productId: productId, productTitle: productTitle),
+        id: openOrCreate(
+          counterpartId: counterpartId,
+          counterpartName: counterpartName,
+          productId: productId,
+          productTitle: productTitle,
+          myRole: fromSale ? ChatRole.seller : ChatRole.buyer,
+        ),
         error: null,
       );
     }
     // La tienda inicia el chat desde la venta (`{ orderId }`, orden pagada).
-    if (_actingAsStore) {
-      if (orderId == null || orderId.isEmpty) {
-        return (id: null, error: 'Escríbele al comprador desde el detalle de la venta');
-      }
+    if (fromSale) {
       try {
         final session = await _api.createSession(CreateChatSessionDto(orderId: orderId));
         await load();
@@ -142,8 +150,29 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     try {
       final session = await _api.createSession(CreateChatSessionDto(productId: productId));
       await load();
-      if (mounted && session.isNew) {
-        state = [for (final chat in state) if (chat.id == session.id) chat.copyWith(isNew: true) else chat];
+      if (mounted) {
+        final chat = byId(session.id);
+        if (chat == null) {
+          state = [
+            ChatSessionModel(
+              id: session.id,
+              counterpartId: session.sellerId,
+              counterpartName: counterpartName,
+              productId: productId,
+              productTitle: productTitle,
+              orderId: session.orderId,
+              lastMessage: '',
+              lastMessageAt: session.updatedAt,
+              unread: 0,
+              stage: session.stage,
+              isNew: session.isNew,
+              activeOffer: session.activeOffer,
+            ),
+            ...state,
+          ];
+        } else if (session.isNew) {
+          state = [for (final chat in state) if (chat.id == session.id) chat.copyWith(isNew: true) else chat];
+        }
       }
       return (id: session.id, error: null);
     } catch (e) {
@@ -218,10 +247,11 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     required String counterpartName,
     String? productId,
     String productTitle = '',
+    ChatRole myRole = ChatRole.buyer,
   }) {
     for (final chat in state) {
       final sameProduct = productId == null || chat.productId == productId;
-      if (chat.counterpartId == counterpartId && sameProduct &&
+      if (chat.myRole == myRole && chat.counterpartId == counterpartId && sameProduct &&
           (chat.stage == ChatStage.consultaNueva || chat.stage == ChatStage.porConcretar)) {
         return chat.id;
       }
@@ -232,6 +262,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         id: id,
         counterpartId: counterpartId,
         counterpartName: counterpartName,
+        myRole: myRole,
         productId: productId,
         productTitle: productTitle,
         lastMessage: '',
@@ -246,7 +277,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     // automática, llega un AUTO_REPLY con los datos del producto.
     // La sala de la tienda recibe `newChatSession`.
     _ref.read(realtimeBusProvider).emit(NewChatSessionEvent(chatSessionId: id));
-    final reply = _autoReplyFor(counterpartId, productId);
+    final reply = myRole == ChatRole.buyer ? _autoReplyFor(counterpartId, productId) : null;
     if (reply != null) {
       _ref.read(chatMessagesProvider.notifier).add(id, reply, isMine: false, kind: MessageKind.autoReply);
       _touch(id, reply, incrementUnread: true, kind: MessageKind.autoReply);
@@ -412,7 +443,10 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
         ? content
         : '${ChatFilter.hiddenPrefix}: contenía $hiddenReason]';
     final auth = _ref.read(authProvider);
-    final role = auth is AuthAuthenticated ? auth.activeRole : AppRole.buyer;
+    final role = byId(chatId)?.myRole == ChatRole.seller
+        ? (auth is AuthAuthenticated && auth.activeRole == AppRole.storeManager
+            ? AppRole.storeManager : AppRole.seller)
+        : AppRole.buyer;
     final kind = switch (role) {
       AppRole.seller => MessageKind.seller,
       AppRole.storeManager => MessageKind.staff,
@@ -685,15 +719,14 @@ final chatByIdProvider = Provider.family<ChatSessionModel?, String>((ref, id) {
   return null;
 });
 
-/// Conversaciones del modo activo. Con la API cada una trae `myRole`: en
-/// «Comprar» se ven las mías como comprador; en «Mi tienda» / encargado, las
-/// de la tienda. En demo se ven todas.
+/// En «Comprar» se ven las consultas propias. En modo tienda también se
+/// incluyen las conversaciones atendidas como vendedor. En demo se ven todas.
 final modeChatsProvider = Provider<List<ChatSessionModel>>((ref) {
   final all = ref.watch(chatSessionsProvider);
   if (AppEnv.useMock) return all;
   final auth = ref.watch(authProvider);
   final asStore = auth is AuthAuthenticated && (auth.activeRole == AppRole.seller || auth.activeRole == AppRole.storeManager);
-  return all.where((c) => c.myRole == (asStore ? ChatRole.seller : ChatRole.buyer)).toList();
+  return asStore ? all : all.where((c) => c.myRole == ChatRole.buyer).toList();
 });
 
 /// `GET /chat/unread-count` → `{ conversations, messages }`.

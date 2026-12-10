@@ -68,11 +68,13 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   /// El comprador debe consultar un producto de otra tienda.
   bool _isOwnProduct(Product product) {
     final auth = ref.read(authProvider);
-    final own = auth is AuthAuthenticated && auth.isSeller && product.sellerId == CatalogMockData.currentSellerId;
+    final own = auth is AuthAuthenticated &&
+        (auth.isSeller || auth.isStoreManager) &&
+        product.sellerId == CatalogMockData.currentSellerId;
     if (own) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('No puedes comprar tu propio producto')));
+        ..showSnackBar(const SnackBar(content: Text('No puedes comprar tus propios productos')));
     }
     return own;
   }
