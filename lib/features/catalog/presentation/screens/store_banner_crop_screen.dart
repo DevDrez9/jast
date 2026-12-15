@@ -49,7 +49,7 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
       if (!mounted) return;
       setState(() => _capturing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo recortar la portada. Int?ntalo de nuevo.')),
+        const SnackBar(content: Text('No se pudo recortar la portada. Inténtalo de nuevo.')),
       );
     }
   }
@@ -62,7 +62,7 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
         padding: const EdgeInsets.all(AppSpacing.margin),
         child: Column(
           children: [
-            const Text('Mueve o ampl?a la foto para ajustar el recorte.'),
+            const Text('Mueve o amplía la foto para ajustar el recorte.'),
             Expanded(
               child: Center(
                 child: LayoutBuilder(

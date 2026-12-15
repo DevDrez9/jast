@@ -72,11 +72,11 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
           children: [
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialogContext, ImageSource.gallery),
-              child: const Text('Galer?a'),
+              child: const Text('Galería'),
             ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(dialogContext, ImageSource.camera),
-              child: const Text('C?mara'),
+              child: const Text('Cámara'),
             ),
           ],
         ),
@@ -86,7 +86,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
       if (file == null || !mounted) return;
       const limit = 5 * 1024 * 1024;
       if (await file.length() > limit) {
-        _bannerNotice('La portada debe pesar como m?ximo 5 MB.');
+        _bannerNotice('La portada debe pesar como máximo 5 MB.');
         return;
       }
       final bytes = await file.readAsBytes();
@@ -119,7 +119,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
             );
       if (!mounted) return;
       if (url.isEmpty) {
-        _bannerNotice('No se recibi? la direcci?n de la portada.');
+        _bannerNotice('No se recibió la dirección de la portada.');
         return;
       }
       await ref.read(storeProfileProvider.notifier).updateBanner(url);

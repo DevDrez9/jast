@@ -15,8 +15,17 @@ class StorageRepository {
   StorageRepository(this._api);
   final ApiClient _api;
 
+  // En Android/iOS, XFile.fromData ignora `name` y deja el nombre vacío; sin nombre,
+  // el servidor no reconoce la parte como archivo ("Archivo no proporcionado").
   static Future<MultipartFile> _part(XFile file) async =>
-      MultipartFile.fromBytes(await file.readAsBytes(), filename: file.name);
+      MultipartFile.fromBytes(await file.readAsBytes(), filename: _filename(file));
+
+  static String _filename(XFile file) {
+    final name = file.name.trim();
+    if (name.isNotEmpty) return name;
+    final mime = file.mimeType ?? '';
+    return mime == 'image/png' ? 'imagen.png' : mime == 'image/webp' ? 'imagen.webp' : 'imagen.jpg';
+  }
 
   /// POST /storage/upload → `{ url }`.
   Future<String> upload(XFile file, UploadContext context) async {
