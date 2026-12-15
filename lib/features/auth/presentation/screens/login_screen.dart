@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/auth_state.dart';
 import '../../../../core/auth/require_login.dart';
+import '../../../../core/utils/bolivian_phone_formatter.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../../core/widgets/custom_text_input.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -178,7 +178,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               suffixIcon: Icons.phone_iphone,
                               keyboardType: TextInputType.phone,
                               textInputAction: TextInputAction.next,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
+                              inputFormatters: const [BolivianPhoneFormatter()],
                               validator: (val) => val == null || val.isEmpty ? 'Requerido' : null,
                             ),
                           ),

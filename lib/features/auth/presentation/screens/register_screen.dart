@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/require_login.dart';
 import '../../../../core/config/app_features.dart';
+import '../../../../core/utils/bolivian_phone_formatter.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/utils/legal_links.dart';
 import '../../../../core/widgets/primary_button.dart';
@@ -239,7 +239,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         hintText: '70123456',
                         prefixIcon: Icons.smartphone,
                         keyboardType: TextInputType.phone,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)],
+                        inputFormatters: const [BolivianPhoneFormatter()],
                         validator: (val) {
                           final v = val?.trim() ?? '';
                           if (v.isEmpty) return 'Requerido';

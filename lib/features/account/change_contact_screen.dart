@@ -9,6 +9,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/config/app_env.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/bolivian_phone_formatter.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/primary_button.dart';
 import '../auth/data/auth_repository.dart';
@@ -198,7 +199,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
           controller: _value,
           keyboardType: _isPhone ? TextInputType.number : TextInputType.emailAddress,
           autocorrect: false,
-          inputFormatters: _isPhone ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(8)] : null,
+          inputFormatters: _isPhone ? const [BolivianPhoneFormatter()] : null,
           decoration: InputDecoration(
             hintText: _isPhone ? '70123456' : 'nuevo@correo.com',
             prefixText: _isPhone ? '+591 ' : null,
