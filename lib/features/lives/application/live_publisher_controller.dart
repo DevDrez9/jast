@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -43,8 +44,42 @@ final livePublisherProvider = Provider.autoDispose
       return controller;
     });
 
+final _deviceTier = _detectDeviceTier();
+
+Future<LiveVideoTier> _resolveDeviceTier() => _deviceTier;
+
+Future<LiveVideoTier> _detectDeviceTier() async {
+  try {
+    if (kIsWeb) return LiveVideoTier.hd720;
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return liveVideoTierFor(
+        isIOS: defaultTargetPlatform == TargetPlatform.iOS,
+      );
+    }
+    final info = await DeviceInfoPlugin().androidInfo;
+    return liveVideoTierFor(
+      isIOS: false,
+      androidSdkInt: info.version.sdkInt,
+      androidRamMb: info.physicalRamSize,
+      androidIsLowRam: info.isLowRamDevice,
+    );
+  } catch (_) {
+    return LiveVideoTier.hd720;
+  }
+}
+
 class LivePublisherController extends ChangeNotifier {
-  LivePublisherController({bool mock = false}) : _mock = mock, _isMicOn = mock;
+  LivePublisherController({
+    bool mock = false,
+    Future<LiveVideoTier> Function() tierResolver = _resolveDeviceTier,
+  }) : _tierResolver = tierResolver,
+       _mock = mock,
+       _isMicOn = mock;
+
+  final Future<LiveVideoTier> Function() _tierResolver;
+  late final Future<RoomOptions> _options = _tierResolver().then(
+    livePublisherRoomOptionsFor,
+  );
 
   final bool _mock;
   Room? _room;
@@ -78,7 +113,7 @@ class LivePublisherController extends ChangeNotifier {
   bool get canFilter => _filterProcessor?.available ?? false;
 
   Future<CameraCaptureOptions> _captureOptions() async {
-    final defaults = livePublisherRoomOptions.defaultCameraCaptureOptions;
+    final defaults = (await _options).defaultCameraCaptureOptions;
     LiveCameraFilterProcessor? processor;
     if (AppFeatures.liveFiltersEnabled &&
         !kIsWeb &&
@@ -174,7 +209,9 @@ class LivePublisherController extends ChangeNotifier {
       final url = media?.url;
       if (url == null || url.isEmpty || media!.token.isEmpty) return;
 
-      final room = _room = Room(roomOptions: livePublisherRoomOptions);
+      final options = await _options;
+      if (_disposed || !identical(_media, media)) return;
+      final room = _room = Room(roomOptions: options);
       room.addListener(_syncConnection);
       try {
         await room.connect(url, media.token);
