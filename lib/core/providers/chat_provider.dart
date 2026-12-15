@@ -365,6 +365,28 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     await Future.wait([messages.load(chatId), load()]);
   }
 
+  Future<void> sendPaymentProof(String chatId, String imageUrl) async {
+    if (byId(chatId)?.myRole != ChatRole.buyer) {
+      throw ServerException('Solo el comprador puede enviar un comprobante.');
+    }
+    if (AppEnv.useMock) {
+      const label = 'Comprobante de pago';
+      _ref.read(chatMessagesProvider.notifier).add(
+        chatId,
+        label,
+        isMine: true,
+        kind: MessageKind.paymentProof,
+        meta: {'imageUrl': imageUrl},
+      );
+      _touch(chatId, label, isMine: true, kind: MessageKind.paymentProof);
+      return;
+    }
+    final message = await _api.sendPaymentProof(chatId, imageUrl);
+    if (!mounted) return;
+    _ref.read(chatMessagesProvider.notifier).appendRemote(message);
+    applyIncoming(message);
+  }
+
   Future<void> markPaid(String chatId) async {
     final messages = _ref.read(chatMessagesProvider.notifier);
     if (AppEnv.useApi) await _api.markPaid(chatId);

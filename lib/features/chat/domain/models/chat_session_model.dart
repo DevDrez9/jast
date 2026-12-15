@@ -54,6 +54,7 @@ class ChatSessionModel {
 
   /// Vista previa de la bandeja: «Tú: …» o «Respuesta automática: …».
   String get preview {
+    if (lastMessageKind == MessageKind.paymentProof) return 'Comprobante de pago';
     if (lastMessageKind == MessageKind.saleOffer) return 'Tarjeta de venta';
     if (lastMessage.isEmpty) return productTitle;
     if (lastMessageIsMine) return 'Tú: $lastMessage';

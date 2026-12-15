@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/location/location_service.dart';
@@ -10,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../core/network/storage_repository.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/config/app_env.dart';
@@ -64,6 +67,47 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   bool _offerBusy = false;
   bool _moderationBusy = false;
   bool _paymentBusy = false;
+
+  Future<void> _sendPaymentProof() async {
+    if (_paymentBusy) return;
+    setState(() => _paymentBusy = true);
+    try {
+      final source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galería'),
+                onTap: () => Navigator.pop(sheet, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Cámara'),
+                onTap: () => Navigator.pop(sheet, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (source == null || !mounted) return;
+      final file = await pickPhoto(source: source);
+      if (file == null || !mounted) return;
+      final url = AppEnv.useMock
+          ? 'data:image/jpeg;base64,${base64Encode(await file.readAsBytes())}'
+          : await ref.read(storageRepositoryProvider).upload(file, UploadContext.chat);
+      if (!mounted) return;
+      if (url.isEmpty) throw ServerException('No se recibió la dirección de la imagen.');
+      await ref.read(chatSessionsProvider.notifier).sendPaymentProof(widget.chatId, url);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiErrorText(error))));
+    } finally {
+      if (mounted) setState(() => _paymentBusy = false);
+    }
+  }
 
   Future<void> _paymentAction({required bool markPaid}) async {
     if (_paymentBusy) return;
@@ -551,6 +595,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             stage: chat?.stage,
             busy: _paymentBusy,
             onSendQr: () => _paymentAction(markPaid: false),
+            onSendProof: chat?.myRole == ChatRole.buyer && !blockReply ? _sendPaymentProof : null,
             onMarkPaid: () => _paymentAction(markPaid: true),
           ),
           if (blockReply)
@@ -684,7 +729,12 @@ class _Bubble extends StatelessWidget {
                   ),
                 ),
               ),
-            if (kind == MessageKind.paymentQr)
+            if (kind == MessageKind.paymentProof)
+              PaymentProofMessage(
+                imageUrl: meta?['imageUrl']?.toString(),
+                foreground: isMine ? AppColors.textInverse : AppColors.textPrimary,
+              )
+            else if (kind == MessageKind.paymentQr)
               PaymentQrMessage(
                 qr: PaymentQrDto.fromJson(meta ?? const {}),
                 foreground: isMine ? AppColors.textInverse : AppColors.textPrimary,

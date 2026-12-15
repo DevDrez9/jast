@@ -21,6 +21,12 @@ class ChatApi {
   ChatApi(this._api);
   final ApiClient _api;
 
+  Future<MessageEntity> sendPaymentProof(String sessionId, String imageUrl) async =>
+      MessageEntity.fromJson(asJson(await _api.send(
+        ApiEndpoints.chatPaymentProof(sessionId),
+        data: {'imageUrl': imageUrl},
+      )));
+
   Future<void> sendPaymentQr(String sessionId) async {
     await _api.send(ApiEndpoints.chatPaymentQr(sessionId));
   }

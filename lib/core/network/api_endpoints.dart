@@ -236,6 +236,9 @@ abstract final class ApiEndpoints {
   static const updateStorePaymentQr = ApiEndpoint(HttpMethod.put, _storePaymentQrPath);
   static const deleteStorePaymentQr = ApiEndpoint(HttpMethod.delete, _storePaymentQrPath);
 
+  static ApiEndpoint chatPaymentProof(String sessionId) =>
+      ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/payment-proof');
+
   static ApiEndpoint chatPaymentQr(String sessionId) =>
       ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/payment-qr');
   static ApiEndpoint chatMarkPaid(String sessionId) =>

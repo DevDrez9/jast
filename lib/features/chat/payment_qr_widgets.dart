@@ -12,6 +12,7 @@ class StorePaymentActions extends StatelessWidget {
     required this.stage,
     required this.busy,
     required this.onSendQr,
+    this.onSendProof,
     required this.onMarkPaid,
   });
 
@@ -19,11 +20,12 @@ class StorePaymentActions extends StatelessWidget {
   final ChatStage? stage;
   final bool busy;
   final VoidCallback onSendQr;
+  final VoidCallback? onSendProof;
   final VoidCallback onMarkPaid;
 
   @override
   Widget build(BuildContext context) {
-    if (!asStore ||
+    if ((!asStore && onSendProof == null) ||
         stage == null ||
         stage == ChatStage.ventaConcluida ||
         stage == ChatStage.cerradoDisputa) {
@@ -37,16 +39,24 @@ class StorePaymentActions extends StatelessWidget {
           alignment: WrapAlignment.center,
           spacing: AppSpacing.sm,
           children: [
-            TextButton.icon(
-              onPressed: busy ? null : onSendQr,
-              icon: const Icon(Icons.qr_code_outlined),
-              label: const Text('Enviar QR'),
-            ),
-            TextButton.icon(
-              onPressed: busy ? null : onMarkPaid,
-              icon: const Icon(Icons.check_circle_outline),
-              label: const Text('Marcar como pagado'),
-            ),
+            if (!asStore)
+              TextButton.icon(
+                onPressed: busy ? null : onSendProof,
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Enviar comprobante'),
+              )
+            else ...[
+              TextButton.icon(
+                onPressed: busy ? null : onSendQr,
+                icon: const Icon(Icons.qr_code_outlined),
+                label: const Text('Enviar QR'),
+              ),
+              TextButton.icon(
+                onPressed: busy ? null : onMarkPaid,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Marcar como pagado'),
+              ),
+            ],
           ],
         ),
       ],
@@ -87,10 +97,31 @@ class PaymentQrMessage extends StatelessWidget {
   }
 }
 
+class PaymentProofMessage extends StatelessWidget {
+  const PaymentProofMessage({super.key, required this.imageUrl, required this.foreground});
+
+  final String? imageUrl;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    const title = 'Comprobante de pago';
+    final url = imageUrl;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (url != null && url.isNotEmpty) PaymentQrImage(url: url, title: title),
+        Text(title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: foreground)),
+      ],
+    );
+  }
+}
+
 class PaymentQrImage extends StatelessWidget {
-  const PaymentQrImage({super.key, required this.url});
+  const PaymentQrImage({super.key, required this.url, this.title = 'QR de pago'});
 
   final String url;
+  final String title;
 
   Widget _image({double? size}) {
     if (url.startsWith('data:image/')) {
@@ -104,13 +135,13 @@ class PaymentQrImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Ampliar QR de pago',
+    label: 'Ampliar $title',
     button: true,
     child: InkWell(
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (context) => Scaffold(
-            appBar: AppBar(title: const Text('QR de pago')),
+            appBar: AppBar(title: Text(title)),
             body: SafeArea(
               child: InteractiveViewer(
                 maxScale: 5,
