@@ -59,7 +59,7 @@ class LiveStoreDto {
     this.logoUrl,
     this.city,
     this.bannerUrl,
-    this.followersCount = 0,
+    this.followersCount,
   });
 
   factory LiveStoreDto.fromJson(Json json) => LiveStoreDto(
@@ -67,7 +67,7 @@ class LiveStoreDto {
     storeName: asString(json['storeName']),
     logoUrl: asStringOrNull(json['logoUrl']),
     bannerUrl: asStringOrNull(json['bannerUrl']),
-    followersCount: asInt(json['followersCount']),
+    followersCount: asIntOrNull(json['followersCount']),
     city: asStringOrNull(json['city']),
   );
 
@@ -76,7 +76,7 @@ class LiveStoreDto {
   final String? logoUrl;
   final String? city;
   final String? bannerUrl;
-  final int followersCount;
+  final int? followersCount;
 
   Json toJson() => {
     'id': id,

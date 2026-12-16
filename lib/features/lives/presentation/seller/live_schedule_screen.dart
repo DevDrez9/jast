@@ -77,13 +77,15 @@ class LiveRequirementsBlock extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(requirement.needsFollowers
                         ? Icons.radio_button_unchecked : Icons.check_circle_outline),
-                    title: Text('${requirement.followersCount} de ${requirement.required} seguidores'),
+                    title: Text(requirement.followersCount == null
+                        ? 'Se requieren ${requirement.required} seguidores'
+                        : '${requirement.followersCount} de ${requirement.required} seguidores'),
                   ),
                 if (requirement.needsFollowers) ...[
                   LinearProgressIndicator(
-                    value: requirement.required <= 0
-                        ? 1.0
-                        : (requirement.followersCount / requirement.required)
+                    value: requirement.followersCount == null
+                        ? null
+                        : (requirement.followersCount! / requirement.required)
                             .clamp(0.0, 1.0).toDouble(),
                   ),
                   TextButton(

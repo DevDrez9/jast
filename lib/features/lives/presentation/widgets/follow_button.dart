@@ -16,13 +16,16 @@ class FollowButton extends ConsumerWidget {
     required this.sellerId,
     this.followersCount,
     this.onDark = false,
+    this.followBackStatus,
   });
 
   final String sellerId;
   final int? followersCount;
   final bool onDark;
+  final FollowStatusDto? followBackStatus;
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, FollowStatusDto before) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     final updates = ref.read(followUpdatesProvider.notifier);
     if (updates.state[sellerId]?.pending == true) return;
     final next = before.toggled();
@@ -31,10 +34,10 @@ class FollowButton extends ConsumerWidget {
       final result = await ref.read(followMutationProvider)(sellerId, next);
       if (!updates.mounted) return;
       updates.state = {...updates.state, sellerId: (status: result, pending: false)};
-      if (!context.mounted) return;
-      ref.invalidate(followingStoresProvider);
-      ref.invalidate(followingLivesProvider);
-      ref.invalidate(recommendedLiveCardsProvider);
+      container.invalidate(followStatusProvider(sellerId));
+      container.invalidate(followingStoresProvider);
+      container.invalidate(followingLivesProvider);
+      container.invalidate(recommendedLiveCardsProvider);
     } catch (error) {
       if (updates.mounted) {
         updates.state = {...updates.state, sellerId: (status: before, pending: false)};
@@ -50,11 +53,14 @@ class FollowButton extends ConsumerWidget {
     final signedIn = ref.watch(authProvider) is AuthAuthenticated;
     final own = signedIn && sellerId == CatalogMockData.currentSellerId;
     final query = followStatusProvider(sellerId);
-    final status = signedIn && !own ? ref.watch(query) : null;
+    final status = signedIn && followBackStatus == null ? ref.watch(query) : null;
     final update = signedIn ? ref.watch(followUpdatesProvider)[sellerId] : null;
-    final current = update?.status ?? status?.asData?.value;
+    final current = update?.status ?? status?.asData?.value ?? followBackStatus;
     final count = current?.followersCount ?? followersCount;
-    if (own) return Text('${count ?? 0} seguidores');
+    if (own) {
+      return count == null ? const SizedBox.shrink() : Text(followerLabel(count),
+          style: onDark ? Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.textInverse) : null);
+    }
     return OutlinedButton(
       style: onDark ? OutlinedButton.styleFrom(
         foregroundColor: AppColors.textInverse,
@@ -66,12 +72,13 @@ class FollowButton extends ConsumerWidget {
               ? null
               : current == null
                   ? () => ref.invalidate(query)
-                  : () => _toggle(context, ref, current),
+                  : () => _toggle(context, ref, FollowStatusDto(current.isFollowing, count)),
       child: Text([
         if (status?.hasError == true && current == null) 'Reintentar'
         else if (current?.isFollowing == true) 'Siguiendo'
+        else if (followBackStatus != null) 'Seguir de vuelta'
         else 'Seguir',
-        if (count != null) '$count',
+        if (followBackStatus == null && count != null) '$count',
       ].join(' · ')),
     );
   }

@@ -10,6 +10,9 @@ import '../network/dto/dto.dart';
 /// no se muestra «Compartir». Las plantillas conservan las rutas del backend.
 const _shareBaseUrl = 'https://api.buyjastsell.app';
 
+String liveShareUrl(Uri base, String id) =>
+    base.resolve('/l/${Uri.encodeComponent(id)}').toString();
+
 final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
   if (AppEnv.useMock) {
     return const ShareConfigDto(

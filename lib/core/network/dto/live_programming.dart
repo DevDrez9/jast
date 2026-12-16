@@ -4,14 +4,17 @@ class FollowStatusDto {
   const FollowStatusDto(this.isFollowing, this.followersCount);
 
   factory FollowStatusDto.fromJson(Json json) =>
-      FollowStatusDto(asBool(json['isFollowing']), asInt(json['followersCount']));
+      FollowStatusDto(asBool(json['isFollowing']), asIntOrNull(json['followersCount']));
 
   final bool isFollowing;
-  final int followersCount;
+  final int? followersCount;
 
   FollowStatusDto toggled() => FollowStatusDto(
     !isFollowing,
-    isFollowing ? (followersCount > 0 ? followersCount - 1 : 0) : followersCount + 1,
+    switch (followersCount) {
+      null => null,
+      final count => isFollowing ? (count > 0 ? count - 1 : 0) : count + 1,
+    },
   );
 }
 
@@ -42,17 +45,17 @@ class LiveScheduleDto {
 
 class LiveFollowerRequirementDto {
   LiveFollowerRequirementDto.fromJson(Json json)
-    : followersCount = asInt(json['followersCount']),
+    : followersCount = asIntOrNull(json['followersCount']),
       required = asInt(json['required']),
       canSell = asBool(json['canSell'], true);
 
-  final int followersCount;
+  final int? followersCount;
   final int required;
   final bool canSell;
 
   bool get blocked => needsPlan || needsFollowers;
   bool get needsPlan => !canSell;
-  bool get needsFollowers => required > 0 && followersCount < required;
+  bool get needsFollowers => required > 0 && (followersCount == null || followersCount! < required);
 }
 
 class LiveProductStockDto {

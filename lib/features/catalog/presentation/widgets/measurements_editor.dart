@@ -56,39 +56,40 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
 
   static final _sizeName = RegExp(r'^[A-Za-z0-9./\- ]{1,10}$');
 
-  ProductMeasurements? get _value => _sizes.isEmpty
-      ? null
-      : ProductMeasurements(unit: _unit, sizes: _sizes, notes: _notes.text.trim());
-
-  void _emit() {
-    final value = _value;
-    widget.onChanged(value == null
+  ProductMeasurements? get _value {
+    final sizes = {
+      for (final entry in _sizes.entries)
+        if (widget.isRequired || entry.value.isNotEmpty) entry.key: Map.of(entry.value),
+    };
+    return sizes.isEmpty
         ? null
-        : ProductMeasurements(
-            unit: value.unit,
-            sizes: {for (final entry in _sizes.entries) entry.key: Map.of(entry.value)},
-            notes: value.notes,
-          ));
+        : ProductMeasurements(unit: _unit, sizes: sizes, notes: _notes.text.trim());
   }
 
+  void _emit() => widget.onChanged(_value);
+
   String? _validateMeasurements() {
-    if (_sizes.isEmpty) {
+    final measurements = _value;
+    if (measurements == null) {
       return widget.isRequired ? 'Agrega al menos una talla e indica sus medidas' : null;
     }
     if (_unit != 'cm') return 'Quita las tallas y vuelve a ingresar sus medidas en cm';
-    if (_sizes.length > ProductMeasurements.maxSizes) return 'Máximo 20 tallas';
+    final sizes = measurements.sizes;
+    if (sizes.length > ProductMeasurements.maxSizes) return 'Máximo 20 tallas';
     final allowed = {...MeasurementsEditor.commonFields, ...widget.fields.map((f) => f.key)};
-    for (final entry in _sizes.entries) {
+    for (final entry in sizes.entries) {
       if (!_sizeName.hasMatch(entry.key)) return 'Talla inválida: ${entry.key}';
       if (entry.value.keys.any((key) => !allowed.contains(key))) {
         return 'Quita la talla ${entry.key} y vuelve a ingresarla con las medidas de esta subcategoría';
       }
     }
-    for (final size in widget.variantSizes) {
-      if (!_sizes.containsKey(size)) return 'Faltan las medidas de la talla $size';
+    if (widget.isRequired) {
+      for (final size in widget.variantSizes) {
+        if (!sizes.containsKey(size)) return 'Faltan las medidas de la talla $size';
+      }
     }
-    if (_sizes.values.every((row) => row.values.every((value) => value.isFinite)) &&
-        utf8.encode(jsonEncode(measurementsToJson(_value))).length > 8 * 1024) {
+    if (sizes.values.every((row) => row.values.every((value) => value.isFinite)) &&
+        utf8.encode(jsonEncode(measurementsToJson(measurements))).length > 8 * 1024) {
       return 'Las medidas por talla superan el máximo de 8 KB';
     }
     return null;
@@ -151,7 +152,7 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
                 errorMaxLines: 3,
               ),
               child: Text(
-                widget.isRequired ? 'Medidas por talla (obligatorio)' : 'Medidas por talla (cm)',
+                widget.isRequired ? 'Medidas por talla (obligatorio)' : 'Medidas por talla (opcional)',
                 style: textTheme.headlineSmall,
               ),
             ),
@@ -211,7 +212,7 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
                           ),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) {
-                              return requiredKeys.contains(f.key) ? 'Requerido' : null;
+                              return widget.isRequired && requiredKeys.contains(f.key) ? 'Requerido' : null;
                             }
                             final n = double.tryParse(v.replaceAll(',', '.'));
                             if (n == null || !n.isFinite || n <= 0 || n > ProductMeasurements.maxValue) {
@@ -221,7 +222,7 @@ class _MeasurementsEditorState extends State<MeasurementsEditor> {
                           },
                           onChanged: (v) {
                             final n = double.tryParse(v.replaceAll(',', '.'));
-                            if (n == null) {
+                            if (n == null || !n.isFinite || n <= 0 || n > ProductMeasurements.maxValue) {
                               _sizes[size]!.remove(f.key);
                             } else {
                               _sizes[size]![f.key] = n;

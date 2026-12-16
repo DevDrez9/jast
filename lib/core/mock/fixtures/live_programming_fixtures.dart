@@ -11,6 +11,17 @@ abstract final class LiveProgrammingFixtures {
     return {...store, ...?catalog, 'id': id};
   }
 
+  static final Json followers = {
+    'total': 3,
+    'items': [
+      {'userId': 'demo-2', 'displayName': 'Camila Vargas', 'followedAt': '2026-11-21T14:00:00Z',
+        'store': {...storeFor('seller_2'), ...follow}},
+      {'userId': 'demo-3', 'displayName': 'Diego Quispe', 'followedAt': '2026-11-17T15:30:00Z'},
+      {'userId': 'demo-4', 'displayName': 'Ana Rojas', 'followedAt': '2026-11-09T13:00:00Z',
+        'store': {...storeFor(followedStoreId), ...followedStore}},
+    ],
+  };
+
   static const follow = {'isFollowing': false, 'followersCount': 51};
   static const recommendation = {
     'id': '8a103d52-e94f-48f2-8499-c0874019e11a',

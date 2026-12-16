@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/providers/catalog_provider.dart';
+import 'package:jota_store/core/providers/share_provider.dart';
 import 'package:jota_store/core/router/app_router.dart';
 import 'package:jota_store/features/catalog/presentation/screens/public_store_profile_screen.dart';
 
@@ -17,6 +18,27 @@ class _SignedOutAuth extends AuthNotifier {
 }
 
 void main() {
+  test('comparte el live con un identificador codificado', () {
+    final base = Uri.parse('https://api.buyjastsell.app/api/');
+    expect(liveShareUrl(base, 'a/b c'), 'https://api.buyjastsell.app/l/a%2Fb%20c');
+  });
+
+  testWidgets('redirige /l/abc a /lives/abc sin sesión', (tester) async {
+    final container = ProviderContainer(overrides: [
+      authProvider.overrideWith(_SignedOutAuth.new),
+    ]);
+    addTearDown(container.dispose);
+    final router = container.read(routerProvider);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.go('/l/abc');
+    final match = await router.routeInformationParser.parseRouteInformationWithDependencies(
+      router.routeInformationProvider.value,
+      tester.element(find.byType(SizedBox)),
+    );
+    expect(match.uri.path, '/lives/abc');
+  });
+
   for (final location in [
     '/t/abc',
     'jast://open/t/abc',

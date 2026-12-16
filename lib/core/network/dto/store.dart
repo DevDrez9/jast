@@ -610,7 +610,7 @@ class PublicStoreDto {
     required this.totalReviews,
     required this.activeProducts,
     required this.viewCount,
-    this.followersCount = 0,
+    this.followersCount,
   });
 
   factory PublicStoreDto.fromJson(Json json) => PublicStoreDto(
@@ -629,7 +629,7 @@ class PublicStoreDto {
         totalReviews: asInt(json['totalReviews']),
         activeProducts: asInt(json['activeProducts']),
         viewCount: asInt(json['viewCount']),
-        followersCount: asInt(json['followersCount']),
+        followersCount: asIntOrNull(json['followersCount']),
       );
 
   /// sellerId. Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
@@ -658,7 +658,7 @@ class PublicStoreDto {
   final int activeProducts;
   /// Vistas acumuladas de la tienda. Ej.: `340`.
   final int viewCount;
-  final int followersCount;
+  final int? followersCount;
 
   Json toJson() => {
         'followersCount': followersCount,

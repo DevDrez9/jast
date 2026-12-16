@@ -359,12 +359,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     final subs = category?.subcategories ?? const <Subcategory>[];
     final subcategory = subs.where((s) => s.id == _subcategoryId).firstOrNull;
     final measurementKeys = subcategory?.measurementFields ?? const <String>[];
-    final requiresMeasurements = measurementKeys.isNotEmpty ||
+    final hasMeasurements = measurementKeys.isNotEmpty ||
         (category?.requiresMeasurements ?? false) ||
         categories.any((c) => c.id == storeCategoryId && c.requiresMeasurements);
-    final requiredMeasurements = measurementKeys.isNotEmpty
+    final requiresMeasurements = hasMeasurements && ref.watch(AppFeatures.productMeasurementsRequired);
+    final measurementFields = measurementKeys.isNotEmpty
         ? measurementKeys
-        : requiresMeasurements ? const ['largo', 'ancho'] : const <String>[];
+        : hasMeasurements ? const ['largo', 'ancho'] : const <String>[];
     final savedVariantSizes = [
       for (final variant in product?.productVariants ?? const <ProductVariant>[])
         if (variant.size != null && variant.size!.isNotEmpty) variant.size!,
@@ -647,14 +648,14 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               );
             }),
             Builder(builder: (context) {
-              if (subcategory == null || (!requiresMeasurements && _measurements == null)) {
+              if (subcategory == null || (!hasMeasurements && _measurements == null)) {
                 return const SizedBox.shrink();
               }
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.lg),
                 child: MeasurementsEditor(
                   fields: [
-                    for (final key in requiredMeasurements)
+                    for (final key in measurementFields)
                       MeasurementField(key: key, label: CatalogMockData.measurementLabel(key)),
                   ],
                   isRequired: requiresMeasurements,

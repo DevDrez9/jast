@@ -74,6 +74,7 @@ void main() {
       'deliveryEnabled': true,
       'liveMinFollowers': 25,
       'sellerIdentityRequired': true,
+      'productMeasurementsRequired': true,
       'maxProductPrice': 40000,
       'serviceFeeTiers': [
         {'upTo': 1000, 'fee': 2.5},
@@ -85,6 +86,7 @@ void main() {
     expect(config.deliveryEnabled, isTrue);
     expect(config.liveMinFollowers, 25);
     expect(config.sellerIdentityRequired, isTrue);
+    expect(config.productMeasurementsRequired, isTrue);
     expect(config.maxProductPrice, 40000);
     expect(config.serviceFeeTiers, [(upTo: 1000, fee: 2.5), (upTo: null, fee: 40)]);
     expect(config.qrTtlMinutes, {
@@ -96,6 +98,7 @@ void main() {
     expect(missing.deliveryEnabled, isFalse);
     expect(missing.liveMinFollowers, 50);
     expect(missing.sellerIdentityRequired, isFalse);
+    expect(missing.productMeasurementsRequired, isFalse);
     expect(missing.maxProductPrice, 30000);
     expect(missing.serviceFeeTiers.last, (upTo: null, fee: 50));
     expect(missing.qrTtlMinutes['checkout'], 5);

@@ -26,6 +26,7 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/city_picker.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../models/catalog_mock_data.dart';
+import 'store_followers_screen.dart';
 import '../../../../core/utils/formatters.dart';
 
 /// "Mi tienda" (`PATCH /stores/profile`): datos, **dirección de recojo**
@@ -270,6 +271,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.margin),
           children: [
+            const StoreFollowersTile(contentPadding: EdgeInsets.zero),
             if (deliveryEnabled && (provisional || !hasPickup))
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),

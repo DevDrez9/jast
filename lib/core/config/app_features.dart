@@ -26,6 +26,10 @@ abstract final class AppFeatures {
     (ref) => ref.watch(appConfigProvider).value?.sellerIdentityRequired ?? false,
   );
 
+  static final productMeasurementsRequired = Provider<bool>(
+    (ref) => ref.watch(appConfigProvider).value?.productMeasurementsRequired ?? false,
+  );
+
   static final deliveryEnabled = Provider<bool>((ref) => deliveryAvailable);
 }
 

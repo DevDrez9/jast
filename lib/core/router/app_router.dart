@@ -27,6 +27,7 @@ import '../../features/offers_ranking/presentation/screens/create_offer_screen.d
 import '../../features/catalog/presentation/screens/my_products_screen.dart';
 import '../../features/catalog/presentation/screens/bank_details_screen.dart';
 import '../../features/catalog/presentation/screens/store_profile_screen.dart';
+import '../../features/catalog/presentation/screens/store_followers_screen.dart';
 import '../../features/catalog/presentation/screens/store_payment_qr_screen.dart';
 import '../../features/catalog/presentation/screens/category_management_screen.dart';
 import '../../features/catalog/presentation/screens/public_store_profile_screen.dart';
@@ -135,6 +136,7 @@ bool _isPublicLocation(String location) =>
     location.startsWith('/store-profile/') ||
     location.startsWith('/p/') ||
     location.startsWith('/t/') ||
+    location.startsWith('/l/') ||
     (location.startsWith('/auth') && location != '/auth/kyc') ||
     location == '/reset-password';
 
@@ -229,7 +231,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (auth is AuthAuthenticated && location == '/home' && roleHome(auth.activeRole) != '/' && auth.activeRole != AppRole.buyer && auth.activeRole != AppRole.seller) {
         return roleHome(auth.activeRole);
       }
-      if ((location == '/store/lives' || location.startsWith('/store/lives/')) &&
+      if ((location == '/store/followers' || location == '/store/lives' || location.startsWith('/store/lives/')) &&
           auth is AuthAuthenticated &&
           (!auth.isSeller || auth.activeRole != AppRole.seller)) {
         return roleHome(auth.activeRole);
@@ -294,7 +296,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       // Enlaces para compartir (App Links / Universal Links cuando el back
-      // configure el dominio): /p/:id → producto, /t/:id → tienda.
+      // configure el dominio): /p/:id → producto, /t/:id → tienda, /l/:id → live.
+      GoRoute(
+        path: '/l/:liveId',
+        redirect: (_, state) => '/lives/${Uri.encodeComponent(state.pathParameters['liveId']!)}',
+      ),
       GoRoute(
         path: '/p/:productId',
         redirect: (_, state) => '/product/${Uri.encodeComponent(state.pathParameters['productId']!)}',
@@ -629,6 +635,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const StorePaymentQrScreen(),
       ),
+      GoRoute(path: '/store/followers', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const StoreFollowersScreen()),
       GoRoute(path: '/store/profile', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreProfileScreen()),
       GoRoute(path: '/store/categories', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CategoryManagementScreen()),
       GoRoute(

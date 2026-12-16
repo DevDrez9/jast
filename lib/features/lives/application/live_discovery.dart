@@ -14,6 +14,8 @@ import 'live_programming.dart';
 import 'seller_live_mock.dart';
 import 'lives_providers.dart';
 
+String followerLabel(int count) => count == 1 ? '1 seguidor' : '$count seguidores';
+
 final demoFollowProvider = StateProvider<Map<String, FollowStatusDto>>((ref) {
   ref.watch(authProvider);
   return {
@@ -25,13 +27,27 @@ final demoFollowProvider = StateProvider<Map<String, FollowStatusDto>>((ref) {
 final followStatusProvider = FutureProvider.autoDispose.family<FollowStatusDto, String>((ref, id) {
   ref.watch(sessionScopeProvider);
   if (ref.watch(authProvider) is! AuthAuthenticated) {
-    return const FollowStatusDto(false, 0);
+    return const FollowStatusDto(false, null);
   }
   if (AppEnv.useMock) {
+    if (id == CatalogMockData.currentSellerId) {
+      return FollowStatusDto(false, LiveProgrammingFixtures.followers['total'] as int);
+    }
     return ref.watch(demoFollowProvider)[id] ??
         FollowStatusDto.fromJson(LiveProgrammingFixtures.follow);
   }
-  return ref.watch(liveProgrammingApiProvider).followStatus(id);
+  final api = ref.watch(liveProgrammingApiProvider);
+  final previous = ref.read(followUpdatesProvider)[id];
+  return api.followStatus(id).then((fresh) {
+    // Una lectura anterior a una mutación no debe sobrescribirla.
+    if (ref.mounted && previous != null && !previous.pending) {
+      final updates = ref.read(followUpdatesProvider.notifier);
+      if (updates.state[id] == previous) {
+        updates.state = {...updates.state, id: (status: fresh, pending: false)};
+      }
+    }
+    return fresh;
+  });
 });
 
 final followUpdatesProvider = StateProvider<Map<String, ({FollowStatusDto status, bool pending})>>((ref) {

@@ -25,6 +25,7 @@ import '../../../../core/v4/store_paused_widgets.dart';
 import '../../../../core/v4/v4_providers.dart' show storePausedProvider;
 import '../../../../core/v4/v4_widgets.dart' show v4Snack;
 import 'product_form_screen.dart';
+import 'store_followers_screen.dart';
 import '../../../lives/presentation/seller/seller_live_access.dart';
 import '../../../../core/providers/store_provider.dart';
 import '../../../../core/providers/seller_onboarding_provider.dart';
@@ -165,6 +166,7 @@ class MyProductsScreen extends ConsumerWidget {
               children: [
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (isTab) const StoreFollowersTile(),
                 if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),
                 EmptyState(
@@ -183,6 +185,7 @@ class MyProductsScreen extends ConsumerWidget {
               children: [
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (isTab) const StoreFollowersTile(),
                 if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),
                 Padding(

@@ -10,6 +10,8 @@ double asDouble(dynamic v, [double fallback = 0]) {
   return double.tryParse(v.toString()) ?? fallback;
 }
 
+int? asIntOrNull(dynamic v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
+
 int asInt(dynamic v, [int fallback = 0]) {
   if (v == null) return fallback;
   if (v is num) return v.toInt();

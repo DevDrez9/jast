@@ -321,11 +321,12 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('Una prenda sin tallas muestra el error de medidas antes de guardar', (tester) async {
+  testWidgets('Con medidas obligatorias, una prenda sin tallas muestra el error antes de guardar', (tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authProvider.overrideWith(_Buyer.new),
         appConfigProvider.overrideWith((ref) async => AppConfigDto.defaults),
+        AppFeatures.productMeasurementsRequired.overrideWithValue(true),
       ],
       child: MaterialApp(home: ProductFormScreen(
         productToEdit: garment.copyWith(clearMeasurements: true),

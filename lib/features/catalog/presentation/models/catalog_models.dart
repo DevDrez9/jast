@@ -26,10 +26,10 @@ class SellerData {
   /// Visitas a la tienda (`viewCount` de `GET /stores/:sellerId`).
   final int viewCount;
 
-  final int followersCount;
+  final int? followersCount;
 
   SellerData({
-    this.followersCount = 0,
+    this.followersCount,
     required this.sellerId,
     this.userId,
     required this.storeName,

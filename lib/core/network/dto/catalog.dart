@@ -828,7 +828,7 @@ class SellerLocationDto {
   });
 
   factory SellerLocationDto.fromJson(Json json) => SellerLocationDto(
-        followersCount: json['followersCount'] == null ? null : asInt(json['followersCount']),
+        followersCount: asIntOrNull(json['followersCount']),
         storeName: asString(json['storeName']),
         logoUrl: asStringOrNull(json['logoUrl']),
         department: enumFromApiOrNull(BolivianDepartment.values, json['department']),

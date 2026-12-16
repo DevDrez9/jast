@@ -158,8 +158,8 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
   }
 
   Future<void> _share() async {
-    final path = '/lives/${Uri.encodeComponent(widget.id)}';
     if (kIsWeb) {
+      final path = '/lives/${Uri.encodeComponent(widget.id)}';
       await copyShareLink(
         context,
         Uri.base.replace(fragment: path).toString(),
@@ -174,7 +174,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
       _message('Por ahora no se puede compartir este live.');
       return;
     }
-    await copyShareLink(context, base.resolve(path).toString(), what: 'live');
+    await copyShareLink(context, liveShareUrl(base, widget.id), what: 'live');
   }
 
   Future<void> _report() async {

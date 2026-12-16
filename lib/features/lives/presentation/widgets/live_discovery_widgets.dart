@@ -490,7 +490,10 @@ class FollowingStoresScreen extends ConsumerWidget {
             for (final store in items) ListTile(
               leading: AppNetworkImage(url: store.bannerUrl ?? store.logoUrl, width: 56, height: 48),
               title: Text(store.storeName),
-              subtitle: Text('${store.followersCount} seguidores'),
+              subtitle: switch (ref.watch(followUpdatesProvider)[store.id]?.status.followersCount ?? store.followersCount) {
+                null => null,
+                final count => Text(followerLabel(count)),
+              },
               onTap: () => context.push('/store-profile/${store.id}'),
             ),
           ]),
