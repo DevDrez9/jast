@@ -54,7 +54,7 @@ class SellerOnboardingCard extends ConsumerWidget {
           Text('Activa tu tienda (${r.doneSteps}/${r.totalSteps})', style: textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Para publicar productos necesitas los ${r.totalSteps} pasos.',
+            r.totalSteps == 1 ? 'Completa el perfil para publicar productos.' : 'Para publicar productos necesitas los ${r.totalSteps} pasos.',
             style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
           ),
           step(
@@ -64,7 +64,7 @@ class SellerOnboardingCard extends ConsumerWidget {
             r.storeSetupDone,
             '/store/profile',
           ),
-          step(
+          if (r.sellerIdentityRequired) step(
             2,
             'Verificar identidad',
             kycWaiting ? 'En revisión: ${r.kycStatus.label}' : r.kycStatus.label,
@@ -72,13 +72,13 @@ class SellerOnboardingCard extends ConsumerWidget {
             '/auth/kyc',
             waiting: kycWaiting,
           ),
-          if (!r.kycApproved && !kycWaiting && r.storeSetupDone)
+          if (r.needsIdentity && !kycWaiting && r.storeSetupDone)
             FilledButton(
               onPressed: () => context.push('/auth/kyc'),
               child: const Text('Verificar identidad'),
             ),
           if (AppFeatures.paymentsEnabled)
-            step(3, 'Cuenta bancaria', 'Donde recibes el dinero de tus ventas', r.hasBankAccount, '/store/bank-details'),
+            step(r.totalSteps, 'Cuenta bancaria', 'Donde recibes el dinero de tus ventas', r.hasBankAccount, '/store/bank-details'),
         ],
       ),
     );

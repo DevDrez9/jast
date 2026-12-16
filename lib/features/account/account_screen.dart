@@ -211,7 +211,7 @@ class AccountScreen extends ConsumerWidget {
               _Tile(icon: Icons.star_outline_rounded, title: 'Mis reseñas', onTap: () => context.push('/reviews/my-reviews')),
               _Tile(icon: Icons.notifications_none, title: 'Notificaciones', onTap: () => context.push('/notifications')),
               // KYC y 2FA solo aplican a vendedores en el backend.
-              if (canSell)
+              if (canSell && ref.watch(AppFeatures.sellerIdentityRequired))
               _Tile(
                 icon: Icons.verified_user_outlined,
                 title: 'Verificar identidad',

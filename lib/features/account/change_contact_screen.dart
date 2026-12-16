@@ -211,7 +211,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
             final t = (v ?? '').trim();
             if (t.isEmpty) return 'Requerido';
             if (_isPhone) {
-              return RegExp(r'^[67]\d{7}$').hasMatch(t) ? null : 'Celular boliviano de 8 dígitos';
+              return RegExp(r'^[567]\d{7}$').hasMatch(t) ? null : 'Celular boliviano de 8 dígitos';
             }
             return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t) ? null : 'Correo no válido';
           },

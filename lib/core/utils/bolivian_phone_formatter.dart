@@ -6,8 +6,8 @@ class BolivianPhoneFormatter extends TextInputFormatter {
   const BolivianPhoneFormatter();
 
   static const _localLength = 8;
-  // Ningún celular boliviano empieza en 591 ni en 00 (empiezan en 6 o 7).
-  static final _countryPrefix = RegExp(r'^(?:00)?591');
+  // Los celulares empiezan en 5, 6 o 7. Un número local puede empezar en 591.
+  static final _countryPrefix = RegExp(r'^(?:00591|591(?=\d{6}))');
 
   @override
   TextEditingValue formatEditUpdate(

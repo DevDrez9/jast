@@ -5,6 +5,7 @@ class AppConfigDto {
       : marketplaceDirectBuy = json['marketplaceDirectBuy'] as bool? ?? false,
         paymentsEnabled = json['paymentsEnabled'] as bool? ?? false,
         deliveryEnabled = json['deliveryEnabled'] as bool? ?? false,
+        sellerIdentityRequired = json['sellerIdentityRequired'] as bool? ?? false,
         liveMinFollowers = json['liveMinFollowers'] as int? ?? 50,
         maxProductPrice = json['maxProductPrice'] as num? ?? 30000,
         serviceFeeTiers = List.unmodifiable(
@@ -21,6 +22,7 @@ class AppConfigDto {
   final bool marketplaceDirectBuy;
   final bool paymentsEnabled;
   final bool deliveryEnabled;
+  final bool sellerIdentityRequired;
   final int liveMinFollowers;
   final num maxProductPrice;
   final List<({num? upTo, num fee})> serviceFeeTiers;

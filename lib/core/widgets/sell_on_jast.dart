@@ -19,18 +19,20 @@ bool canShowSellerInvitation(AuthState auth) =>
     !auth.isWarehouseOperator &&
     !auth.roles.contains('SUPPORT');
 
-const sellerInvitationDescription = AppFeatures.paymentsEnabled
+String sellerInvitationDescription(bool identityRequired) => AppFeatures.paymentsEnabled
     ? 'Publica tu catálogo y cobra por QR.'
+    : !identityRequired
+    ? 'Abre tu tienda gratis y publica tus productos. Coordina el pago y la entrega por chat.'
     : 'Abre tu tienda gratis, verifica tu identidad y publica tus productos. '
           'Coordina el pago y la entrega por chat.';
 
-class SellOnJastCard extends StatelessWidget {
+class SellOnJastCard extends ConsumerWidget {
   const SellOnJastCard({super.key, this.onDismiss});
 
   final VoidCallback? onDismiss;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context).textTheme;
     final compact = onDismiss != null;
     return Container(
@@ -68,7 +70,7 @@ class SellOnJastCard extends StatelessWidget {
           if (!compact) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(
-              sellerInvitationDescription,
+              sellerInvitationDescription(ref.watch(AppFeatures.sellerIdentityRequired)),
               style: theme.bodyMedium?.copyWith(color: Colors.white),
             ),
           ],

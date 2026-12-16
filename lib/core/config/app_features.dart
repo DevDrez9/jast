@@ -22,6 +22,10 @@ abstract final class AppFeatures {
     defaultValue: true,
   );
 
+  static final sellerIdentityRequired = Provider<bool>(
+    (ref) => ref.watch(appConfigProvider).value?.sellerIdentityRequired ?? false,
+  );
+
   static final deliveryEnabled = Provider<bool>((ref) => deliveryAvailable);
 }
 

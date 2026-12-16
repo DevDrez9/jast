@@ -862,12 +862,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// (`Tienda-xxxxxxxx`, plan PARTICULAR, KYC UNVERIFIED). Para vender
   /// falta: perfil de tienda → KYC aprobado → cuenta bancaria. Luego
   /// GET /users/me. Devuelve el error o null.
-  Future<String?> upgradeToSeller() async {
+  Future<String?> upgradeToSeller({required String ci}) async {
     final current = state;
     if (current is! AuthAuthenticated || current.isSeller) return null;
     if (AppEnv.useApi) {
       try {
-        await _repo.upgradeToSeller();
+        await _repo.upgradeToSeller(ci: ci);
         state = (await _loadMe()).copyWith(activeRole: AppRole.seller);
         return null;
       } catch (e) {

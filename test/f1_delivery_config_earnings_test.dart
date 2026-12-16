@@ -73,6 +73,7 @@ void main() {
     final config = AppConfigDto.fromJson({
       'deliveryEnabled': true,
       'liveMinFollowers': 25,
+      'sellerIdentityRequired': true,
       'maxProductPrice': 40000,
       'serviceFeeTiers': [
         {'upTo': 1000, 'fee': 2.5},
@@ -83,6 +84,7 @@ void main() {
     });
     expect(config.deliveryEnabled, isTrue);
     expect(config.liveMinFollowers, 25);
+    expect(config.sellerIdentityRequired, isTrue);
     expect(config.maxProductPrice, 40000);
     expect(config.serviceFeeTiers, [(upTo: 1000, fee: 2.5), (upTo: null, fee: 40)]);
     expect(config.qrTtlMinutes, {
@@ -93,6 +95,7 @@ void main() {
     final missing = AppConfigDto.fromJson({});
     expect(missing.deliveryEnabled, isFalse);
     expect(missing.liveMinFollowers, 50);
+    expect(missing.sellerIdentityRequired, isFalse);
     expect(missing.maxProductPrice, 30000);
     expect(missing.serviceFeeTiers.last, (upTo: null, fee: 50));
     expect(missing.qrTtlMinutes['checkout'], 5);

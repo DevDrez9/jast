@@ -82,7 +82,8 @@ class AuthRepository {
 
   Future<MeProfile> me() async => MeProfile.fromJson(asJson(await _api.get('/users/me')));
 
-  Future<void> upgradeToSeller() => _api.post('/users/upgrade-to-seller');
+  Future<void> upgradeToSeller({required String ci}) =>
+      _api.post('/users/upgrade-to-seller', data: {'ci': ci});
 
 
   /// Siempre responde OK (no revela si el correo existe).

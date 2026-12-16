@@ -96,6 +96,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final identityRequired = ref.watch(AppFeatures.sellerIdentityRequired);
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -158,20 +159,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     children: [
                       Container(width: 48, height: 48, decoration: BoxDecoration(color: AppColors.primaryLight, shape: BoxShape.circle), child: const Icon(Icons.bolt, color: AppColors.primary)),
                       const SizedBox(width: AppSpacing.md),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               AppFeatures.paymentsEnabled
                                   ? 'Compra protegida'
-                                  : 'Vendedores verificados',
+                                  : identityRequired ? 'Vendedores verificados' : 'Tiendas de Bolivia',
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                             Text(
                               AppFeatures.paymentsEnabled
                                   ? 'Tu pago queda en custodia hasta que recibes el pedido'
-                                  : 'Las tiendas verifican su identidad antes de vender',
+                                  : !identityRequired ? 'Compra o abre tu propia tienda' : 'Las tiendas verifican su identidad antes de vender',
                               style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
                             ),
                           ],
@@ -243,7 +244,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         validator: (val) {
                           final v = val?.trim() ?? '';
                           if (v.isEmpty) return 'Requerido';
-                          if (!RegExp(r'^[67]\d{7}$').hasMatch(v)) return 'Celular boliviano de 8 dígitos';
+                          if (!RegExp(r'^[567]\d{7}$').hasMatch(v)) return 'Celular boliviano de 8 dígitos';
                           return null;
                         },
                       ),
@@ -318,11 +319,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Row(
+                              Row(
                                 children: [
-                                  Icon(Icons.badge, size: 16, color: AppColors.primary),
+                                  const Icon(Icons.badge, size: 16, color: AppColors.primary),
                                   SizedBox(width: 4),
-                                  Text('Verificación de Negocio Boliviano', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 12)),
+                                  Text(identityRequired ? 'Verificación de Negocio Boliviano' : 'Datos del vendedor', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 12)),
                                 ],
                               ),
                               const SizedBox(height: AppSpacing.sm),
@@ -331,12 +332,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               CustomTextInput(
                                 controller: _ciController,
                                 hintText: 'Ej. 8492041',
-                                validator: (val) => _quieroVender && (val == null || val.trim().isEmpty) ? 'Requerido para vender' : null,
+                                validator: (val) => !_quieroVender ? null : (val == null || val.trim().isEmpty) ? 'Requerido para vender' : RegExp(r'^\d{5,12}([- ]?[A-Za-z0-9]{1,3})?$').hasMatch(val.trim()) ? null : 'Número de carnet inválido',
                               ),
-                              const Padding(
-                                padding: EdgeInsets.only(top: 4),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
                                 child: Text(
-                                  AppFeatures.paymentsEnabled
+                                  !identityRequired
+                                      ? 'Después configurarás el nombre y la ciudad de tu tienda.'
+                                      : AppFeatures.paymentsEnabled
                                       ? 'Después configurarás tu tienda (nombre, ciudad), verificarás tu carnet y agregarás tu cuenta bancaria.'
                                       : 'Después configurarás tu tienda (nombre, ciudad) y verificarás tu carnet.',
                                   style: TextStyle(fontSize: 10, color: AppColors.textSecondary),

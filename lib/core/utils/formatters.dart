@@ -114,7 +114,7 @@ String formatCountdown(int totalSeconds) {
 String normalizeBoPhone(String raw) {
   final cleaned = raw.trim().replaceAll(RegExp(r'[\s\-().]'), '');
   if (cleaned.isEmpty) return cleaned;
-  if (RegExp(r'^[67]\d{7}$').hasMatch(cleaned)) return '+591$cleaned';
+  if (RegExp(r'^[567]\d{7}$').hasMatch(cleaned)) return '+591$cleaned';
   if (RegExp(r'^591\d{8}$').hasMatch(cleaned)) return '+$cleaned';
   return cleaned;
 }

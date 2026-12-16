@@ -1,9 +1,33 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/utils/bolivian_phone_formatter.dart';
+import 'package:jota_store/core/utils/formatters.dart';
 
 void main() {
   const formatter = BolivianPhoneFormatter();
+
+  test('normalizes and displays a mobile number starting with 5', () {
+    expect(normalizeBoPhone('51234567'), '+59151234567');
+    expect(formatBoPhone('51234567'), '+591 5123 4567');
+    expect(formatPhonesIn('Tel. +59151234567'), 'Tel. +591 5123 4567');
+  });
+
+  for (final phone in ['51234567', '59123456']) {
+    test('preserves local digits while typing $phone', () {
+      var value = TextEditingValue.empty;
+      for (final digit in phone.split('')) {
+        final text = value.text + digit;
+        value = formatter.formatEditUpdate(
+          value,
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+      }
+      expect(value.text, phone);
+    });
+  }
 
   for (final input in [
     '69999001',

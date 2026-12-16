@@ -232,7 +232,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     final readiness = ref.read(sellerReadinessProvider);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tienda actualizada')));
     // Siguiente paso del onboarding.
-    if (!readiness.kycApproved && readiness.kycStatus != KycStatus.pending && readiness.kycStatus != KycStatus.manualReview) {
+    if (readiness.needsIdentity && readiness.kycStatus != KycStatus.pending && readiness.kycStatus != KycStatus.manualReview) {
       context.go(!deliveryEnabled && wasProvisional ? '/store' : '/store/verify-identity');
     } else if (context.canPop()) {
       context.pop();
@@ -275,7 +275,9 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(AppRadius.md)),
                 child: Text(
-                  provisional
+                  provisional && !ref.watch(AppFeatures.sellerIdentityRequired)
+                      ? 'Ponle nombre a tu tienda y dinos dónde recoge el repartidor.'
+                      : provisional
                       ? (AppFeatures.paymentsEnabled
                           ? 'Paso 1 de 3: ponle nombre a tu tienda y dinos dónde recoge el repartidor. Después verificas tu carnet y agregas tu cuenta bancaria.'
                           : 'Paso 1 de 2: ponle nombre a tu tienda y dinos dónde recoge el repartidor. Después verificas tu carnet.')

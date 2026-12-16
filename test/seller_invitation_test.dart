@@ -25,7 +25,8 @@ class _Session extends AuthNotifier {
   }
 
   @override
-  Future<String?> upgradeToSeller() async {
+  Future<String?> upgradeToSeller({required String ci}) async {
+    expect(ci, '8492041');
     final user = state as AuthAuthenticated;
     state = user.copyWith(roles: [...user.roles, 'SELLER']);
     return null;
@@ -33,6 +34,20 @@ class _Session extends AuthNotifier {
 }
 
 void main() {
+  for (final required in [false, true]) {
+    test('Publicación sin verificar con sellerIdentityRequired=$required', () {
+      final readiness = SellerReadiness(
+        sellerIdentityRequired: required,
+        profileDone: true,
+        kycStatus: KycStatus.unverified,
+        hasBankAccount: true,
+      );
+      expect(readiness.canPublish, !required);
+      expect(readiness.doneSteps, AppFeatures.paymentsEnabled ? 2 : 1);
+      expect(readiness.totalSteps, readiness.doneSteps + (required ? 1 : 0));
+    });
+  }
+
   for (final roles in [
     ['BUYER'],
     ['BUYER', 'SELLER'],
@@ -124,10 +139,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Perfil de la tienda'), findsOneWidget);
-    expect(find.text('Verificar identidad'), findsOneWidget);
+    expect(find.text('Verificar identidad'), findsNothing);
     expect(find.textContaining('recojo'), findsNothing);
 
     final start = find.text('Empezar a vender');
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(find.text('Requerido para vender'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), ' 8492041 ');
     await tester.ensureVisible(start);
     await tester.tap(start);
     await tester.pumpAndSettle();
@@ -142,6 +162,7 @@ void main() {
     tester,
   ) async {
     const readiness = SellerReadiness(
+      sellerIdentityRequired: true,
       profileDone: true,
       kycStatus: KycStatus.unverified,
       hasBankAccount: true,

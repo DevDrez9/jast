@@ -32,7 +32,7 @@ void main() {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.invalid'));
     addTearDown(() => dio.close());
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      requests.add(options);
+      if (options.path == '/auth/register') requests.add(options);
       handler.reject(DioException(
         requestOptions: options,
         type: DioExceptionType.cancel,

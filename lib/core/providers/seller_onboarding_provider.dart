@@ -11,13 +11,14 @@ import 'store_provider.dart';
 /// (se leen de `GET /users/me` → `sellerProfile`):
 /// 1. Perfil de tienda (`PATCH /stores/profile`), con recojo si hay delivery.
 ///    Sin recojo se puede publicar, pero el checkout falla.
-/// 2. KYC aprobado por un ADMIN (`POST /auth/kyc/upload` → `APPROVED`).
+/// 2. Si se exige, KYC aprobado por un ADMIN (`POST /auth/kyc/upload` → `APPROVED`).
 /// 3. Cuenta bancaria si están habilitados los pagos.
 class SellerReadiness {
   const SellerReadiness({
     required this.profileDone,
     required this.kycStatus,
     required this.hasBankAccount,
+    this.sellerIdentityRequired = false,
     this.hasPickupAddress = true,
     this.deliveryEnabled = AppFeatures.deliveryAvailable,
   });
@@ -27,10 +28,13 @@ class SellerReadiness {
   /// Dirección de recojo configurada (la exige el checkout).
   final bool hasPickupAddress;
   final bool deliveryEnabled;
+  final bool sellerIdentityRequired;
   final KycStatus kycStatus;
   final bool hasBankAccount;
 
   bool get kycApproved => kycStatus == KycStatus.approved;
+
+  bool get needsIdentity => sellerIdentityRequired && !kycApproved;
 
   /// Requisitos del backend para publicar o reactivar productos.
   bool get canPublish => publishBlocker == null;
@@ -39,11 +43,11 @@ class SellerReadiness {
 
   bool get isComplete => storeSetupDone && canPublish;
 
-  int get totalSteps => AppFeatures.paymentsEnabled ? 3 : 2;
+  int get totalSteps => 1 + (sellerIdentityRequired ? 1 : 0) + (AppFeatures.paymentsEnabled ? 1 : 0);
 
   int get doneSteps => [
     storeSetupDone,
-    kycApproved,
+    if (sellerIdentityRequired) kycApproved,
     if (AppFeatures.paymentsEnabled) hasBankAccount,
   ].where((done) => done).length;
 
@@ -53,7 +57,7 @@ class SellerReadiness {
 
   /// Mensaje para el vendedor cuando falta un requisito de publicación.
   String? get publishBlocker {
-    if (!kycApproved) return 'Debes tener el KYC aprobado antes de publicar productos.';
+    if (needsIdentity) return 'Debes tener el KYC aprobado antes de publicar productos.';
     if (!AppFeatures.paymentsEnabled && !profileDone) {
       return 'Debes completar el perfil de tu tienda antes de publicar productos.';
     }
@@ -68,6 +72,7 @@ final sellerReadinessProvider = Provider<SellerReadiness>((ref) {
   final auth = ref.watch(authProvider);
   final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
   return SellerReadiness(
+    sellerIdentityRequired: ref.watch(AppFeatures.sellerIdentityRequired),
     profileDone: !ref.watch(storeProfileProvider).isProvisional,
     kycStatus: auth is AuthAuthenticated ? auth.kycStatus : KycStatus.unverified,
     hasBankAccount: ref.watch(hasBankAccountProvider),

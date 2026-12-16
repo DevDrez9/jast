@@ -21,12 +21,15 @@ class SellerCourierSignupScreen extends ConsumerStatefulWidget {
 
 class _SellerCourierSignupScreenState
     extends ConsumerState<SellerCourierSignupScreen> {
+  final _ciKey = GlobalKey<FormFieldState<String>>();
   bool _upgrading = false;
 
   Future<void> _startSelling() async {
+    final field = _ciKey.currentState;
+    if (field == null || !field.validate()) return;
     final auth = ref.read(authProvider.notifier);
     setState(() => _upgrading = true);
-    final error = await auth.upgradeToSeller();
+    final error = await auth.upgradeToSeller(ci: field.value!.trim());
     if (!mounted) return;
     setState(() => _upgrading = false);
     if (error != null) {
@@ -47,6 +50,8 @@ class _SellerCourierSignupScreenState
     final isSeller = auth is AuthAuthenticated && auth.isSeller;
     final readiness = isSeller ? ref.watch(sellerReadinessProvider) : null;
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
+    final bool identityRequired = readiness?.sellerIdentityRequired ??
+        ref.watch(AppFeatures.sellerIdentityRequired);
     final textTheme = Theme.of(context).textTheme;
 
     final (label, route) = switch (readiness) {
@@ -55,7 +60,7 @@ class _SellerCourierSignupScreenState
         'Completar perfil de la tienda',
         '/store/profile',
       ),
-      SellerReadiness(kycApproved: false) => (
+      SellerReadiness(needsIdentity: true) => (
         'Verificar identidad',
         '/auth/kyc',
       ),
@@ -91,7 +96,7 @@ class _SellerCourierSignupScreenState
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  sellerInvitationDescription,
+                  sellerInvitationDescription(identityRequired),
                   style: textTheme.bodyLarge?.copyWith(color: Colors.white),
                 ),
               ],
@@ -105,19 +110,33 @@ class _SellerCourierSignupScreenState
                 ? 'Elige un nombre y registra tu ubicación de recojo.'
                 : 'Elige un nombre y la ciudad de tu tienda.',
           ),
-          const _SignupStep(
+          if (identityRequired) const _SignupStep(
             number: 2,
             title: 'Verificar identidad',
             description:
                 'Ten tu carnet a mano para verificar tu identidad con Didit.',
           ),
           if (AppFeatures.paymentsEnabled)
-            const _SignupStep(
-              number: 3,
+            _SignupStep(
+              number: identityRequired ? 3 : 2,
               title: 'Cuenta bancaria',
               description: 'Agrega la cuenta donde recibirás tus cobros.',
             ),
           const SizedBox(height: AppSpacing.lg),
+          if (!isSeller) ...[
+            TextFormField(
+              key: _ciKey,
+              enabled: !_upgrading,
+              decoration: const InputDecoration(
+                labelText: 'Cédula de Identidad (C.I.) *',
+                hintText: 'Ej. 8492041',
+              ),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Requerido para vender'
+                  : RegExp(r'^\d{5,12}([- ]?[A-Za-z0-9]{1,3})?$').hasMatch(value.trim()) ? null : 'Número de carnet inválido',
+            ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primary,

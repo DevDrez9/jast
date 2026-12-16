@@ -44,10 +44,10 @@ class MyProductsScreen extends ConsumerWidget {
     final readiness = ref.read(sellerReadinessProvider);
     final blocker = readiness.publishBlocker;
     if (blocker == null) return false;
-    final needsProfile = !AppFeatures.paymentsEnabled && readiness.kycApproved;
+    final needsProfile = !AppFeatures.paymentsEnabled && !readiness.needsIdentity;
     final (label, route) = needsProfile
         ? ('Completar perfil', '/store/profile')
-        : readiness.kycApproved
+        : !readiness.needsIdentity
         ? ('Agregar cuenta', '/store/bank-details')
         : ('Verificar', '/auth/kyc');
     ScaffoldMessenger.of(context)

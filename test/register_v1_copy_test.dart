@@ -18,7 +18,8 @@ void main() {
         ),
       );
 
-      expect(find.text('Vendedores verificados'), findsOneWidget);
+      expect(find.text('Tiendas de Bolivia'), findsOneWidget);
+      expect(find.text('Vendedores verificados'), findsNothing);
       final chat = find.text('Coordina por chat');
       await tester.ensureVisible(chat);
       await tester.pumpAndSettle();
