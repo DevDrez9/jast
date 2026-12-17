@@ -4,6 +4,8 @@ import 'package:dio/dio.dart' show Options;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/auth/auth_provider.dart' show sessionScopeProvider;
+import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/api/live_media_api.dart';
 import 'package:jota_store/core/network/api/lives_api.dart';
@@ -25,6 +27,20 @@ class _Api extends Fake implements LivesApi {
   _Api(this.log);
   bool expired = false;
   final List<String> log;
+  late Future<LiveDetailDto> pendingDetail;
+
+  @override
+  Future<LiveDetailDto> detail(String id, {Options? options}) {
+    log.add('detail $id');
+    return pendingDetail;
+  }
+
+  @override
+  Future<LiveStartDto> start(String id, {Options? options}) async {
+    log.add('start $id');
+    // Detenemos la prueba antes de conectar el socket de publicación.
+    throw StateError('Inicio simulado');
+  }
 
   @override
   Future<LiveJoinDto> join(String id, {Options? options}) async {
@@ -142,6 +158,7 @@ void main() {
     media = _Media(log);
     container = ProviderContainer.test(
       overrides: [
+        sessionScopeProvider.overrideWithValue('vendedor'),
         viewerRoomsProvider.overrideWithValue(
           ViewerRooms(() => _Transport(rtc)),
         ),
@@ -162,6 +179,59 @@ void main() {
           }),
       ],
     );
+  });
+
+  group('Inicio de una transmisión programada', () {
+    final provider = liveRoomProvider('venta');
+
+    LiveDetailDto scheduled(bool owner) => LiveDetailDto.fromJson({
+      ...MockSeeds.lives.first.toJson(),
+      'id': 'venta',
+      'status': 'SCHEDULED',
+      'isOwner': owner,
+    });
+
+    setUp(() async {
+      final prefs = await SharedPreferences.getInstance();
+      final demo = AppEnv.useMock;
+      addTearDown(() => AppEnv.save(prefs, demo: demo));
+      await AppEnv.save(prefs, demo: false);
+      AppEnv.load(prefs);
+    });
+
+    test('conserva el detalle del dueño tras la cancelación inicial', () async {
+      final pending = Completer<LiveDetailDto>();
+      api.pendingDetail = pending.future;
+      container.read(provider);
+      final controller = container.read(provider.notifier);
+      // Forzamos onCancel antes de recibir el detalle y volvemos a escuchar.
+      container.listen(provider, (_, _) {}).close();
+      final sub = container.listen(provider, (_, _) {});
+      pending.complete(scheduled(true));
+      await controller.ready;
+
+      expect(sub.read().detail?.isOwner, isTrue);
+      final error = await controller.startPublishing();
+      expect(error, isNot('No puedes iniciar este live'));
+      expect(log, ['detail venta', 'start venta']);
+    });
+
+    for (final owner in [true, false]) {
+      test('recarga y verifica la propiedad (dueño: $owner)', () async {
+        final pending = Completer<LiveDetailDto>();
+        api.pendingDetail = pending.future;
+        container.listen(provider, (_, _) {});
+        final controller = container.read(provider.notifier);
+        pending.completeError(StateError('Fallo inicial'));
+        await controller.ready;
+        api.pendingDetail = Future.value(scheduled(owner));
+
+        final error = await controller.startPublishing();
+        expect(container.read(provider).error, isNull);
+        expect(log, ['detail venta', 'detail venta', if (owner) 'start venta']);
+        if (!owner) expect(error, 'No puedes iniciar este live');
+      });
+    }
   });
 
   testWidgets(

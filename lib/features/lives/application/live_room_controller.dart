@@ -96,6 +96,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   bool _interactionAllowed = false;
   int _mediaRevision = 0;
   int _session = 0;
+  bool _roomClosed = false;
   Timer? _socketTimer, _extrasTimer;
   void Function()? _openSocket;
   bool _loadingMedia = false;
@@ -155,7 +156,9 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   void _leaveViewer() {
-    if (mounted && !state.isOwner && !_starting) _closeRoom();
+    if (!mounted || state.isOwner || _starting) return;
+    // Antes de transmitir, solo el detalle identifica al dueño.
+    if (state.detail?.isOwner == false) _closeRoom();
   }
 
   void _stageViewer(LiveRoomClient Function() create) {
@@ -231,8 +234,16 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   Future<String?> _startPublishing() async {
     await ready;
     if (!mounted) return 'La sala ya está cerrada';
+    if (!state.ended &&
+        !state.kicked &&
+        (state.detail == null || _roomClosed)) {
+      state = state.copyWith(error: () => null);
+      await _open(_ref.refresh(liveDetailProvider(liveId).future));
+      if (!mounted) return 'La sala ya está cerrada';
+    }
     final detail = state.detail;
     if (detail == null ||
+        _roomClosed ||
         state.ended ||
         state.kicked ||
         !(AppEnv.useMock
@@ -352,6 +363,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   void _applyDetail(LiveDetailDto detail, bool owner) {
+    _roomClosed = false;
     state = state.copyWith(
       detail: detail,
       extrasReady: owner || detail.status != 'LIVE',
@@ -967,6 +979,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   void _closeRoom() {
+    _roomClosed = true;
     viewerSession?.close();
     viewerSession = null;
     _joinExpiry = null;
