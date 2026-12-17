@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/config/app_features.dart';
@@ -7,19 +8,12 @@ import 'package:jota_store/core/storage/storage_provider.dart';
 import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
-import 'package:jota_store/features/lives/presentation/widgets/live_buyer_overlay.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_catalog_panel.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_gifts_panel.dart';
-import 'package:jota_store/features/lives/presentation/widgets/live_glass.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_immersive.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-const _sidePanelTooltip = AppFeatures.liveGiftsEnabled
-    ? 'Abrir panel de catálogo y regalos'
-    : 'Abrir panel de catálogo';
-const _headerCatalogTooltip = AppFeatures.liveGiftsEnabled
-    ? 'Abrir regalos y catálogo'
-    : 'Catálogo del live';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -41,7 +35,7 @@ void main() {
         ),
       ),
     );
-    for (var i = 0; i < 20; i++) {
+    for (var i = 0; i < 35; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
@@ -54,287 +48,165 @@ void main() {
   String currentLive(WidgetTester tester) =>
       tester.widget<LiveBuyerRoom>(find.byType(LiveBuyerRoom)).id;
 
-  Finder selectedTab(String label) => find.ancestor(
-    of: find.text(label).hitTestable(),
-    matching: find.byWidgetPredicate(
-      (widget) => widget is Semantics && widget.properties.selected == true,
-    ),
-  );
-
-  void expectRoomSurfaces(WidgetTester tester, {required bool open}) {
-    final comments = tester
-        .widget<LiveRoomComposer>(find.byType(LiveRoomComposer))
-        .commentsProgress! as AnimationController;
-    final panel = tester.widget<AnimatedBuilder>(
-      find.descendant(
-        of: find.byKey(const ValueKey('live-side-panel')),
-        matching: find.byType(AnimatedBuilder),
-      ).first,
-    ).animation as AnimationController;
-    for (final controller in [comments, panel]) {
-      expect(controller.value, open ? 1.0 : 0.0);
-      expect(controller.isAnimating, isFalse);
-    }
-    final count = open ? findsOneWidget : findsNothing;
-    expect(find.byType(LiveComments), count);
-    expect(find.byType(LiveRoomStoreCard), count);
-    expect(find.text('Regalos').hitTestable(), AppFeatures.liveGiftsEnabled ? count : findsNothing);
-  }
-
-  testWidgets('las salas y una nueva entrada restauran las superficies', (
+  testWidgets('LiveImmersive mantiene portraitUp al entrar y salir', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
-    const size = Size(932, 430);
-    await openLive(tester, size);
-    final first = currentLive(tester);
-
-    if (AppFeatures.liveGiftsEnabled) await tester.tap(find.text('Regalos'));
-    await tester.pump();
-    await tester.tap(find.byTooltip('Ocultar panel'));
-    await tester.tap(find.byTooltip('Ocultar comentarios'));
-    final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
-    pages.jumpToPage(1);
-    await tester.pump();
-    expect(currentLive(tester), isNot(first));
-    expectRoomSurfaces(tester, open: false);
-
-    // La sala montó cerrada y su zona de reapertura cede el arrastre vertical.
-    await tester.timedDragFrom(
-      const Offset(64, 150),
-      const Offset(0, 260),
-      const Duration(milliseconds: 450),
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    await finishMotion(tester);
-    expect(currentLive(tester), first);
-    expectRoomSurfaces(tester, open: false);
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    expect(prefs.getBool('live_viewer_comments_open'), isFalse);
-    expect(prefs.getBool('live_viewer_panel_open'), isFalse);
-    expect(prefs.getString('live_viewer_panel_tab'), AppFeatures.liveGiftsEnabled ? 'gifts' : null);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await openLive(tester, size);
-    expectRoomSurfaces(tester, open: false);
-
-    tester.view.physicalSize = const Size(430, 780);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('live-side-panel')), findsNothing);
-    tester.view.physicalSize = size;
-    tester.view.viewInsets = const FakeViewPadding(bottom: 150);
-    await tester.pump();
-    expect(find.byKey(const ValueKey('live-side-panel')), findsNothing);
-    tester.view.resetViewInsets();
-    await tester.pump();
-    expectRoomSurfaces(tester, open: false);
-
-    await tester.tap(find.byTooltip(_sidePanelTooltip));
-    await tester.tap(find.byTooltip('Mostrar comentarios'));
-    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(1);
-    await tester.pump();
-    expect(currentLive(tester), isNot(first));
-    expectRoomSurfaces(tester, open: true);
-    expect(selectedTab(AppFeatures.liveGiftsEnabled ? 'Regalos' : 'Catálogo'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
+    const bars = MethodChannel('devdrez.jota_store/live_system_bars');
+    messenger.setMockMethodCallHandler(bars, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(bars, null));
+    final display = LiveImmersive();
+    await tester.runAsync(() async {
+      await display.set(true);
+      await display.set(false);
+    });
+    expect(
+      calls
+          .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+          .map((c) => c.arguments),
+      [
+        ['DeviceOrientation.portraitUp'],
+        ['DeviceOrientation.portraitUp'],
+      ],
+    );
+    expect(
+      calls
+          .where((c) => c.method == 'SystemChrome.setEnabledSystemUIMode')
+          .map((c) => c.arguments),
+      ['SystemUiMode.immersiveSticky', 'SystemUiMode.edgeToEdge'],
+    );
   });
 
   for (final size in [
+    const Size(360, 640),
     const Size(360, 780),
-    const Size(640, 360),
-    const Size(900, 430),
+    const Size(430, 932),
   ]) {
-    testWidgets('las pestañas comparten fila con el live a $size', (
+    testWidgets('Cabecera, acciones y catálogo lateral en vertical a $size', (
       tester,
     ) async {
       await openLive(tester, size);
       final header = find.byType(LiveRoomHeader);
-      final badge = find.byType(LiveBadge);
-      final views = find.byKey(const ValueKey('live-view-count'));
-      Finder tab(String label) => find.descendant(
-        of: header,
-        matching: find.text(label),
+      expect(header, findsOneWidget);
+      final tabs = find.byKey(const ValueKey('live-feed-tabs'));
+      expect(tester.getCenter(tabs).dx, closeTo(size.width / 2, 1));
+      expect(
+        tester.getBottomLeft(tabs).dy,
+        lessThanOrEqualTo(tester.getTopLeft(header).dy),
       );
-      final following = tab('Siguiendo');
-      final forYou = tab('Para ti');
-      final catalog = find.descendant(
-        of: header,
-        matching: find.byIcon(Icons.grid_view_outlined),
+      expect(
+        tester.getTopLeft(find.byType(LiveComments)).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
       );
-      final share = find.descendant(
-        of: header,
-        matching: find.byIcon(Icons.share_outlined),
+      expect(find.byType(LiveRoomStoreCard), findsOneWidget);
+      expect(find.byTooltip('Cerrar live').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('live-view-count')), findsOneWidget);
+      expect(find.byTooltip('Compartir live').hitTestable(), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(LiveComments)).height,
+        lessThanOrEqualTo(size.height * .35),
       );
-      final more = find.descendant(
-        of: header,
-        matching: find.byTooltip('Más opciones'),
+      await tester.tap(find.byTooltip('Abrir catálogo'));
+      await finishMotion(tester);
+      expect(find.byType(LiveCatalogPanel), findsOneWidget);
+      final panel = find.byKey(const ValueKey('live-side-panel'));
+      expect(
+        tester.getTopLeft(panel).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
       );
-      final widgets = [badge, views, following, forYou, catalog, share, more];
-      final center = tester.getCenter(header).dy;
-      var right = tester.getRect(header).left;
-      for (final widget in widgets) {
-        expect(widget, findsOneWidget);
-        final rect = tester.getRect(widget);
-        expect(rect.center.dy, closeTo(center, .5));
-        expect(rect.width, greaterThan(0));
-        expect(rect.left, greaterThanOrEqualTo(right - .5));
-        right = rect.right;
+      expect(
+        tester.getSize(panel).width,
+        inInclusiveRange(size.width * .5, size.width * .55),
+      );
+      expect(
+        tester.getBottomLeft(panel).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(LiveChatInput)).dy),
+      );
+      expect(find.byTooltip('Abrir catálogo'), findsNothing);
+      expect(find.byType(DraggableScrollableSheet), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('live_viewer_panel_open'), isTrue);
+      await tester.drag(panel, const Offset(160, 0));
+      await finishMotion(tester);
+      expect(find.byType(LiveCatalogPanel), findsNothing);
+      expect(prefs.getBool('live_viewer_panel_open'), isFalse);
+      final edge = find.byKey(const ValueKey('live-reopen-panel'));
+      expect(tester.getTopRight(edge).dx, size.width - 32);
+      final drag = await tester.startGesture(tester.getCenter(edge));
+      await drag.moveBy(const Offset(-60, 0));
+      await tester.pump();
+      expect(
+        tester.getTopLeft(find.byType(LiveCatalogPanel)).dx,
+        closeTo(size.width - 60, 1),
+      );
+      await drag.moveBy(const Offset(-100, 0));
+      await drag.up();
+      await finishMotion(tester);
+      expect(find.byType(LiveCatalogPanel), findsOneWidget);
+      await tester.tap(find.byTooltip('Ocultar panel'));
+      await finishMotion(tester);
+      if (AppFeatures.liveGiftsEnabled) {
+        await tester.tap(find.byTooltip('Regalos'));
+        await finishMotion(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(LiveGiftsPanel), findsOneWidget);
+        expect(find.text('Enviar').hitTestable(), findsOneWidget);
+        expect(find.text('Doble corazón'), findsOneWidget);
+        expect(find.text('🪙 Saldo: 1,250'), findsOneWidget);
+      } else {
+        expect(find.byTooltip('Regalos'), findsNothing);
       }
-      expect(right, lessThanOrEqualTo(tester.getRect(header).right + .5));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });
   }
 
-  testWidgets('se puede paginar desde ambos bordes tras varios cierres', (
+  testWidgets('Deslizar el chat conserva la preferencia al paginar y volver', (
     tester,
   ) async {
-    await openLive(tester, const Size(932, 430));
+    const size = Size(360, 780);
+    await openLive(tester, size);
     await tester.pump(const Duration(seconds: 5));
     final first = currentLive(tester);
-
-    for (var cycle = 0; cycle < 2; cycle++) {
-      final store = find.byType(LiveRoomStoreCard);
-      await tester.tap(find.byTooltip('Ocultar comentarios'));
-      await tester.pump();
-      expect(store.hitTestable(), findsNothing);
-      expect(find.byType(LiveRoomHeader), findsOneWidget);
-      await finishMotion(tester);
-      expect(store, findsNothing);
-      await tester.tap(find.byTooltip('Mostrar comentarios'));
-      await finishMotion(tester);
-      expect(store.hitTestable(), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Ocultar comentarios'));
-      await tester.pump();
-      if (cycle == 0) await finishMotion(tester);
-      // Empieza en la zona izquierda de reapertura.
-      await tester.timedDragFrom(
-        const Offset(64, 315),
-        const Offset(5, -285),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(currentLive(tester), isNot(first));
-
-      await tester.tap(find.byTooltip('Ocultar panel'));
-      await finishMotion(tester);
-      expect(find.text('Catálogo'), findsNothing);
-      await tester.tap(find.byTooltip(_headerCatalogTooltip));
-      await finishMotion(tester);
-      expect(selectedTab('Catálogo'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Ocultar panel'));
-      await tester.pump();
-      if (cycle == 0) await finishMotion(tester);
-      // Empieza dentro de la zona derecha que permite reabrir el panel.
-      await tester.timedDragFrom(
-        const Offset(860, 150),
-        const Offset(-5, 260),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(currentLive(tester), first);
-      expectRoomSurfaces(tester, open: false);
-      await tester.tap(find.byTooltip(_sidePanelTooltip));
-      await tester.tap(find.byTooltip('Mostrar comentarios'));
-      await finishMotion(tester);
-    }
-    expect(tester.takeException(), isNull);
+    await tester.drag(find.byType(LiveComments), const Offset(-140, 0));
+    await finishMotion(tester);
+    expect(find.byType(LiveComments), findsNothing);
+    expect(find.byType(LiveRoomStoreCard), findsOneWidget);
+    await tester.dragFrom(const Offset(90, 585), const Offset(0, -480));
+    await finishMotion(tester);
+    await tester.pump(const Duration(milliseconds: 3000));
+    expect(currentLive(tester), isNot(first));
+    expect(find.byType(LiveComments), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('live_viewer_comments_open'), isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await openLive(tester, size);
+    expect(find.byType(LiveComments), findsNothing);
+    final edge = find.byKey(const ValueKey('live-reopen-comments'));
+    expect(tester.getTopLeft(edge).dx, 32);
+    await tester.drag(edge, const Offset(150, 0));
+    await finishMotion(tester);
+    expect(find.byType(LiveComments), findsOneWidget);
+    await tester.tap(find.byTooltip('Ocultar comentarios'));
+    await finishMotion(tester);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(
+      find.descendant(of: edge, matching: find.byIcon(Icons.chevron_right)),
+    );
+    await finishMotion(tester);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
-
-  testWidgets(
-    'el feed de lives abre en mock sin colgarse',
-    (tester) async {
-      if (!AppFeatures.liveGiftsEnabled) {
-        SharedPreferences.setMockInitialValues({
-          'live_viewer_panel_tab': 'gifts',
-        });
-      }
-      await openLive(tester, const Size(932, 430));
-      expect(selectedTab('Catálogo'), findsOneWidget);
-      expect(
-        find.text('Regalos').hitTestable(),
-        AppFeatures.liveGiftsEnabled ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.byType(LiveGiftsPanel, skipOffstage: false),
-        AppFeatures.liveGiftsEnabled ? findsOneWidget : findsNothing,
-      );
-      expect(find.textContaining('Desliza ↑ otro live'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
-      expect(find.textContaining('Desliza ↑ otro live'), findsNothing);
-
-      final first = currentLive(tester);
-      final store = find.text(MockSeeds.lives.first.store.storeName);
-      expect(store.hitTestable(), findsOneWidget);
-      expect(find.byType(LiveComments), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-      await tester.tap(find.byTooltip('Ocultar comentarios'));
-      await finishMotion(tester);
-      expect(find.byType(LiveComments), findsNothing);
-      expect(find.byType(TextField), findsNothing);
-      expect(store, findsNothing);
-      expect(find.text('En vivo'), findsOneWidget);
-      expect(find.byTooltip('Carrito'), findsNothing);
-      await tester.tap(find.byTooltip('Mostrar comentarios'));
-      await finishMotion(tester);
-      expect(find.byType(LiveComments), findsOneWidget);
-      expect(find.byType(TextField).hitTestable(), findsOneWidget);
-      expect(store.hitTestable(), findsOneWidget);
-
-      await tester.timedDragFrom(
-        tester.getCenter(find.byType(LiveComments)),
-        const Offset(-205, 0),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(find.byType(LiveComments), findsNothing);
-      await tester.timedDragFrom(
-        const Offset(64, 220),
-        const Offset(360, 0),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(find.byType(LiveComments), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Ocultar panel'));
-      await finishMotion(tester);
-      await tester.tap(find.byTooltip('Abrir catálogo'));
-      await finishMotion(tester);
-      expect(selectedTab('Catálogo'), findsOneWidget);
-
-      if (AppFeatures.liveGiftsEnabled) await tester.tap(find.text('Regalos'));
-      await tester.pump();
-      await tester.tap(find.byTooltip('Ocultar panel'));
-      await finishMotion(tester);
-      expect(find.text('Catálogo'), findsNothing);
-      await tester.timedDragFrom(
-        const Offset(860, 210),
-        const Offset(-205, 0),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(selectedTab(AppFeatures.liveGiftsEnabled ? 'Regalos' : 'Catálogo'), findsOneWidget);
-
-      await tester.timedDragFrom(
-        const Offset(490, 300),
-        const Offset(0, -280),
-        const Duration(milliseconds: 450),
-      );
-      await finishMotion(tester);
-      expect(currentLive(tester), isNot(first));
-      expect(selectedTab(AppFeatures.liveGiftsEnabled ? 'Regalos' : 'Catálogo'), findsOneWidget);
-      expect(find.textContaining('Desliza ↑ otro live'), findsNothing);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 1));
-    },
-    timeout: const Timeout(Duration(seconds: 90)),
-  );
 
   testWidgets(
     'el historial conserva su posición y avisa de nuevos comentarios',
@@ -413,29 +285,5 @@ void main() {
       expect(message(32).hitTestable(), findsOneWidget);
       expect(find.textContaining('nuevos'), findsNothing);
     },
-  );
-
-  testWidgets(
-    'Regalos cabe a 640 × 360 al abrir el panel',
-    (tester) async {
-      await openLive(tester, const Size(640, 360));
-      expect(selectedTab('Catálogo'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Ocultar panel'));
-      await finishMotion(tester);
-      await tester.tap(find.byTooltip(_headerCatalogTooltip));
-      await finishMotion(tester);
-      await tester.tap(find.text('Regalos'));
-      await tester.pump();
-      expect(find.text('Enviar').hitTestable(), findsOneWidget);
-      expect(find.text('🪙 Saldo: 1,250'), findsOneWidget);
-      expect(find.text('Doble corazón'), findsOneWidget);
-      expect(find.text('🎆'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 1));
-    },
-    skip: !AppFeatures.liveGiftsEnabled,
-    timeout: const Timeout(Duration(seconds: 90)),
   );
 }

@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/storage/storage_provider.dart';
 
-typedef LiveViewerPrefs = ({bool commentsOpen, bool panelOpen, bool catalog});
+typedef LiveViewerPrefs = ({bool commentsOpen, bool panelOpen});
 
 final liveViewerPrefsProvider =
     NotifierProvider<LiveViewerPrefsNotifier, LiveViewerPrefs>(
@@ -22,13 +22,7 @@ class LiveViewerPrefsNotifier extends Notifier<LiveViewerPrefs> {
 
   static const _commentsKey = 'live_viewer_comments_open';
   static const _panelKey = 'live_viewer_panel_open';
-  static const _tabKey = 'live_viewer_panel_tab';
-  static const LiveViewerPrefs _defaults = (
-    commentsOpen: true,
-    panelOpen: true,
-    catalog: true,
-  );
-
+  static const _defaults = (commentsOpen: true, panelOpen: false);
   final _edited = <String>{};
   late Future<SharedPreferences?> _storage;
 
@@ -56,52 +50,27 @@ class LiveViewerPrefsNotifier extends Notifier<LiveViewerPrefs> {
   }
 
   LiveViewerPrefs _restore(SharedPreferences prefs, LiveViewerPrefs current) {
-    final comments = prefs.get(_commentsKey);
-    final panel = prefs.get(_panelKey);
-    final tab = prefs.get(_tabKey);
+    bool read(String key, bool fallback) {
+      final saved = prefs.get(key);
+      return !_edited.contains(key) && saved is bool ? saved : fallback;
+    }
+
     return (
-      commentsOpen: !_edited.contains(_commentsKey) && comments is bool
-          ? comments
-          : current.commentsOpen,
-      panelOpen: !_edited.contains(_panelKey) && panel is bool
-          ? panel
-          : current.panelOpen,
-      catalog: !_edited.contains(_tabKey) && tab == 'gifts'
-          ? false
-          : current.catalog,
+      commentsOpen: read(_commentsKey, current.commentsOpen),
+      panelOpen: read(_panelKey, current.panelOpen),
     );
   }
 
   void setCommentsOpen(bool open) {
     _edited.add(_commentsKey);
-    state = (
-      commentsOpen: open,
-      panelOpen: state.panelOpen,
-      catalog: state.catalog,
-    );
+    state = (commentsOpen: open, panelOpen: state.panelOpen);
     unawaited(_save((prefs) => prefs.setBool(_commentsKey, open)));
   }
 
   void setPanelOpen(bool open) {
     _edited.add(_panelKey);
-    state = (
-      commentsOpen: state.commentsOpen,
-      panelOpen: open,
-      catalog: state.catalog,
-    );
+    state = (commentsOpen: state.commentsOpen, panelOpen: open);
     unawaited(_save((prefs) => prefs.setBool(_panelKey, open)));
-  }
-
-  void setCatalog(bool catalog) {
-    _edited.add(_tabKey);
-    state = (
-      commentsOpen: state.commentsOpen,
-      panelOpen: state.panelOpen,
-      catalog: catalog,
-    );
-    unawaited(
-      _save((prefs) => prefs.setString(_tabKey, catalog ? 'catalog' : 'gifts')),
-    );
   }
 
   Future<void> _save(Future<bool> Function(SharedPreferences) write) async {

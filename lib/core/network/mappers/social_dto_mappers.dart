@@ -30,6 +30,7 @@ extension ChatSessionListItemDtoMapper on ChatSessionListItemDto {
           (last?.kind == (asSeller ? MessageKind.buyer : MessageKind.seller)
               ? last?.senderId
               : null),
+      counterpartAvatarUrl: asSeller ? buyer.user.profilePictureUrl : seller.logoUrl,
       counterpartName: asSeller ? buyer.user.displayName : seller.storeName,
       productId: productId,
       orderId: orderId,

@@ -4,6 +4,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../../../core/network/json_utils.dart';
 import '../domain/live_room_client.dart';
+import '../domain/live_viewers.dart';
 import '../domain/live_room_event.dart';
 import 'live_likes_batcher.dart';
 
@@ -14,8 +15,37 @@ class SocketLiveRoomClient implements LiveRoomClient {
     this._access, {
     required this.refreshAccess,
     this.onLikesPending,
+    this.viewer = false,
   });
 
+  // The seller HUD shares the controller's existing publisher connection.
+  static final _publishers = <String, SocketLiveRoomClient>{};
+
+  static Future<LiveViewerList> viewersFor(String liveId) async {
+    final publisher = _publishers[liveId];
+    if (publisher == null) throw StateError('Live desconectado');
+    return publisher.listViewers();
+  }
+
+  Future<LiveViewerList> listViewers() async {
+    final socket = _socket;
+    if (viewer || _closed || socket == null || !socket.connected) {
+      throw StateError('Live desconectado');
+    }
+    final payload = await socket.timeout(5000).emitWithAckAsync(
+      'viewers:list',
+      <String, Object>{},
+    );
+    return LiveViewerList.fromJson(asJson(payload));
+  }
+
+  void _forgetPublisher() {
+    if (!viewer) {
+      _publishers.removeWhere((_, client) => identical(client, this));
+    }
+  }
+
+  final bool viewer;
   final Future<LiveSocketAccess> Function() refreshAccess;
   final void Function(bool)? onLikesPending;
   static final _likesClock = Stopwatch()..start();
@@ -63,6 +93,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
       );
     });
     socket.onDisconnect((reason) {
+      _forgetPublisher();
       _stopTimers();
       _emit(
         LiveConnectionChanged(
@@ -96,7 +127,11 @@ class SocketLiveRoomClient implements LiveRoomClient {
       'error',
     ]) {
       socket.on(name, (data) {
-        final event = LiveRoomEvent.decode(name, data);
+        if (!viewer && name == 'live.state' && !_closed) {
+          final id = asString(asJson(data)['liveId']);
+          if (id.isNotEmpty) _publishers[id] = this;
+        }
+        final event = LiveRoomEvent.decode(name, data, viewer: viewer);
         if (event == null) return;
         _emit(event);
         if (event is LiveEnded || event is LiveKicked) dispose();
@@ -224,6 +259,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
   }
 
   void _disconnect() {
+    _forgetPublisher();
     _stopTimers();
     final socket = _socket;
     _socket = null;

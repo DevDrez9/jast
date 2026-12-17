@@ -16,13 +16,30 @@ import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
 import '../../application/live_discovery.dart';
+import '../../application/live_room_controller.dart';
 import '../../application/live_viewer_prefs.dart';
 import '../../application/lives_providers.dart';
 import '../widgets/live_discovery_widgets.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_room_header.dart';
 import '../widgets/live_immersive.dart';
+import '../widgets/live_video_view.dart';
 import 'live_buyer_room.dart';
+
+void precacheLiveNeighbors(
+  List<LiveDto> rooms,
+  int index,
+  int width,
+  void Function(ImageProvider) load,
+) {
+  for (final page in [index + 1, index - 1]) {
+    if (page < 0 || page >= rooms.length) continue;
+    final url = rooms[page].coverUrl;
+    if (url != null && url.isNotEmpty) {
+      load(ResizeImage.resizeIfNeeded(width, null, NetworkImage(url)));
+    }
+  }
+}
 
 class LiveFeedScreen extends ConsumerStatefulWidget {
   const LiveFeedScreen({super.key, this.initialId});
@@ -107,11 +124,33 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
   final _pages = PageController(keepPage: false);
   final _recommendations = LiveRecommendationEvents();
   String? _visibleId;
+  String? _candidate;
+  String? _settled;
+  String? _warmId;
+  int _direction = 1;
+  Timer? _activation;
+
+  void _activateAfterDwell(String? id) {
+    if (_candidate == id) return;
+    _candidate = id;
+    _settled = null;
+    _activation?.cancel();
+    if (id == null) return;
+    if (id == _warmId) {
+      _settled = id;
+      return;
+    }
+    _activation = Timer(const Duration(milliseconds: 400), () {
+      if (mounted && _candidate == id) setState(() => _settled = id);
+    });
+  }
+
   Timer? _dwell;
   Offset? _pointerStart;
   double _horizontalDrag = 0;
   bool _following = false;
   int _current = 0;
+  (String?, String?, int)? _neighbors;
   bool _checkout = false;
   bool _checkoutCovered = false;
   bool _showHint = false;
@@ -143,6 +182,8 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     _dwell?.cancel();
     _visibleId = null;
     setState(() {
+      _direction = 1;
+      _warmId = null;
       _following = following;
       _current = 0;
       _showHint = false;
@@ -234,6 +275,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     _dwell?.cancel();
     _hintTimer?.cancel();
     _feedRefresh?.cancel();
+    _activation?.cancel();
     _pages.dispose();
     unawaited(_mode(false));
     super.dispose();
@@ -268,8 +310,41 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
       });
     }
     _startHint(rooms.length);
-    if (index + 1 < rooms.length) {
-      ref.watch(liveDetailProvider(rooms[index + 1].id));
+    _activateAfterDwell(rooms.elementAtOrNull(index)?.id);
+    final active = _settled;
+    _warmId = null;
+    if (active != null) {
+      final provider = liveRoomProvider(active);
+      ref.watch(provider.notifier).activate();
+      final ready = ref.watch(
+        provider.select(
+          (room) =>
+              room.videoReady && !room.ended && !room.kicked && !room.isOwner,
+        ),
+      );
+      final target = index + _direction;
+      if (ready && target >= 0 && target < rooms.length) {
+        final id = rooms[target].id;
+        if (id != active) {
+          _warmId = id;
+          ref.watch(liveRoomProvider(id).notifier).preload();
+        }
+      }
+    }
+    final width = liveCoverWidth(context);
+    final neighbors = (
+      rooms.elementAtOrNull(index + 1)?.coverUrl,
+      index > 0 ? rooms[index - 1].coverUrl : null,
+      width,
+    );
+    if (_neighbors != neighbors) {
+      _neighbors = neighbors;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || neighbors != _neighbors) return;
+        precacheLiveNeighbors(rooms, index, width, (image) {
+          unawaited(precacheImage(image, context, onError: (_, _) {}));
+        });
+      });
     }
 
     final visible = !_following && currentRoute
@@ -321,13 +396,18 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: rooms.length,
                   onPageChanged: (index) => setState(() {
+                    _direction = index < _current ? -1 : 1;
+                    _activateAfterDwell(rooms[index].id);
                     _current = index;
                     _showHint = false;
                   }),
                   itemBuilder: (context, page) {
                     final entry = rooms[page];
-                    if (page != index) {
-                      return AppNetworkImage(url: entry.coverUrl);
+                    if (page != index || _settled != entry.id) {
+                      return AppNetworkImage(
+                        url: entry.coverUrl,
+                        cacheWidth: width,
+                      );
                     }
                     return Listener(
                       key: ValueKey(entry.id),
@@ -380,7 +460,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.margin,
-                      LiveRoomHeader.height,
+                      LiveRoomHeader.tabsHeight,
                       AppSpacing.margin,
                       0,
                     ),
@@ -459,13 +539,10 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
                     ),
                   ),
                 ),
-              if (rooms.isEmpty)
+              if (rooms.isEmpty || _settled == null)
                 SafeArea(
                   bottom: false,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: SizedBox(width: 200, child: _tabs()),
-                  ),
+                  child: Align(alignment: Alignment.topCenter, child: _tabs()),
                 ),
             ],
           ),
@@ -482,10 +559,10 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     ).textTheme.bodyLarge?.copyWith(color: AppColors.textInverse),
   );
 
-  Widget _tabs() => LiveGlass(
+  Widget _tabs() => SizedBox(
     key: const ValueKey('live-feed-tabs'),
-    radius: AppRadius.full,
-    blur: false,
+    width: 200,
+    height: LiveRoomHeader.tabsHeight,
     child: Row(
       children: [
         Expanded(child: _tab('Siguiendo', true)),
@@ -504,25 +581,36 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
           foregroundColor: selected
               ? AppColors.textInverse
               : AppColors.textInverseMuted,
-          minimumSize: const Size(0, LiveRoomHeader.height),
+          minimumSize: const Size(0, LiveRoomHeader.tabsHeight),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected
-                    ? AppColors.textInverse
-                    : AppColors.textInverse.withValues(alpha: 0),
-                width: 2,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: selected
+                        ? AppColors.textInverse
+                        : AppColors.textInverseMuted,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-            child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-          ),
+            const SizedBox(height: AppSpacing.xs),
+            SizedBox(
+              width: AppSpacing.xl,
+              height: 2,
+              child: selected
+                  ? const ColoredBox(color: AppColors.textInverse)
+                  : null,
+            ),
+          ],
         ),
       ),
     );

@@ -18,6 +18,7 @@ import '../widgets/live_top_likers.dart';
 class LiveHostManage extends ConsumerWidget {
   const LiveHostManage({
     super.key,
+    this.scrollController,
     required this.id,
     required this.showGifts,
     required this.onTab,
@@ -45,6 +46,7 @@ class LiveHostManage extends ConsumerWidget {
   final bool topLikersVisible;
   final Future<String?> Function(bool)? onTopLikersVisibility;
 
+  final ScrollController? scrollController;
   @override
   Widget build(BuildContext context, WidgetRef ref) => LiveGlass(
     radius: AppRadius.lg,
@@ -87,6 +89,7 @@ class LiveHostManage extends ConsumerWidget {
         ),
         Expanded(
           child: ListView(
+            controller: scrollController,
             key: ValueKey(showGifts),
             padding: const EdgeInsets.all(AppSpacing.sm),
             children: [

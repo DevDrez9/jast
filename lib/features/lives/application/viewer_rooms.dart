@@ -1,0 +1,152 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart';
+
+import '../../../core/network/dto/lives.dart';
+import 'live_room_options.dart';
+
+final viewerRoomsProvider = Provider((ref) => ViewerRooms(_LiveKitViewer.new));
+
+abstract interface class ViewerTransport {
+  Future<void> connect(MediaTokenDto media, ValueChanged<VideoTrack?> onTrack);
+  void subscribe();
+  Future<void> close();
+}
+
+// A slot remains occupied until native disconnect/dispose has completed.
+class ViewerRooms {
+  ViewerRooms(this.create);
+  final ViewerTransport Function() create;
+  int _used = 0;
+  final _waiting = <ViewerSession>[];
+
+  ViewerSession open(MediaTokenDto media, {required bool visible}) {
+    final session = ViewerSession._(this, media, visible);
+    _waiting.add(session);
+    _drain();
+    return session;
+  }
+
+  void _drain() {
+    while (_used < 2 && _waiting.isNotEmpty) {
+      _used++;
+      unawaited(_waiting.removeAt(0)._connect());
+    }
+  }
+}
+
+class ViewerSession {
+  ViewerSession._(this._pool, this.media, this._visible);
+  final ViewerRooms _pool;
+  final MediaTokenDto media;
+  final track = ValueNotifier<VideoTrack?>(null);
+  bool _visible;
+  bool _connected = false;
+  bool _closed = false;
+  bool failed = false;
+  ViewerTransport? _transport;
+
+  Future<void> _connect() async {
+    try {
+      final transport = _transport = _pool.create();
+      await transport.connect(media, (value) {
+        if (!_closed && _visible) track.value = value;
+      });
+      if (_closed) return;
+      _connected = true;
+      if (_visible) transport.subscribe();
+    } catch (_) {
+      if (!_closed) {
+        failed = true;
+        await _release();
+      }
+    }
+  }
+
+  void activate() {
+    if (_closed || _visible) return;
+    _visible = true;
+    if (_connected) _transport?.subscribe();
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    track.dispose();
+    if (!_pool._waiting.remove(this) && !failed) unawaited(_release());
+  }
+
+  Future<void> _release() async {
+    try {
+      await _transport?.close();
+    } catch (_) {
+      // The native room may already be disconnected.
+    } finally {
+      _pool._used--;
+      _pool._drain();
+    }
+  }
+}
+
+class _LiveKitViewer implements ViewerTransport {
+  final _room = Room(roomOptions: liveViewerRoomOptions);
+  final _requested = <Object>{};
+  late final ValueChanged<VideoTrack?> _onTrack;
+  bool _active = false;
+
+  @override
+  Future<void> connect(
+    MediaTokenDto media,
+    ValueChanged<VideoTrack?> onTrack,
+  ) async {
+    _onTrack = onTrack;
+    await _room.connect(
+      media.url!,
+      media.token,
+      connectOptions: const ConnectOptions(autoSubscribe: false),
+    );
+  }
+
+  @override
+  void subscribe() {
+    _active = true;
+    _room.addListener(_sync);
+    _sync();
+  }
+
+  void _sync() {
+    if (!_active) return;
+    VideoTrack? video;
+    if (_room.connectionState == ConnectionState.connected) {
+      for (final participant in _room.remoteParticipants.values) {
+        for (final publication in participant.trackPublications.values) {
+          if (publication.track == null && _requested.add(publication)) {
+            unawaited(
+              publication.subscribe().catchError((Object _) {
+                _requested.remove(publication);
+              }),
+            );
+          }
+          final track = publication.track;
+          if (!publication.muted && track is VideoTrack) video ??= track as VideoTrack;
+        }
+      }
+    } else {
+      _requested.clear();
+    }
+    _onTrack(video);
+  }
+
+  @override
+  Future<void> close() async {
+    _active = false;
+    _room.removeListener(_sync);
+    try {
+      await _room.disconnect();
+    } finally {
+      await _room.dispose();
+    }
+  }
+}

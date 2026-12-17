@@ -1,4 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import '../network/api/storage_api.dart';
+import '../network/api_client.dart';
+import '../network/json_utils.dart';
+import '../network/storage_repository.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -124,6 +131,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final role = wanted != null && _hasMode(roleNames, wanted) ? wanted : _initialMode(roleNames);
     return AuthAuthenticated(
       roles: roleNames,
+      profilePictureUrl: me.profilePictureUrl,
       status: me.status,
       // v3: `displayName` (nunca vacío; si falta, se deriva del correo).
       name: me.displayName.isNotEmpty ? me.displayName : displayNameFromEmail(me.email, phone: me.phone),
@@ -245,6 +253,34 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       state = await _loadMe(keepRole: current.activeRole);
     } catch (_) {}
+  }
+
+  Future<void> updateProfilePhoto(Uint8List? jpeg) async {
+    final userId = Session.userId;
+    final initial = state;
+    if (initial is! AuthAuthenticated || initial.isSeller || AppEnv.useMock) return;
+    String? url;
+    if (jpeg != null) {
+      final upload = await ref.read(storageApiProvider).uploadFile(FormData.fromMap({
+        'context': UploadContext.profiles.name,
+        'file': MultipartFile.fromBytes(jpeg, filename: 'perfil.jpg',
+            contentType: DioMediaType('image', 'jpeg')),
+      }));
+      url = upload.url.trim();
+      if (url.isEmpty) throw const FormatException('Falta la URL de la foto');
+    }
+    if (!mounted || Session.userId != userId) return;
+    final user = state;
+    if (user is! AuthAuthenticated || user.isSeller) return;
+    // El DTO generado omite los nulos. Para quitar la foto hay que enviarlo.
+    final result = await ref.read(apiClientProvider).patch('/users/me',
+        data: {'profilePictureUrl': url});
+    if (!mounted || Session.userId != userId) return;
+    final current = state;
+    if (current is AuthAuthenticated) {
+      final me = MeProfile.fromJson(asJson(result));
+      state = _authFromMe(me, keepRole: current.activeRole);
+    }
   }
 
   /// Al abrir la app: sin token va a login; con token pide el perfil.

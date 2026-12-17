@@ -17,13 +17,11 @@ class LiveEffects extends StatefulWidget {
     required this.gift,
     required this.consume,
     required this.likes,
-    required this.panelWidth,
     this.tapOrigins = const {},
   });
   final LiveGift? gift;
   final ValueChanged<String> consume;
   final int likes;
-  final double panelWidth;
   final Map<int, Offset> tapOrigins;
 
   @override
@@ -36,11 +34,28 @@ class _LiveEffectsState extends State<LiveEffects> {
   final _hearts = <int, ({double drift, Offset? origin})>{};
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduced(context)) _hearts.clear();
+  }
+
+  @override
   void didUpdateWidget(LiveEffects oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.likes <= oldWidget.likes || AppMotion.reduced(context)) return;
     final box = context.findRenderObject() as RenderBox?;
-    for (var i = oldWidget.likes + 1; i <= widget.likes; i++) {
+    final style = BuyerLiveStyle.of(context);
+    final limit = style == null ? null : (style.lowRam ? 6 : 10);
+    for (
+      var i = limit == null
+          ? oldWidget.likes + 1
+          : max(oldWidget.likes + 1, widget.likes - limit + 1);
+      i <= widget.likes;
+      i++
+    ) {
+      while (limit != null && _hearts.length >= limit) {
+        _hearts.remove(_hearts.keys.first);
+      }
       final tap = widget.tapOrigins[i];
       _hearts[i] = (
         drift: (_random.nextDouble() - .65) * 70,
@@ -69,9 +84,7 @@ class _LiveEffectsState extends State<LiveEffects> {
               for (final heart in _hearts.entries)
                 Positioned(
                   key: ValueKey(heart.key),
-                  right: heart.value.origin == null
-                      ? widget.panelWidth + AppSpacing.xl
-                      : null,
+                  right: heart.value.origin == null ? AppSpacing.xxl : null,
                   bottom: heart.value.origin == null ? 64 : null,
                   left: heart.value.origin?.dx,
                   top: heart.value.origin?.dy,

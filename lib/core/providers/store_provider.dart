@@ -265,10 +265,10 @@ final storeProfileProvider =
     StateNotifierProvider<StoreProfileNotifier, StoreProfileState>((ref) => StoreProfileNotifier(ref));
 
 /// Ranking de tiendas (`GET /stores/top-rated?city=`).
-final topRatedStoresProvider = FutureProvider.family<List<SellerData>, String>((ref, city) async {
+final topRatedStoresProvider = FutureProvider.family<List<SellerData>, String?>((ref, city) async {
   if (AppEnv.useMock) {
     // Demo: primero las tiendas de esa ciudad (misma zona), luego por rating.
-    int local(SellerData s) => DeliveryZones.sameZone(s.city, city) ? 0 : 1;
+    int local(SellerData s) => city != null && DeliveryZones.sameZone(s.city, city) ? 0 : 1;
     return CatalogMockData.mockSellers.values.toList()
       ..sort((a, b) {
         final byCity = local(a).compareTo(local(b));
@@ -280,6 +280,34 @@ final topRatedStoresProvider = FutureProvider.family<List<SellerData>, String>((
     CatalogMockData.registerSeller(s);
   }
   return stores;
+});
+
+String normalizeStoreName(String name) => name.trim().toLowerCase()
+    .replaceAll('n\u0303', 'ñ')
+    .replaceAll(RegExp(r'[\u0300-\u036f]'), '')
+    .replaceAll(RegExp('[áàâä]'), 'a')
+    .replaceAll(RegExp('[éèêë]'), 'e')
+    .replaceAll(RegExp('[íìîï]'), 'i')
+    .replaceAll(RegExp('[óòôö]'), 'o')
+    .replaceAll(RegExp('[úùûü]'), 'u');
+
+// El inicio ya aplica debounce antes de actualizar searchQueryProvider.
+final storeSearchProvider = FutureProvider.autoDispose.family<List<SellerData>, String>((ref, term) async {
+  final q = term.trim();
+  if (q.isEmpty) return const [];
+  if (AppEnv.useMock) {
+    final key = normalizeStoreName(q);
+    return CatalogMockData.mockSellers.values
+        .where((s) => normalizeStoreName(s.storeName).contains(key))
+        .toList();
+  }
+  final page = await ref.watch(storeRepositoryProvider).searchStores(q: q);
+  if (ref.mounted) {
+    for (final seller in page.data) {
+      CatalogMockData.registerSeller(seller);
+    }
+  }
+  return page.data;
 });
 
 /// Plan que rige hoy para la tienda propia (v4): nombre, comisión, límites y

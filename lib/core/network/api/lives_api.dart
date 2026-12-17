@@ -1,6 +1,7 @@
 // API manual de lives. Lives no está en el OpenAPI.
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api_client.dart';
@@ -96,10 +97,20 @@ class LivesApi {
       );
 
   /// `GET /lives/:id` — público con sesión opcional.
-  Future<LiveDetailDto> detail(String id, {Options? options}) async =>
-      LiveDetailDto.fromJson(
-        asJson(await _api.send(ApiEndpoints.livesDetail(id), options: options)),
-      );
+  Future<LiveDetailDto> detail(String id, {Options? options}) async {
+    final json = asJson(
+      await _api.send(ApiEndpoints.livesDetail(id), options: options),
+    );
+    final products = json['products'];
+    // Avoid isolate startup and message copying for ordinary catalogs.
+    if (!asBool(json['isOwner']) &&
+        json['status'] == 'LIVE' &&
+        products is List &&
+        products.length >= 200) {
+      return compute(LiveDetailDto.fromJson, json);
+    }
+    return LiveDetailDto.fromJson(json);
+  }
 
   /// `PATCH /lives/:id` — requiere sesión y rol SELLER.
   Future<LiveDetailDto> update(

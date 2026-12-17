@@ -20,6 +20,7 @@ dependencies:
   go_router: ^17.2.3
   google_fonts: ^8.1.0
   image_picker: ^1.1.2
+  image: ^4.11.0
   shared_preferences: ^2.5.5
   device_info_plus: ^12.4.0
   # Tiempo real (chat, pagos y envíos) con el backend: 04-tiempo-real.md.

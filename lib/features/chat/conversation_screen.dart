@@ -30,6 +30,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/status_labels.dart';
 import '../../core/widgets/jota_pressable.dart';
+import 'chat_avatar.dart';
 import 'domain/models/chat_session_model.dart';
 import '../../core/network/dto/payment_qr.dart';
 import '../catalog/presentation/screens/store_payment_qr_screen.dart';
@@ -418,14 +419,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         centerTitle: false,
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: AppColors.primaryLight,
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: textTheme.labelLarge?.copyWith(color: AppColors.primaryDark),
-              ),
-            ),
+            ChatAvatar(name: name, url: chat?.counterpartAvatarUrl, radius: 16),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Column(
@@ -562,6 +556,26 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final m = messages[index];
+                      Widget withAvatar(Widget bubble) {
+                        final incoming = switch (m.kind) {
+                          MessageKind.system => false,
+                          MessageKind.buyer || MessageKind.paymentProof => sellerView,
+                          MessageKind.location => sellerView
+                              ? m.senderId != null && m.senderId == chat?.counterpartUserId
+                              : !m.isMine,
+                          _ => !sellerView,
+                        };
+                        if (!incoming || m.isMine) return bubble;
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            ChatAvatar(name: name, url: chat?.counterpartAvatarUrl, radius: 14),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: bubble),
+                          ],
+                        );
+                      }
+
                       if (m.kind == MessageKind.saleOffer) {
                         final id = m.meta?['offerId'] ?? m.offer?.id;
                         final offer = byOfferId[id] ?? m.offer;
@@ -574,19 +588,19 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                           );
                         }
                         if (offer != null) {
-                          return SaleOfferBubble(
+                          return withAvatar(SaleOfferBubble(
                             offer: offer,
                             onPay: handoffRole == HandoffRole.buyer && !_offerBusy
                                 ? () => _offerAction(() => _payOffer(offer)) : null,
-                          );
+                          ));
                         }
                       }
-                      return _Bubble(
+                      return withAvatar(_Bubble(
                         text: m.text,
                         isMine: m.isMine || (handoffRole == HandoffRole.seller && m.kind == MessageKind.autoReply),
                         time: _time(m.sentAt), kind: m.kind,
                         senderName: m.senderName, meta: m.meta, showDisclaimer: m.showDisclaimer,
-                      );
+                      ));
                     },
                   ),
           ),

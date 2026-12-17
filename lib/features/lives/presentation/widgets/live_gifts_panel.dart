@@ -20,6 +20,7 @@ import 'live_glass.dart';
 class LiveGiftsPanel extends ConsumerStatefulWidget {
   const LiveGiftsPanel({
     super.key,
+    this.scrollController,
     required this.id,
     required this.room,
     required this.login,
@@ -33,6 +34,7 @@ class LiveGiftsPanel extends ConsumerStatefulWidget {
   final VoidCallback coins;
   final ValueChanged<String> message;
 
+  final ScrollController? scrollController;
   @override
   ConsumerState<LiveGiftsPanel> createState() => _LiveGiftsPanelState();
 }
@@ -93,6 +95,7 @@ class _LiveGiftsPanelState extends ConsumerState<LiveGiftsPanel> {
       children: [
         Expanded(
           child: ListView(
+            controller: widget.scrollController,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
             children: [
               Row(

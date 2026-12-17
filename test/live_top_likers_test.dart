@@ -208,7 +208,7 @@ void main() {
       ),
     );
 
-    final first = find.text('🥇 Persona 1');
+    final first = find.byTooltip('🥇 Persona 1');
     expect(first, findsNothing);
     _event(controller, 'likers.visibility', {'visible': true});
     await tester.pump();
@@ -219,9 +219,9 @@ void main() {
     });
     await tester.pump();
     expect(first, findsOneWidget);
-    expect(find.text('🥉 Persona 3'), findsOneWidget);
-    expect(find.text('4. Persona 4'), findsOneWidget);
-    expect(find.text('5. Persona 5'), findsOneWidget);
+    expect(find.byTooltip('🥉 Persona 3'), findsOneWidget);
+    expect(find.byTooltip('4. Persona 4'), findsOneWidget);
+    expect(find.byTooltip('5. Persona 5'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(LiveTopLikersCompact),
@@ -232,7 +232,7 @@ void main() {
 
     await tester.binding.setSurfaceSize(const Size(720, 390));
     await tester.pumpAndSettle();
-    expect(find.text('5. Persona 5'), findsOneWidget);
+    expect(find.byTooltip('5. Persona 5'), findsOneWidget);
 
     _event(controller, 'likers.visibility', {'visible': false});
     await tester.pumpAndSettle();

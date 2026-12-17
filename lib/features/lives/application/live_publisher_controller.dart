@@ -110,7 +110,8 @@ class LivePublisherController extends ChangeNotifier {
     final LiveCameraFilterProcessor processor => processor,
     _ => null,
   };
-  bool get canFilter => _filterProcessor?.available ?? false;
+  bool get canFilter =>
+      AppFeatures.liveFiltersEnabled && (_filterProcessor?.available ?? false);
 
   Future<CameraCaptureOptions> _captureOptions() async {
     final defaults = (await _options).defaultCameraCaptureOptions;
@@ -127,6 +128,9 @@ class LivePublisherController extends ChangeNotifier {
         _filterPreferences = null;
       }
       processor = LiveCameraFilterProcessor(_filter);
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      // iOS also uses this processor to lock frame rotation in portrait.
+      processor = LiveCameraFilterProcessor(LiveCameraFilter.normal);
     }
     return CameraCaptureOptions(
       params: defaults.params,

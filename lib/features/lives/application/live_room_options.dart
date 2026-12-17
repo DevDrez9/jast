@@ -1,7 +1,7 @@
 import 'package:livekit_client/livekit_client.dart';
 
 const liveViewerRoomOptions = RoomOptions(
-  adaptiveStream: false,
+  adaptiveStream: true,
   dynacast: true,
 );
 

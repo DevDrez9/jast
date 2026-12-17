@@ -54,10 +54,20 @@ String liveGiftEmoji(String name) => switch (name.trim().toLowerCase()) {
   _ => '🎁',
 };
 
+Iterable<LiveComment> _recentComments(Object? raw, bool viewer) {
+  if (raw is! List) return const [];
+  final start = viewer && raw.length > 50 ? raw.length - 50 : 0;
+  return raw.skip(start).map((item) => LiveRoomEvent._comment(asJson(item)));
+}
+
 sealed class LiveRoomEvent {
   const LiveRoomEvent();
 
-  static LiveRoomEvent? decode(String event, Object? payload) {
+  static LiveRoomEvent? decode(
+    String event,
+    Object? payload, {
+    bool viewer = false,
+  }) {
     final json = asJson(payload);
     return switch (event) {
       'live.state' => LiveSnapshot(
@@ -68,7 +78,7 @@ sealed class LiveRoomEvent {
         json['pinnedComment'] is Map
             ? _comment(asJson(json['pinnedComment']))
             : null,
-        List.unmodifiable(asJsonList(json['lastComments']).map(_comment)),
+        List.unmodifiable(_recentComments(json['lastComments'], viewer)),
         json['media'] is Map
             ? MediaTokenDto.fromJson(asJson(json['media']))
             : null,
@@ -80,10 +90,11 @@ sealed class LiveRoomEvent {
         json['visible'] == true,
         TopLiker.listFromJson(json['top']),
       ),
-      'likers.visibility' when json['visible'] is bool => LiveTopLikersVisibility(
-        asString(json['liveId']),
-        json['visible'] == true,
-      ),
+      'likers.visibility' when json['visible'] is bool =>
+        LiveTopLikersVisibility(
+          asString(json['liveId']),
+          json['visible'] == true,
+        ),
       'comment.new' => LiveCommentAdded(_comment(json)),
       'comment.deleted' => LiveCommentDeleted(asString(json['id'])),
       'comment.pinned' => LiveCommentPinned(
@@ -100,8 +111,9 @@ sealed class LiveRoomEvent {
       ),
       'product.unpinned' => const LiveProductPinned(null),
       'catalog.updated' => _catalog(json),
-      'product.stock' || 'live.product.stock' =>
-        LiveProductStock.fromDto(LiveProductStockDto.fromJson(json)),
+      'product.stock' || 'live.product.stock' => LiveProductStock.fromDto(
+        LiveProductStockDto.fromJson(json),
+      ),
       'order.purchased' => LiveOrderPurchased(
         asString(json['productId']),
         asString(json['title']),
@@ -241,11 +253,20 @@ class LiveCatalogUpdated extends LiveRoomEvent {
 }
 
 class LiveProductStock extends LiveRoomEvent {
-  const LiveProductStock(this.productId, this.stockAvailable, {this.liveId, this.reserved});
+  const LiveProductStock(
+    this.productId,
+    this.stockAvailable, {
+    this.liveId,
+    this.reserved,
+  });
 
-  LiveProductStock.fromDto(LiveProductStockDto dto) : this(
-    dto.productId, dto.stockAvailable, liveId: dto.liveId, reserved: dto.reserved,
-  );
+  LiveProductStock.fromDto(LiveProductStockDto dto)
+    : this(
+        dto.productId,
+        dto.stockAvailable,
+        liveId: dto.liveId,
+        reserved: dto.reserved,
+      );
 
   final String? liveId;
   final int? reserved;

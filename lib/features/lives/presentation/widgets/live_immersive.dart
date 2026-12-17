@@ -14,14 +14,9 @@ class LiveImmersive {
     _immersive = immersive;
     final transition = (pending ?? Future<void>.value())
         .then((_) async {
-          await SystemChrome.setPreferredOrientations(
-            immersive
-                ? [
-                    DeviceOrientation.landscapeLeft,
-                    DeviceOrientation.landscapeRight,
-                  ]
-                : [DeviceOrientation.portraitUp],
-          );
+          await SystemChrome.setPreferredOrientations(const [
+            DeviceOrientation.portraitUp,
+          ]);
           await SystemChrome.setEnabledSystemUIMode(
             immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
           );

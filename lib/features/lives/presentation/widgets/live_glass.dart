@@ -5,6 +5,23 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 
+// InheritedTheme also follows the buyer into modal sheets.
+class BuyerLiveStyle extends InheritedTheme {
+  const BuyerLiveStyle({super.key, required this.lowRam, required super.child});
+  final bool lowRam;
+
+  static BuyerLiveStyle? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BuyerLiveStyle>();
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      BuyerLiveStyle(lowRam: lowRam, child: child);
+
+  @override
+  bool updateShouldNotify(BuyerLiveStyle oldWidget) =>
+      lowRam != oldWidget.lowRam;
+}
+
 class LiveGlass extends StatelessWidget {
   const LiveGlass({
     super.key,
@@ -35,7 +52,7 @@ class LiveGlass extends StatelessWidget {
     );
     return ClipRRect(
       borderRadius: corners,
-      child: blur
+      child: blur && BuyerLiveStyle.of(context) == null
           ? BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
               child: surface,

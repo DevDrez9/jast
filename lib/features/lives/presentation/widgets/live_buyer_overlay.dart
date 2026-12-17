@@ -1,13 +1,11 @@
-import '../../../../core/config/app_features.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/config/app_features.dart';
 import '../../../../core/network/dto/dto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
@@ -15,6 +13,9 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../application/live_viewer_prefs.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
+import '../../application/live_room_controller.dart';
+import 'live_sheet.dart';
+import 'live_side_drag.dart';
 import 'live_catalog_panel.dart';
 import 'live_chat.dart';
 import 'live_effects.dart';
@@ -22,7 +23,6 @@ import 'live_gifts_panel.dart';
 import 'live_glass.dart';
 import 'live_like_icon.dart';
 import 'live_room_header.dart';
-import 'live_top_likers.dart';
 
 class LiveBuyerOverlay extends ConsumerStatefulWidget {
   const LiveBuyerOverlay({
@@ -46,10 +46,10 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
     required this.view,
     required this.buy,
     required this.consumeGift,
-    this.tabs,
+    this.onStoreTap,
   });
 
-  final Widget? tabs;
+  final VoidCallback? onStoreTap;
   final LiveDto live;
   final LiveRoomState room;
   final TextEditingController text;
@@ -66,53 +66,18 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
   ConsumerState<LiveBuyerOverlay> createState() => _LiveBuyerOverlayState();
 }
 
-class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
-    with TickerProviderStateMixin {
+class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay> {
   bool get _canBuy =>
       !widget.room.isOwner && widget.room.detail?.isOwner != true;
 
   static const _coachKey = 'buyer_live_gestures_seen';
   static bool _coachSeenWithoutStorage = false;
-  static final _spring = SpringDescription.withDurationAndBounce(
-    duration: AppMotion.base,
-    bounce: 0,
-  );
-
-  late final AnimationController _comments, _panel;
-  late bool _panelOpen, _commentsOpen, _catalog;
   bool _showCoach = false;
   Timer? _coachTimer;
 
   @override
   void initState() {
     super.initState();
-    final prefs = ref.read(liveViewerPrefsProvider);
-    _commentsOpen = prefs.commentsOpen;
-    _panelOpen = prefs.panelOpen;
-    _catalog = !AppFeatures.liveGiftsEnabled || prefs.catalog;
-    _comments = AnimationController(vsync: this, value: _commentsOpen ? 1 : 0);
-    _panel = AnimationController(vsync: this, value: _panelOpen ? 1 : 0);
-    ref.listenManual(liveViewerPrefsProvider, (_, next) {
-      final catalog = !AppFeatures.liveGiftsEnabled || next.catalog;
-      // Los cambios locales ya tienen destino y conservan su animación.
-      if (_commentsOpen == next.commentsOpen &&
-          _panelOpen == next.panelOpen &&
-          _catalog == catalog) {
-        return;
-      }
-      setState(() {
-        if (_commentsOpen != next.commentsOpen) {
-          _commentsOpen = next.commentsOpen;
-          _comments.value = _commentsOpen ? 1 : 0;
-          if (!_commentsOpen) FocusScope.of(context).unfocus();
-        }
-        if (_panelOpen != next.panelOpen) {
-          _panelOpen = next.panelOpen;
-          _panel.value = _panelOpen ? 1 : 0;
-        }
-        _catalog = catalog;
-      });
-    });
     unawaited(_loadCoach());
   }
 
@@ -143,596 +108,356 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay>
     if (mounted) setState(() => _showCoach = false);
   }
 
-  void _settle(
-    AnimationController controller,
-    bool open, [
-    double velocity = 0,
-  ]) {
-    final isComments = controller == _comments;
-    final changed = open != (isComments ? _commentsOpen : _panelOpen);
-    setState(() {
-      if (isComments) {
-        _commentsOpen = open;
-        if (!open) FocusScope.of(context).unfocus();
-      } else {
-        _panelOpen = open;
-      }
-    });
-    if (changed) {
-      final prefs = ref.read(liveViewerPrefsProvider.notifier);
-      if (isComments) {
-        prefs.setCommentsOpen(open);
-      } else {
-        prefs.setPanelOpen(open);
-      }
-    }
-    final target = open ? 1.0 : 0.0;
-    if (AppMotion.reduced(context) || controller.value == target) {
-      controller.value = target;
-    } else {
-      controller.animateWith(
-        SpringSimulation(
-          _spring,
-          controller.value,
-          target,
-          (target - controller.value) * velocity > 0 ? velocity : 0,
-          snapToEnd: true,
-        ),
-      );
-    }
+  @override
+  void dispose() {
+    _coachTimer?.cancel();
+    super.dispose();
   }
 
-  Widget _sideDrag({
-    required AnimationController controller,
-    required bool open,
-    required double distance,
-    required double direction,
-    required Widget child,
-  }) {
-    return GestureDetector(
-      // Las listas hijas participan con su propio reconocedor vertical.
-      // La zona de reapertura solo registra el eje horizontal.
-      behavior: open ? HitTestBehavior.opaque : HitTestBehavior.translucent,
-      dragStartBehavior: DragStartBehavior.down,
-      onHorizontalDragStart: (_) => controller.stop(),
-      onHorizontalDragUpdate: (details) {
-        controller.value += details.delta.dx * direction / distance;
-      },
-      onHorizontalDragCancel: () {
-        // Losing to a vertical drag needs no snap unless we interrupted one.
-        if (!controller.isAnimating && controller.value != (open ? 1 : 0)) {
-          _settle(controller, open);
-        }
-      },
-      onHorizontalDragEnd: (details) {
-        final speed = (details.primaryVelocity ?? 0) * direction;
-        final passedThreshold = open
-            ? controller.value <= .65
-            : controller.value >= .35;
-        final target = speed.abs() >= 700 ? speed > 0 : passedThreshold != open;
-        _settle(controller, target, speed / distance);
-      },
-      child: child,
-    );
+  void _comments(bool open) {
+    if (!open) FocusScope.of(context).unfocus();
+    ref.read(liveViewerPrefsProvider.notifier).setCommentsOpen(open);
   }
 
-  void _selectPanelTab(bool catalog) {
-    setState(() => _catalog = catalog);
-    ref.read(liveViewerPrefsProvider.notifier).setCatalog(catalog);
-  }
-
-  void _openCatalog(bool canShowPanel) {
-    if (canShowPanel) {
-      _selectPanelTab(true);
-      _settle(_panel, true);
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      sheetAnimationStyle: AppMotion.reduced(context)
-          ? AnimationStyle.noAnimation
-          : AppMotion.sheetStyle,
-      builder: (context) => SafeArea(
-        child: LiveCatalogPanel(
-          products: widget.room.catalog,
-          view: (item) {
-            Navigator.pop(context);
-            widget.view(item);
-          },
-          buy: _canBuy
-              ? (item) {
-                  Navigator.pop(context);
-                  widget.buy(item);
-                }
-              : null,
-        ),
+  void _gifts() {
+    final id = widget.live.id;
+    showLiveSheet(
+      context,
+      (sheet, scroll) => Consumer(
+        builder: (context, ref, _) {
+          final room = ref.watch(liveRoomProvider(id));
+          if (!mounted || room.ended || room.kicked) {
+            return const Center(child: Text('Live finalizado'));
+          }
+          return Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Regalos',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: AppColors.textInverse,
+                      ),
+                    ),
+                  ),
+                  LiveIcon(
+                    Icons.close,
+                    'Cerrar hoja',
+                    () => Navigator.pop(sheet),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: LiveGiftsPanel(
+                  scrollController: scroll,
+                  id: id,
+                  room: room,
+                  login: widget.login,
+                  coins: widget.coins,
+                  message: (message) {
+                    if (sheet.mounted) Navigator.pop(sheet);
+                    widget.message(message);
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   @override
-  void dispose() {
-    _coachTimer?.cancel();
-    _comments.dispose();
-    _panel.dispose();
-    super.dispose();
-  }
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(liveViewerPrefsProvider);
+    final open = prefs.commentsOpen;
+    void panel(bool value) {
+      if (value) FocusScope.of(context).unfocus();
+      ref.read(liveViewerPrefsProvider.notifier).setPanelOpen(value);
+    }
 
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-      final wide = constraints.maxWidth >= 520;
-      final canShowPanel = wide && keyboard == 0;
-      final panelOpen = _panelOpen && canShowPanel;
-      final bagOpensCatalog = canShowPanel && (!panelOpen || !_catalog);
-      final panelWidth = (constraints.maxWidth - 2 * AppSpacing.sm) * .40;
-      final leftWidth =
-          constraints.maxWidth -
-          2 * AppSpacing.sm -
-          (panelOpen ? panelWidth + AppSpacing.sm : 0);
-      final commentsWidth = leftWidth * .75;
-      final systemInsets = MediaQuery.systemGestureInsetsOf(context);
-      final leftSwipeInset = math.max(48.0, systemInsets.left + AppSpacing.xs);
-      final rightSwipeInset = math.max(48.0, systemInsets.right + AppSpacing.xs);
-      final room = widget.room;
-      final featured = room.pinnedProduct;
-
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned.fill(
-            left: AppSpacing.sm,
-            top: LiveRoomHeader.height,
-            right: AppSpacing.sm + (panelOpen ? panelWidth + AppSpacing.sm : 0),
-            bottom: keyboard
-                .clamp(
-                  0,
-                  (constraints.maxHeight - 160).clamp(0, double.infinity),
-                )
-                .toDouble(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final room = widget.room;
+    final featured = room.pinnedProduct;
+    final count = widget.likesCount ?? room.likesCount;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth * .7;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _LiveSideSlide(
-                    progress: _comments,
-                    direction: -1,
-                    interactive: _commentsOpen,
-                    child: LiveRoomStoreCard(live: widget.live),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
                   ),
-                ),
-                if (keyboard == 0 &&
-                    room.topLikersVisible &&
-                    room.topLikers.isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _LiveSideSlide(
-                      progress: _comments,
-                      direction: -1,
-                      interactive: false,
-                      child: Padding(
-                        padding: const EdgeInsets.only(
-                          left: AppSpacing.xs,
-                          top: AppSpacing.xs,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: math.min(220, commentsWidth),
-                          ),
-                          child: LiveTopLikersCompact(room.topLikers),
-                        ),
-                      ),
+                  child: RepaintBoundary(
+                    child: LiveRoomHeader(
+                      onStoreTap: widget.onStoreTap,
+                      live: widget.live,
+                      topLikers: keyboard == 0 && room.topLikersVisible
+                          ? room.topLikers
+                          : const [],
+                      likesCount: count,
+                      views: room.detail == null
+                          ? widget.live.viewerCount
+                          : room.viewerCount,
+                      exit: widget.exit,
+                      report: widget.report,
+                      reportLive: widget.reportLive,
                     ),
                   ),
-                if (_showCoach && widget.showHint && keyboard == 0)
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.arrow_upward, size: 16),
-                      SizedBox(width: AppSpacing.xs),
-                      Text('Desliza para el siguiente'),
-                    ],
-                  ),
+                ),
                 Expanded(
-                  child: keyboard > 0
+                  child: keyboard != 0
                       ? const SizedBox.shrink()
-                      : Align(
-                          alignment: Alignment.bottomLeft,
-                          child: SizedBox(
-                            width: commentsWidth,
-                            height: constraints.maxHeight * .45,
-                            child: _LiveSideSlide(
-                              progress: _comments,
-                              direction: -1,
-                              interactive: _commentsOpen,
-                              child: _sideDrag(
-                                controller: _comments,
-                                open: true,
-                                distance: commentsWidth,
-                                direction: 1,
-                                child: LiveComments(
-                                  room.comments,
-                                  pinned: room.pinnedComment,
+                      : LiveSideDrag(
+                          commentsOpen: !room.chatReady || open,
+                          panelOpen: prefs.panelOpen,
+                          onComments: _comments,
+                          onPanel: panel,
+                          chatWidth: width + AppSpacing.sm,
+                          panelWidth: (box.maxWidth * .54)
+                              .clamp(180.0, 260.0)
+                              .toDouble(),
+                          panel: (_) => LiveGlass(
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Container(
+                                      width: AppSpacing.xs,
+                                      height: 18,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    const Expanded(
+                                      child: Text(
+                                        'Catálogo',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    LiveIcon(
+                                      Icons.close,
+                                      'Ocultar panel',
+                                      () => panel(false),
+                                    ),
+                                  ],
                                 ),
-                              ),
+                                Expanded(
+                                  child: LiveCatalogPanel(
+                                    products: room.catalog,
+                                    view: widget.view,
+                                    buy: _canBuy ? widget.buy : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          body: (slide, showActions) => Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                SizedBox(
+                                  width: width,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (featured != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: AppSpacing.xs,
+                                          ),
+                                          child: _PinnedProduct(
+                                            key: ValueKey(featured.productId),
+                                            product: featured,
+                                            view: () => widget.view(featured),
+                                            buy: _canBuy
+                                                ? () => widget.buy(featured)
+                                                : null,
+                                          ),
+                                        ),
+
+                                      if (room.chatReady)
+                                        Flexible(
+                                          child: SizedBox(
+                                            width: width,
+                                            height: box.maxHeight * .35,
+                                            child: slide(
+                                              DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.topCenter,
+                                                    end: Alignment.bottomCenter,
+                                                    colors: [
+                                                      AppColors.liveBackdrop
+                                                          .withValues(alpha: 0),
+                                                      AppColors.liveGlass,
+                                                    ],
+                                                  ),
+                                                ),
+                                                child: RepaintBoundary(
+                                                  child: LiveComments(
+                                                    room.comments,
+                                                    pinned: room.pinnedComment,
+                                                    onStoreTap:
+                                                        widget.onStoreTap,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (showActions)
+                                  SizedBox(
+                                    width: 56,
+                                    child: RepaintBoundary(
+                                      child: LiveGlass(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            LiveIcon(
+                                              Icons.shopping_bag_outlined,
+                                              'Abrir catálogo',
+                                              () => panel(true),
+                                              count: room.catalog.length
+                                                  .toString(),
+                                            ),
+                                            if (AppFeatures.liveGiftsEnabled)
+                                              LiveIcon(
+                                                Icons.card_giftcard,
+                                                'Regalos',
+                                                _gifts,
+                                              ),
+                                            IconButton(
+                                              tooltip:
+                                                  'Me gusta · ${liveCount(count)}',
+                                              onPressed: widget.like,
+                                              color: AppColors.primaryOnDark,
+                                              icon: const LiveLikeIcon(
+                                                size: 20,
+                                              ),
+                                            ),
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                liveCount(count),
+                                                semanticsLabel:
+                                                    '$count corazones',
+                                              ),
+                                            ),
+                                            LiveIcon(
+                                              Icons.share_outlined,
+                                              'Compartir live',
+                                              widget.share,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
                 ),
-                if (featured != null && keyboard == 0)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      child: _PinnedProduct(
-                        key: ValueKey(featured.productId),
-                        product: featured,
-                        view: () => widget.view(featured),
-                        buy: _canBuy ? () => widget.buy(featured) : null,
-                      ),
+                if (room.chatReady)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: AppSpacing.sm,
+                      right: AppSpacing.sm,
+                      top: AppSpacing.xs,
+                      bottom: keyboard,
                     ),
-                  ),
-                LiveRoomComposer(
-                  key: const ValueKey('composer'),
-                  commentsProgress: _comments,
-                  text: widget.text,
-                  room: room,
-                  likesCount: widget.likesCount,
-                  like: widget.like,
-                  share: widget.share,
-                  bagOpensCatalog: bagOpensCatalog,
-                  openCatalog: () => _openCatalog(true),
-                  toggleComments: () => _settle(_comments, !_commentsOpen),
-                  commentsOpen: _commentsOpen,
-                  send: widget.send,
-                ),
-              ],
-            ),
-          ),
-          LiveEffects(
-            gift: keyboard == 0 ? room.gifts.firstOrNull : null,
-            consume: widget.consumeGift,
-            likes: widget.likes,
-            tapOrigins: widget.tapOrigins,
-            panelWidth: panelOpen ? panelWidth : 0,
-          ),
-          if (canShowPanel)
-            Positioned(
-              key: const ValueKey('live-side-panel'),
-              right: AppSpacing.sm,
-              top: LiveRoomHeader.height,
-              bottom: 0,
-              width: panelWidth,
-              child: _LiveSideSlide(
-                progress: _panel,
-                direction: 1,
-                interactive: _panelOpen,
-                child: _sideDrag(
-                  controller: _panel,
-                  open: true,
-                  distance: panelWidth,
-                  direction: -1,
-                  child: LiveGlass(
-                    child: Column(
+                    child: Row(
+                      key: const ValueKey('composer'),
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _PanelTab(
-                                'Catálogo',
-                                _catalog,
-                                () => _selectPanelTab(true),
-                              ),
-                            ),
-                            if (AppFeatures.liveGiftsEnabled)
-                              Expanded(
-                                child: _PanelTab(
-                                  'Regalos',
-                                  !_catalog,
-                                  () => _selectPanelTab(false),
-                                ),
-                              ),
-                            LiveIcon(
-                              Icons.close,
-                              'Ocultar panel',
-                              () => _settle(_panel, false),
-                            ),
-                          ],
-                        ),
                         Expanded(
-                          child: IndexedStack(
-                            index: _catalog ? 0 : 1,
-                            children: [
-                              LiveCatalogPanel(
-                                products: room.catalog,
-                                view: widget.view,
-                                buy: _canBuy ? widget.buy : null,
-                              ),
-                              if (AppFeatures.liveGiftsEnabled)
-                                LiveGiftsPanel(
-                                  id: widget.live.id,
-                                  room: room,
-                                  login: widget.login,
-                                  coins: widget.coins,
-                                  message: widget.message,
-                                ),
-                            ],
+                          child: open
+                              ? LiveChatInput(
+                                  controller: widget.text,
+                                  send:
+                                      room.canInteract &&
+                                          !room.muted &&
+                                          room.connection ==
+                                              LiveConnection.connected
+                                      ? widget.send
+                                      : null,
+                                  hint: room.muted
+                                      ? 'No puedes comentar por ahora'
+                                      : !room.canInteract
+                                      ? 'Inicia sesión para comentar'
+                                      : room.connection !=
+                                            LiveConnection.connected
+                                      ? 'Conectando…'
+                                      : 'Escribe un comentario...',
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        LiveGlass(
+                          child: LiveIcon(
+                            open
+                                ? Icons.chat_bubble_outline
+                                : Icons.speaker_notes_off,
+                            open
+                                ? 'Ocultar comentarios'
+                                : 'Mostrar comentarios',
+                            () => _comments(!open),
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
-          if (!_commentsOpen &&
-              keyboard == 0 &&
-              leftSwipeInset < constraints.maxWidth / 2)
-            Positioned(
-              key: const ValueKey('live-reopen-comments'),
-              left: leftSwipeInset,
-              top: AppSpacing.xxl + AppSpacing.lg,
-              bottom: AppSpacing.xxl + AppSpacing.lg,
-              width: constraints.maxWidth / 2 - leftSwipeInset,
-              child: _sideDrag(
-                controller: _comments,
-                open: false,
-                distance: commentsWidth,
-                direction: 1,
-                child: const SizedBox.expand(),
-              ),
+            LiveEffects(
+              gift: keyboard == 0 ? room.gifts.firstOrNull : null,
+              consume: widget.consumeGift,
+              likes: widget.likes,
+              tapOrigins: widget.tapOrigins,
             ),
-          if (canShowPanel &&
-              !panelOpen &&
-              rightSwipeInset < constraints.maxWidth / 2)
-            Positioned(
-              key: const ValueKey('live-reopen-panel'),
-              right: rightSwipeInset,
-              top: AppSpacing.xxl + AppSpacing.lg,
-              bottom: AppSpacing.xxl + AppSpacing.lg,
-              width: 48,
-              child: _sideDrag(
-                controller: _panel,
-                open: false,
-                distance: panelWidth,
-                direction: -1,
-                child: Center(
-                  child: LiveGlass(
-                    radius: AppRadius.full,
-                    child: LiveIcon(
-                      Icons.chevron_left,
-                      AppFeatures.liveGiftsEnabled
-                          ? 'Abrir panel de catálogo y regalos'
-                          : 'Abrir panel de catálogo',
-                      () => _settle(_panel, true),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Positioned(
-            top: 0,
-            left: AppSpacing.sm,
-            right: AppSpacing.sm,
-            child: LiveRoomHeader(
-              tabs: widget.tabs,
-              views: room.detail == null
-                  ? widget.live.viewerCount
-                  : room.viewerCount,
-              likes: widget.likesCount,
-              share: widget.share,
-              exit: widget.exit,
-              report: widget.report,
-              reportLive: widget.reportLive,
-              openCatalog: () => _openCatalog(canShowPanel),
-              catalogLabel: canShowPanel && AppFeatures.liveGiftsEnabled
-                  ? 'Abrir regalos y catálogo'
-                  : 'Catálogo del live',
-            ),
-          ),
-          if (_showCoach && keyboard == 0)
-            Align(
-              alignment: Alignment.center,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: AppSpacing.xxl,
-                  right: panelOpen
-                      ? panelWidth + AppSpacing.xl
-                      : AppSpacing.xxl,
-                ),
+            if (room.chatReady &&
+                _showCoach &&
+                keyboard == 0 &&
+                !prefs.panelOpen)
+              Align(
+                alignment: const Alignment(0, -.38),
                 child: GestureDetector(
                   onTap: _dismissCoach,
                   child: LiveGlass(
                     child: Padding(
-                      padding: EdgeInsets.all(AppSpacing.sm),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          'Desliza ↑ otro live · Toca 💬 para ocultar el chat · '
-                          '${AppFeatures.liveGiftsEnabled ? 'Catálogo y regalos' : 'Catálogo'} a la derecha',
-                          textAlign: TextAlign.center,
-                        ),
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      child: Text(
+                        widget.showHint
+                            ? 'Desliza ↑ otro live · Desliza el chat ← para ocultarlo'
+                            : 'Desliza el chat ← para ocultarlo',
+                        textAlign: TextAlign.center,
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
-      );
-    },
-  );
-}
-
-class _LiveSideSlide extends StatelessWidget {
-  const _LiveSideSlide({
-    required this.progress,
-    required this.direction,
-    required this.interactive,
-    required this.child,
-  });
-
-  final Animation<double> progress;
-  final double direction;
-  final bool interactive;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduced = AppMotion.reduced(context);
-    return IgnorePointer(
-      ignoring: !interactive,
-      child: ExcludeFocus(
-        excluding: !interactive,
-        child: ClipRect(
-          child: AnimatedBuilder(
-            animation: progress,
-            child: child,
-            builder: (_, child) => Offstage(
-              offstage: progress.value == 0,
-              child: reduced
-                  ? Opacity(opacity: progress.value, child: child)
-                  : FractionalTranslation(
-                      translation: Offset(direction * (1 - progress.value), 0),
-                      child: child,
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PanelTab extends StatelessWidget {
-  const _PanelTab(this.label, this.selected, this.onTap);
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            width: 2,
-            color: selected ? AppColors.primary : AppColors.liveGlass,
-          ),
-        ),
-      ),
-      child: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-          foregroundColor: selected
-              ? AppColors.textInverse
-              : AppColors.textInverseMuted,
-        ),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
-    ),
-  );
-}
-
-class LiveRoomComposer extends StatelessWidget {
-  const LiveRoomComposer({
-    super.key,
-    required this.text,
-    required this.room,
-    required this.like,
-    this.likesCount,
-    required this.share,
-    required this.send,
-    required this.toggleComments,
-    required this.commentsOpen,
-    required this.bagOpensCatalog,
-    required this.openCatalog,
-    this.commentsProgress,
-  });
-
-  final TextEditingController text;
-  final LiveRoomState room;
-  final VoidCallback like, share, openCatalog, send, toggleComments;
-  final int? likesCount;
-  final bool commentsOpen, bagOpensCatalog;
-  final Animation<double>? commentsProgress;
-
-  Widget _input(Widget child) {
-    final progress = commentsProgress;
-    if (progress == null) return child;
-    return _LiveSideSlide(
-      progress: progress,
-      direction: -1,
-      interactive: commentsOpen,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragUpdate: (_) {},
-        child: child,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: _input(
-          LiveChatInput(
-            controller: text,
-            send:
-                room.canInteract &&
-                    !room.muted &&
-                    room.connection == LiveConnection.connected
-                ? send
-                : null,
-            hint: room.muted
-                ? 'No puedes comentar por ahora'
-                : !room.canInteract
-                ? 'Inicia sesión para comentar'
-                : room.connection != LiveConnection.connected
-                ? 'Conectando…'
-                : 'Escribe un comentario...',
-          ),
-        ),
-      ),
-      const SizedBox(width: AppSpacing.xs),
-      LiveGlass(
-        radius: AppRadius.full,
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: 'Me gusta · ${liveCount(likesCount ?? room.likesCount)}',
-              onPressed: like,
-              color: AppColors.primaryOnDark,
-              disabledColor: AppColors.textInverse.withValues(alpha: .35),
-              icon: const LiveLikeIcon(size: 20),
-            ),
-            LiveIcon(Icons.share_outlined, 'Compartir live', share),
-            SizedBox.square(
-              dimension: 48,
-              child: LiveIcon(
-                commentsOpen
-                    ? Icons.chat_bubble_outline
-                    : Icons.speaker_notes_off,
-                commentsOpen ? 'Ocultar comentarios' : 'Mostrar comentarios',
-                toggleComments,
-              ),
-            ),
-            if (bagOpensCatalog)
-              LiveIcon(Icons.shopping_bag_outlined, 'Abrir catálogo', openCatalog),
           ],
-        ),
-      ),
-    ],
-  );
+        );
+      },
+    );
+  }
 }
 
 class _PinnedProduct extends StatefulWidget {

@@ -149,6 +149,7 @@ class _LiveProductSheetState extends ConsumerState<_LiveProductSheet> {
                     bottom: AppSpacing.sm,
                     right: AppSpacing.sm,
                     child: LiveGlass(
+                      blur: false,
                       radius: AppRadius.full,
                       child: Padding(
                         padding: const EdgeInsets.all(AppSpacing.sm),

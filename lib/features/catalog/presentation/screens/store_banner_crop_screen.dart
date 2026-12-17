@@ -13,10 +13,12 @@ class StoreBannerCropScreen extends StatefulWidget {
     super.key,
     required this.bytes,
     required this.imageRatio,
+    this.profilePhoto = false,
   });
 
   final Uint8List bytes;
   final double imageRatio;
+  final bool profilePhoto;
 
   @override
   State<StoreBannerCropScreen> createState() => _StoreBannerCropScreenState();
@@ -38,7 +40,9 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
     setState(() => _capturing = true);
     try {
       final boundary = _crop.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: boundary.size.width <= 500 ? 3 : 1);
+      final image = await boundary.toImage(pixelRatio: widget.profilePhoto
+          ? 512 / boundary.size.width
+          : boundary.size.width <= 500 ? 3 : 1);
       try {
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
         if (mounted) Navigator.of(context).pop(png?.buffer.asUint8List());
@@ -49,14 +53,14 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
       if (!mounted) return;
       setState(() => _capturing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo recortar la portada. Inténtalo de nuevo.')),
+        const SnackBar(content: Text('No se pudo recortar la imagen. Inténtalo de nuevo.')),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Recortar portada')),
+    appBar: AppBar(title: Text(widget.profilePhoto ? 'Recortar foto' : 'Recortar portada')),
     body: SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.margin),
@@ -67,11 +71,12 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
               child: Center(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final height = math.min(constraints.maxWidth / 3, constraints.maxHeight).floorToDouble();
-                    final width = height * 3;
+                    final aspect = widget.profilePhoto ? 1 : 3;
+                    final height = math.min(constraints.maxWidth / aspect, constraints.maxHeight).floorToDouble();
+                    final width = height * aspect;
                     final ratio = widget.imageRatio;
-                    final imageWidth = ratio > 3 ? height * ratio : width;
-                    final imageHeight = ratio > 3 ? height : width / ratio;
+                    final imageWidth = ratio > aspect ? height * ratio : width;
+                    final imageHeight = ratio > aspect ? height : width / ratio;
                     if (_viewportWidth != width) {
                       _viewportWidth = width;
                       _transform.value = Matrix4.translationValues(
@@ -102,7 +107,7 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
               ),
             ),
             PrimaryButton(
-              text: 'Usar portada',
+              text: widget.profilePhoto ? 'Usar foto' : 'Usar portada',
               isLoading: _capturing,
               onPressed: _capturing ? null : _capture,
             ),

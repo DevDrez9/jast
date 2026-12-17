@@ -12,6 +12,7 @@ import '../auth/auth_state.dart';
 import '../config/app_env.dart';
 import '../config/app_features.dart';
 import '../constants/app_enums.dart';
+import '../providers/store_provider.dart';
 import '../realtime/socket_service.dart';
 import '../storage/storage_provider.dart';
 import '../theme/app_colors.dart';
@@ -76,6 +77,9 @@ class AppDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
     final user = auth is AuthAuthenticated ? auth : null;
+    final store = user?.isSeller == true ? ref.watch(storeProfileProvider) : null;
+    final photo = (store == null ? user?.profilePictureUrl : store.logoUrl)?.trim() ?? '';
+    final avatarName = store?.storeName.trim() ?? user?.name ?? '';
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
     final activeRole = user?.activeRole;
     final displayRole = !deliveryEnabled &&
@@ -104,9 +108,11 @@ class AppDrawer extends ConsumerWidget {
                 children: [
                   CircleAvatar(
                     radius: 22,
+                    foregroundImage: photo.isEmpty ? null : NetworkImage(photo),
+                    onForegroundImageError: photo.isEmpty ? null : (_, _) {},
                     backgroundColor: AppColors.primaryLight,
                     child: Text(
-                      (user?.name.isNotEmpty ?? false) ? user!.name[0].toUpperCase() : 'J',
+                      avatarName.isEmpty ? 'J' : avatarName.characters.first.toUpperCase(),
                       style: textTheme.titleLarge?.copyWith(color: AppColors.primaryDark),
                     ),
                   ),

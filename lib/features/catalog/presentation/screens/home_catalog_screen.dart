@@ -230,11 +230,12 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
               const SliverToBoxAdapter(child: HomeFeaturedProducts()),
             if (isBrowsing && catalog.hasValue)
               const SliverToBoxAdapter(child: FeaturedStoresWidget()),
-            if (query.isNotEmpty && catalog.hasValue)
+            if (query.isNotEmpty)
               SliverToBoxAdapter(child: FeaturedStoresWidget(
                 query: query,
                 resultSellerIds: {
-                  for (final product in catalog.value ?? const <Product>[]) product.sellerId,
+                  if (catalog.hasValue && !catalog.isLoading)
+                    for (final product in catalog.value ?? const <Product>[]) product.sellerId,
                 },
               )),
             if (catalog.hasValue) const SliverToBoxAdapter(child: CatalogSortBar()),

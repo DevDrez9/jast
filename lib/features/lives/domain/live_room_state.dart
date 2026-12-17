@@ -12,6 +12,9 @@ typedef LiveRoomState = ({
   LiveComment? pinnedComment,
   List<LiveGift> gifts,
   LiveOrderPurchased? lastPurchase,
+  bool chatReady,
+  bool videoReady,
+  bool extrasReady,
   bool canInteract,
   bool isOwner,
   LiveConnection connection,
@@ -26,6 +29,10 @@ typedef LiveRoomState = ({
 });
 
 extension LiveRoomStateActions on LiveRoomState {
+  LiveRoomState get buyerView => extrasReady
+      ? this
+      : copyWith(catalog: const [], topLikers: const [], gifts: const []);
+
   LiveProductDto? get pinnedProduct {
     for (final product in catalog) {
       if (product.pinned) return product;
@@ -44,6 +51,9 @@ extension LiveRoomStateActions on LiveRoomState {
     LiveComment? Function()? pinnedComment,
     List<LiveGift>? gifts,
     LiveOrderPurchased? lastPurchase,
+    bool? chatReady,
+    bool? videoReady,
+    bool? extrasReady,
     bool? canInteract,
     bool? isOwner,
     LiveConnection? connection,
@@ -60,12 +70,17 @@ extension LiveRoomStateActions on LiveRoomState {
     catalog: catalog == null ? this.catalog : List.unmodifiable(catalog),
     viewerCount: viewerCount ?? this.viewerCount,
     likesCount: likesCount ?? this.likesCount,
-    topLikers: topLikers == null ? this.topLikers : List.unmodifiable(topLikers),
+    topLikers: topLikers == null
+        ? this.topLikers
+        : List.unmodifiable(topLikers),
     topLikersVisible: topLikersVisible ?? this.topLikersVisible,
     comments: comments == null ? this.comments : List.unmodifiable(comments),
     pinnedComment: pinnedComment == null ? this.pinnedComment : pinnedComment(),
     gifts: gifts == null ? this.gifts : List.unmodifiable(gifts),
     lastPurchase: lastPurchase ?? this.lastPurchase,
+    chatReady: chatReady ?? this.chatReady,
+    videoReady: videoReady ?? this.videoReady,
+    extrasReady: extrasReady ?? this.extrasReady,
     canInteract: canInteract ?? this.canInteract,
     isOwner: isOwner ?? this.isOwner,
     connection: connection ?? this.connection,
@@ -91,6 +106,9 @@ const LiveRoomState initialLiveRoomState = (
   pinnedComment: null,
   gifts: [],
   lastPurchase: null,
+  chatReady: false,
+  videoReady: false,
+  extrasReady: true,
   canInteract: false,
   isOwner: false,
   connection: LiveConnection.connecting,

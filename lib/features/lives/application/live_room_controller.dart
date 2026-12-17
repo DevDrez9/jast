@@ -22,7 +22,9 @@ import '../domain/live_room_event.dart';
 import '../domain/live_room_state.dart';
 import 'lives_providers.dart';
 import 'live_programming.dart';
+import 'live_viewer_batch.dart';
 import 'seller_live_mock.dart';
+import 'viewer_rooms.dart';
 
 enum LiveModerationAction { mute, unmute, kick }
 
@@ -35,21 +37,27 @@ final liveRoomProvider = StateNotifierProvider.autoDispose
       final detail = ref.read(liveDetailProvider(id).future);
       void Function()? releasePublishing;
       void Function()? releaseLikes;
-      final controller = LiveRoomController(ref, id, detail, (active) {
-        if (active) {
-          releasePublishing ??= ref.keepAlive().close;
-        } else {
-          releasePublishing?.call();
-          releasePublishing = null;
-        }
-      }, onLikesPending: (pending) {
-        if (pending) {
-          releaseLikes ??= ref.keepAlive().close;
-        } else {
-          releaseLikes?.call();
-          releaseLikes = null;
-        }
-      });
+      final controller = LiveRoomController(
+        ref,
+        id,
+        detail,
+        (active) {
+          if (active) {
+            releasePublishing ??= ref.keepAlive().close;
+          } else {
+            releasePublishing?.call();
+            releasePublishing = null;
+          }
+        },
+        onLikesPending: (pending) {
+          if (pending) {
+            releaseLikes ??= ref.keepAlive().close;
+          } else {
+            releaseLikes?.call();
+            releaseLikes = null;
+          }
+        },
+      );
       if (AppEnv.useMock) {
         ref.listen(
           mockLiveStockProvider,
@@ -65,9 +73,11 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     this.liveId,
     Future<LiveDetailDto> detail,
     this._keepPublishing, {
+    this.viewerClient,
     void Function(bool)? onLikesPending,
   }) : _onLikesPending = onLikesPending,
        super(initialLiveRoomState) {
+    _ref.onCancel(_leaveViewer);
     ready = _open(detail);
   }
 
@@ -85,6 +95,120 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   LiveSocketAccess? _access;
   bool _interactionAllowed = false;
   int _mediaRevision = 0;
+  int _session = 0;
+  Timer? _socketTimer, _extrasTimer;
+  void Function()? _openSocket;
+  bool _loadingMedia = false;
+  int _queuedLikes = 0;
+  final LiveRoomClient Function(LiveSocketAccess)? viewerClient;
+
+  ViewerSession? viewerSession;
+  bool _hidden = false;
+  DateTime? _joinExpiry;
+  void Function()? _deferredStage;
+
+  // Called synchronously when the feed first watches the adjacent provider.
+  void preload() {
+    if (state.detail == null && !state.isOwner) _hidden = true;
+  }
+
+  void activate() {
+    if (!_hidden) return;
+    final session = _session;
+    scheduleMicrotask(() {
+      if (!mounted || session != _session || state.ended || state.kicked)
+        return;
+      if (!_hidden) return;
+      _hidden = false;
+      final stage = _deferredStage;
+      _deferredStage = null;
+      if (stage == null && state.error == null) return; // Still opening.
+      final now = DateTime.now();
+      if (_joinExpiry?.isAfter(now) == false || state.error != null) {
+        final detail = state.detail;
+        _closeRoom();
+        state = state.copyWith(media: () => null, error: () => null);
+        unawaited(
+          _open(
+            detail == null
+                ? _ref.refresh(liveDetailProvider(liveId).future)
+                : Future.value(detail),
+          ),
+        );
+        return;
+      }
+      final access = _access;
+      if (access != null &&
+          !_loadingMedia &&
+          (state.media == null ||
+              state.media?.expiresAt?.isAfter(now) == false ||
+              viewerSession?.failed == true)) {
+        viewerSession?.close();
+        viewerSession = null;
+        state = state.copyWith(media: () => null);
+        unawaited(_loadMedia(access, ++_mediaRevision));
+      } else {
+        viewerSession?.activate();
+      }
+      stage!();
+    });
+  }
+
+  void _leaveViewer() {
+    if (mounted && !state.isOwner && !_starting) _closeRoom();
+  }
+
+  void _stageViewer(LiveRoomClient Function() create) {
+    if (_hidden) {
+      _deferredStage = () => _stageViewer(create);
+      return;
+    }
+    final session = _session;
+    _openSocket = () {
+      if (!mounted || session != _session || state.ended || state.kicked) {
+        return;
+      }
+      try {
+        state = state.copyWith(chatReady: true);
+        _connect(create());
+      } catch (error) {
+        state = state.copyWith(
+          connection: LiveConnection.disconnected,
+          error: () => LiveRoomError('JOIN_FAILED', apiErrorText(error)),
+        );
+        return;
+      }
+      if (_queuedLikes > 0) {
+        _client?.sendLikes(_queuedLikes);
+        _queuedLikes = 0;
+      }
+    };
+    _socketTimer = Timer(const Duration(milliseconds: 2500), _startChat);
+    _extrasTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted && session == _session && !state.ended && !state.kicked) {
+        state = state.copyWith(extrasReady: true);
+      }
+    });
+  }
+
+  void videoStarted() {
+    if (!mounted ||
+        _hidden ||
+        state.ended ||
+        state.kicked ||
+        (_access == null && _openSocket == null))
+      return;
+    if (!state.videoReady) state = state.copyWith(videoReady: true);
+    _startChat();
+  }
+
+  void _startChat() {
+    _socketTimer?.cancel();
+    final open = _openSocket;
+    _openSocket = null;
+    open?.call();
+  }
+
   int _pinRevision = 0;
   int _topVisibilityRevision = 0;
   bool _changingTopVisibility = false;
@@ -184,33 +308,40 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   Future<void> _open(Future<LiveDetailDto> pendingDetail) async {
+    final session = _session;
     try {
       final detail = await pendingDetail;
-      if (!mounted) return;
+      if (!mounted || session != _session) return;
       _applyDetail(detail, false);
       if (state.ended || detail.status != 'LIVE') {
         state = state.copyWith(connection: LiveConnection.disconnected);
         return;
       }
-      if (AppEnv.useMock) {
+      if (AppEnv.useMock && viewerClient == null) {
         _interactionAllowed = _ref.read(authProvider) is AuthAuthenticated;
         state = state.copyWith(canInteract: _interactionAllowed);
-        _connect(MockLiveRoom(detail, isOwner: false));
+        _stageViewer(() => MockLiveRoom(detail, isOwner: false));
       } else {
         final access = await _getAccess();
-        if (mounted && !state.ended) {
-          _connect(
-            SocketLiveRoomClient(
-              access,
-              refreshAccess: _getAccess,
-              onLikesPending: _onLikesPending,
-            ),
-          );
+        if (!mounted || session != _session || state.ended || state.kicked) {
+          return;
         }
+        unawaited(_loadMedia(access, ++_mediaRevision));
+        _stageViewer(
+          () =>
+              viewerClient?.call(access) ??
+              SocketLiveRoomClient(
+                access,
+                refreshAccess: _getAccess,
+                onLikesPending: _onLikesPending,
+                viewer: true,
+              ),
+        );
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || session != _session) return;
       state = state.copyWith(
+        extrasReady: true,
         connection: LiveConnection.disconnected,
         error: () => LiveRoomError(
           state.detail == null ? 'OPEN_FAILED' : 'JOIN_FAILED',
@@ -223,6 +354,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   void _applyDetail(LiveDetailDto detail, bool owner) {
     state = state.copyWith(
       detail: detail,
+      extrasReady: owner || detail.status != 'LIVE',
       catalog: AppEnv.useMock
           ? _withMockStock(detail.products, _ref.read(mockLiveStockProvider))
           : detail.products,
@@ -236,8 +368,11 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   Future<LiveSocketAccess> _getAccess() async {
+    final session = _session;
     final response = await _api.join(liveId);
+    if (!mounted || session != _session) throw StateError('Sala cerrada');
     if (mounted && !state.ended) {
+      _joinExpiry = response.tokenExpiresAt;
       _interactionAllowed = response.canInteract;
       state = state.copyWith(
         playbackUrl: response.playbackUrl,
@@ -256,9 +391,22 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     return access;
   }
 
+  late final _batch = LiveViewerBatch((likes, views, comments) {
+    if (!mounted || state.ended || state.kicked || state.isOwner) return;
+    state = state.copyWith(
+      likesCount: likes,
+      viewerCount: views,
+      comments: comments,
+    );
+  });
+
   void _connect(LiveRoomClient client) {
     _client = client;
-    _subscription = client.events.listen(handleRoomEvent);
+    _subscription = client.events.listen((event) {
+      if (!mounted || state.ended || state.kicked) return;
+      if (!state.isOwner && _batch.add(event, state.comments)) return;
+      handleRoomEvent(event);
+    });
     client.connect();
   }
 
@@ -268,9 +416,11 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     switch (event) {
       case LiveSnapshot():
         if (event.liveId != liveId) return;
+        _batch.clear();
         _topVisibilityRevision++;
         final media = event.media;
         final hasMedia =
+            (state.isOwner || state.media == null) &&
             media != null &&
             media.url?.isNotEmpty == true &&
             media.token.isNotEmpty;
@@ -282,14 +432,20 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           topLikers: state.isOwner || event.topLikersVisible
               ? event.topLikers
               : const [],
-          comments: event.comments,
+          comments: state.isOwner || event.comments.length <= 50
+              ? event.comments
+              : event.comments.sublist(event.comments.length - 50),
           pinnedComment: () => event.pinnedComment,
           canInteract: _interactionAllowed,
           error: () => null,
           media: () => hasMedia ? media : state.media,
         );
-        final revision = ++_mediaRevision;
-        if (!hasMedia) {
+        if (hasMedia) {
+          _setViewerMedia(media);
+          _mediaRevision++;
+          _loadingMedia = false;
+        } else if (state.isOwner || (state.media == null && !_loadingMedia)) {
+          final revision = ++_mediaRevision;
           final access = _access;
           if (access != null) unawaited(_loadMedia(access, revision));
         }
@@ -309,9 +465,12 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           event.comment,
         ];
         state = state.copyWith(
-          comments: comments.skip(max(0, comments.length - 200)).toList(),
+          comments: comments
+              .skip(max(0, comments.length - (state.isOwner ? 200 : 50)))
+              .toList(),
         );
       case LiveCommentDeleted():
+        _batch.remove(event.id);
         state = state.copyWith(
           comments: state.comments
               .where((comment) => comment.id != event.id)
@@ -388,8 +547,17 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     }
   }
 
+  void _setViewerMedia(MediaTokenDto media) {
+    if (state.isOwner) return;
+    viewerSession?.close();
+    viewerSession = _ref
+        .read(viewerRoomsProvider)
+        .open(media, visible: !_hidden);
+  }
+
   Future<void> _loadMedia(LiveSocketAccess access, int revision) async {
     try {
+      _loadingMedia = true;
       final media = await _ref
           .read(liveMediaApiProvider)
           .token(wsUrl: access.wsUrl, token: access.token);
@@ -399,10 +567,13 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           !state.kicked &&
           media.url?.isNotEmpty == true &&
           media.token.isNotEmpty) {
+        _setViewerMedia(media);
         state = state.copyWith(media: () => media);
       }
     } catch (_) {
       // El widget conserva la portada si el servicio de medios no responde.
+    } finally {
+      if (revision == _mediaRevision) _loadingMedia = false;
     }
   }
 
@@ -445,7 +616,12 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   void like([int count = 1]) {
-    if (state.canInteract && !state.muted) _client?.sendLikes(count);
+    if (!state.canInteract || state.muted) return;
+    if (_openSocket != null) {
+      _queuedLikes += count;
+    } else {
+      _client?.sendLikes(count);
+    }
   }
 
   Future<LiveCommentResult> report(String commentId, String reason) async =>
@@ -490,7 +666,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     if (state.ended || state.kicked || !state.canInteract) {
       return 'No puedes enviar regalos en este live';
     }
-    if (!AppFeatures.liveGiftsEnabled) return 'Los regalos en lives están desactivados.';
+    if (!AppFeatures.liveGiftsEnabled)
+      return 'Los regalos en lives están desactivados.';
     if (quantity < 1 || quantity > 99) {
       return 'La cantidad debe estar entre 1 y 99';
     }
@@ -569,7 +746,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   Future<String?> setTopLikersVisible(bool visible) async {
     final client = _client;
     if (!_canManage || client == null) return 'No puedes administrar este live';
-    if (_changingTopVisibility) return 'Ya hay un cambio de visibilidad en curso';
+    if (_changingTopVisibility)
+      return 'Ya hay un cambio de visibilidad en curso';
     _changingTopVisibility = true;
     final revision = _topVisibilityRevision;
     try {
@@ -674,20 +852,27 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   void applyProductStock(LiveProductStock event) {
     final id = event.liveId;
     if (id != null && id.isNotEmpty && id != liveId) return;
-    state = state.copyWith(catalog: [
-      for (final product in state.catalog)
-        if (product.productId == event.productId)
-          LiveProductDto.fromJson({
-            ...product.toJson(),
-            'stockAvailable': event.stockAvailable,
-            'stockReserved': event.reserved ?? product.stockReserved,
-            'isReserved': event.stockAvailable == 0 &&
-                (event.reserved != null ? event.reserved! > 0 : product.isReserved || product.stockReserved > 0),
-            'purchasable': event.stockAvailable > 0 &&
-                (product.purchasable || product.stockAvailable == 0),
-          })
-        else product,
-    ]);
+    state = state.copyWith(
+      catalog: [
+        for (final product in state.catalog)
+          if (product.productId == event.productId)
+            LiveProductDto.fromJson({
+              ...product.toJson(),
+              'stockAvailable': event.stockAvailable,
+              'stockReserved': event.reserved ?? product.stockReserved,
+              'isReserved':
+                  event.stockAvailable == 0 &&
+                  (event.reserved != null
+                      ? event.reserved! > 0
+                      : product.isReserved || product.stockReserved > 0),
+              'purchasable':
+                  event.stockAvailable > 0 &&
+                  (product.purchasable || product.stockAvailable == 0),
+            })
+          else
+            product,
+      ],
+    );
   }
 
   void applyMockStock(Map<String, int> stock) {
@@ -747,7 +932,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
         ),
         'likesCount': state.likesCount,
         'commentsCount': detail.commentsCount + _mockComments,
-        if (AppFeatures.liveGiftsEnabled) 'giftsCoins': mock.summary(liveId).coins,
+        if (AppFeatures.liveGiftsEnabled)
+          'giftsCoins': mock.summary(liveId).coins,
         'endedReason': reason,
         'products': [
           for (final product in state.catalog)
@@ -781,6 +967,17 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }
 
   void _closeRoom() {
+    viewerSession?.close();
+    viewerSession = null;
+    _joinExpiry = null;
+    _deferredStage = null;
+    _batch.clear();
+    _session++;
+    _socketTimer?.cancel();
+    _extrasTimer?.cancel();
+    _openSocket = null;
+    _queuedLikes = 0;
+    _loadingMedia = false;
     _mediaRevision++;
     _access = null;
     unawaited(_subscription?.cancel());

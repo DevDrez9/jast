@@ -12,6 +12,7 @@ class AppNetworkImage extends StatelessWidget {
     this.width,
     this.height,
     this.iconSize = 32,
+    this.cacheWidth,
   });
 
   final String? url;
@@ -19,6 +20,7 @@ class AppNetworkImage extends StatelessWidget {
   final double? width;
   final double? height;
   final double iconSize;
+  final int? cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,7 @@ class AppNetworkImage extends StatelessWidget {
 
     return Image.network(
       src,
+      cacheWidth: cacheWidth,
       fit: fit,
       width: width,
       height: height,

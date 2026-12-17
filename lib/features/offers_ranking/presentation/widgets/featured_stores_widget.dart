@@ -10,7 +10,7 @@ import '../../../../core/widgets/jota_pressable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/home_location_provider.dart';
-import '../../../../core/auth/auth_provider.dart';
+
 import '../../../../core/providers/store_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
 import '../../../catalog/presentation/models/catalog_mock_data.dart';
@@ -31,35 +31,49 @@ class FeaturedStoresWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // `city` es obligatorio en el ranking: ciudad preferida del comprador
-    // (GET /users/me), si no la de su tienda, si no La Paz.
-    // La ciudad del inicio (GPS o elegida); con «Todo Bolivia», la
-    // preferida del comprador o La Paz.
-    final location = ref.watch(homeLocationProvider);
-    final city = location.national ? (Session.preferredCity ?? 'La Paz') : location.city;
-    final ranked = ref.watch(topRatedStoresProvider(city)).value ?? const <SellerData>[];
-    // `GET /home/featured?type=stores`: primero las tiendas con destacado
-    // pagado vigente, luego el ranking.
+    final term = query.trim();
+    final search = term.isEmpty ? null : ref.watch(storeSearchProvider(term));
     final sponsoredIds = ref.watch(sponsoredStoreIdsProvider);
-    final candidates = <String, SellerData>{
-      for (final id in sponsoredIds)
-        if (CatalogMockData.sellerOf(id) case final s?) id: s,
-      for (final s in ranked)
-        if (!sponsoredIds.contains(s.sellerId)) s.sellerId: s,
-      for (final id in resultSellerIds)
-        if (!sponsoredIds.contains(id))
-          if (CatalogMockData.sellerOf(id) case final s?) id: s,
-    };
-    final term = query.trim().toLowerCase();
-    final stores = candidates.values.where((store) =>
-        term.isEmpty || store.storeName.toLowerCase().contains(term) ||
-        resultSellerIds.contains(store.sellerId)).toList();
-    if (stores.isEmpty) return const SizedBox.shrink();
+    final key = normalizeStoreName(term);
+    bool matches(SellerData s) => normalizeStoreName(s.storeName).contains(key);
+    final candidates = <String, SellerData>{};
+    void add(SellerData seller) {
+      candidates.putIfAbsent(seller.sellerId, () => seller);
+    }
+
+    for (final seller in search?.value ?? const <SellerData>[]) {
+      add(seller);
+    }
+    if (term.isNotEmpty) {
+      for (final id in resultSellerIds) {
+        final seller = CatalogMockData.sellerOf(id);
+        if (seller != null && (!sponsoredIds.contains(id) || matches(seller))) {
+          add(seller);
+        }
+      }
+    }
+    for (final id in sponsoredIds) {
+      final seller = CatalogMockData.sellerOf(id);
+      if (seller != null && (term.isEmpty || matches(seller))) add(seller);
+    }
+    if (search == null || search.hasError) {
+      final location = ref.watch(homeLocationProvider);
+      final city = location.national ? null : location.city;
+      final ranked = ref.watch(topRatedStoresProvider(city)).value;
+      for (final seller in ranked ?? const <SellerData>[]) {
+        if (term.isEmpty || matches(seller)) add(seller);
+      }
+    }
+    final stores = candidates.values.toList();
+    final loading = search?.isLoading == true;
+    const progress = LinearProgressIndicator(minHeight: 2);
+    if (stores.isEmpty) return loading ? progress : const SizedBox.shrink();
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (loading) progress,
         Padding(
           padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.sm),
           child: Text(term.isEmpty ? 'Tiendas destacadas' : 'Tiendas', style: textTheme.headlineSmall),

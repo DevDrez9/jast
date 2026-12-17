@@ -12,6 +12,7 @@ import 'live_glass.dart';
 class LiveCatalogPanel extends StatelessWidget {
   const LiveCatalogPanel({
     super.key,
+    this.scrollController,
     required this.products,
     required this.view,
     required this.buy,
@@ -20,10 +21,19 @@ class LiveCatalogPanel extends StatelessWidget {
   final ValueChanged<LiveProductDto> view;
   final ValueChanged<LiveProductDto>? buy;
 
+  final ScrollController? scrollController;
   @override
   Widget build(BuildContext context) {
     if (products.isEmpty) {
-      return const Center(child: Text('Aún no hay productos en este live.'));
+      return CustomScrollView(
+        controller: scrollController,
+        slivers: const [
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text('Aún no hay productos en este live.')),
+          ),
+        ],
+      );
     }
     final sorted = [...products]
       ..sort((a, b) {
@@ -31,67 +41,75 @@ class LiveCatalogPanel extends StatelessWidget {
         return a.sortOrder.compareTo(b.sortOrder);
       });
     return ListView.separated(
+      controller: scrollController,
       padding: const EdgeInsets.all(AppSpacing.sm),
       itemCount: sorted.length,
       separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
       itemBuilder: (context, index) {
         final product = sorted[index];
         final featured = product.pinned || index == 0;
-        return LiveGlass(
-          radius: AppRadius.lg,
-          blur: false,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    LiveProductPhoto(product.imageUrl, size: 52),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            product.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: AppColors.textInverse),
-                          ),
-                          LivePrice(product),
-                          if (product.isReserved)
-                            const LiveReservedBadge()
-                          else if (product.stockAvailable == 0)
-                            const Text('Agotado')
-                          else if (product.stockAvailable <= 5)
-                            Text(
-                              '¡Quedan ${product.stockAvailable}!',
-                              style: const TextStyle(
-                                color: AppColors.warningLight,
-                              ),
+        return GestureDetector(
+          onTap: () => view(product),
+          behavior: HitTestBehavior.opaque,
+          child: LiveGlass(
+            radius: AppRadius.lg,
+            blur: false,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LiveProductPhoto(product.imageUrl, size: 48),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: AppColors.textInverse),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            formatBs(product.currentPrice),
+                            style: AppTypography.priceSm.copyWith(
+                              color: AppColors.textInverse,
+                              fontWeight: FontWeight.bold,
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                        if (product.isReserved)
+                          const LiveReservedBadge()
+                        else if (product.stockAvailable == 0)
+                          const Text('Agotado')
+                        else if (product.stockAvailable <= 5)
+                          Text(
+                            '¡Quedan ${product.stockAvailable}!',
+                            style: const TextStyle(
+                              color: AppColors.warningLight,
+                            ),
+                          ),
+                        if (buy != null &&
+                            (!AppFeatures.paymentsEnabled || featured))
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: LiveButton(
+                              'Comprar',
+                              product.purchasable && product.stockAvailable > 0
+                                  ? () => buy!(product)
+                                  : null,
+                              icon: Icons.shopping_bag_outlined,
+                            ),
+                          ),
+                      ],
                     ),
-                  ],
-                ),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: AppSpacing.xs,
-                  children: [
-                    LiveButton('Ver', () => view(product), outlined: true),
-                    if (buy != null && (!AppFeatures.paymentsEnabled || featured))
-                      LiveButton(
-                        '¡Mío!',
-                        product.purchasable && product.stockAvailable > 0
-                            ? () => buy!(product)
-                            : null,
-                      ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -142,7 +160,8 @@ class LivePrice extends StatelessWidget {
               decoration: TextDecoration.lineThrough,
             ),
           ),
-        if (product.livePrice == product.currentPrice && product.price > product.currentPrice)
+        if (product.livePrice == product.currentPrice &&
+            product.price > product.currentPrice)
           const Badge(label: Text('Solo en este live')),
       ],
     );
@@ -157,6 +176,14 @@ class LiveProductPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(AppRadius.md),
-    child: AppNetworkImage(url: url, width: size, height: size, iconSize: 20),
+    child: AppNetworkImage(
+      url: url,
+      width: size,
+      height: size,
+      iconSize: 20,
+      cacheWidth: BuyerLiveStyle.of(context) == null
+          ? null
+          : (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
+    ),
   );
 }

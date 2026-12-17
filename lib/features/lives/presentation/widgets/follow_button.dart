@@ -7,6 +7,7 @@ import '../../../../core/auth/auth_state.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/network/dto/live_programming.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_spacing.dart';
 import '../../../catalog/presentation/models/catalog_mock_data.dart';
 import '../../application/live_discovery.dart';
 
@@ -16,12 +17,14 @@ class FollowButton extends ConsumerWidget {
     required this.sellerId,
     this.followersCount,
     this.onDark = false,
+    this.compact = false,
     this.followBackStatus,
   });
 
   final String sellerId;
   final int? followersCount;
   final bool onDark;
+  final bool compact;
   final FollowStatusDto? followBackStatus;
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, FollowStatusDto before) async {
@@ -63,6 +66,10 @@ class FollowButton extends ConsumerWidget {
     }
     return OutlinedButton(
       style: onDark ? OutlinedButton.styleFrom(
+        side: compact ? const BorderSide(color: AppColors.primary) : null,
+        shape: compact ? const StadiumBorder() : null,
+        minimumSize: compact ? const Size(0, 32) : null,
+        padding: compact ? const EdgeInsets.symmetric(horizontal: AppSpacing.sm) : null,
         foregroundColor: AppColors.textInverse,
         disabledForegroundColor: AppColors.textInverseMuted,
       ) : null,
@@ -78,7 +85,7 @@ class FollowButton extends ConsumerWidget {
         else if (current?.isFollowing == true) 'Siguiendo'
         else if (followBackStatus != null) 'Seguir de vuelta'
         else 'Seguir',
-        if (followBackStatus == null && count != null) '$count',
+        if (!compact && followBackStatus == null && count != null) '$count',
       ].join(' · ')),
     );
   }

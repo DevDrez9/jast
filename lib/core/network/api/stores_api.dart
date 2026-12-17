@@ -20,6 +20,22 @@ class StoresApi {
   StoresApi(this._api);
   final ApiClient _api;
 
+  Future<({List<TopRatedStoreDto> data, String? nextCursor})> searchStores({
+    required String q,
+    int? limit,
+    String? cursor,
+  }) async {
+    final page = asJson(await _api.send(ApiEndpoints.storesSearchStores, query: {
+      'q': q,
+      if (limit != null) 'limit': limit,
+      if (cursor != null) 'cursor': cursor,
+    }));
+    return (
+      data: asJsonList(page['data']).map(TopRatedStoreDto.fromJson).toList(),
+      nextCursor: asStringOrNull(page['nextCursor']),
+    );
+  }
+
   /// Ingresos y ganancia real de mi tienda (solo el dueño)
   ///
   /// `GET /stores/me/earnings` — acceso: requiere `Authorization: Bearer <accessToken>` y rol `SELLER`.

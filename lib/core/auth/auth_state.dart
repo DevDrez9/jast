@@ -14,6 +14,7 @@ class AuthAuthenticated extends AuthState {
   /// Nombre para mostrar. El backend no tiene "nombre" en el registro:
   /// se usa el nombre de la tienda o la parte local del email.
   final String name;
+  final String? profilePictureUrl;
   final String email;
   final String phone;
   final KycStatus kycStatus;
@@ -27,6 +28,7 @@ class AuthAuthenticated extends AuthState {
     required this.roles,
     this.status = AccountStatus.active,
     this.name = '',
+    this.profilePictureUrl,
     this.email = '',
     this.phone = '',
     this.kycStatus = KycStatus.unverified,
@@ -50,6 +52,7 @@ class AuthAuthenticated extends AuthState {
       roles: roles ?? this.roles,
       status: status ?? this.status,
       name: name ?? this.name,
+      profilePictureUrl: profilePictureUrl,
       email: email ?? this.email,
       phone: phone ?? this.phone,
       kycStatus: kycStatus ?? this.kycStatus,

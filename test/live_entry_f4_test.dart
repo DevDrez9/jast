@@ -66,7 +66,7 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester) async {
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 24; i++) {
       await tester.pump(const Duration(milliseconds: 150));
     }
   }
@@ -177,9 +177,9 @@ void main() {
         }
         await pump(tester);
 
-        final chat = container.read(chatSessionsProvider).singleWhere(
-          (chat) => chat.productId == product.productId,
-        );
+        final chat = container
+            .read(chatSessionsProvider)
+            .singleWhere((chat) => chat.productId == product.productId);
         expect(chat.counterpartId, detail.store.id);
         final messages = container.read(chatMessagesProvider)[chat.id]!;
         expect(
@@ -188,7 +188,10 @@ void main() {
           '(precio del live «Especial de poleras»; precio normal Bs 100)',
         );
         expect(
-          container.read(liveRoomProvider(detail.id)).comments.map((c) => c.text),
+          container
+              .read(liveRoomProvider(detail.id))
+              .comments
+              .map((c) => c.text),
           contains('¡Mío! 🛍️ Polera'),
         );
         final conversation = find.text('Chat ${chat.id}');
@@ -209,7 +212,7 @@ void main() {
   testWidgets('El botón y cada toque en el video generan un corazón', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(932, 430);
+    tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
@@ -226,16 +229,19 @@ void main() {
     }
     await tester.pump();
     expect(tester.widget<LiveEffects>(hearts).likes, 45);
-    expect(
-      find.descendant(of: hearts, matching: find.byType(LiveLikeFlower)),
-      findsNWidgets(45),
-    );
+    // Se cuentan los 45 likes, pero en pantalla hay un tope de flores
+    // simultáneas (6 en gama baja, 10 en el resto) para no trabar el video.
+    final flowers = find
+        .descendant(of: hearts, matching: find.byType(LiveLikeFlower))
+        .evaluate()
+        .length;
+    expect(flowers, inInclusiveRange(1, 10));
     expect(
       find.byTooltip('Me gusta · ${liveCount(live.likesCount + 45)}'),
       findsOneWidget,
     );
 
-    const video = Offset(450, 165);
+    const video = Offset(200, 250);
     await tester.tapAt(video);
     await tester.pump(const Duration(milliseconds: 60));
     expect(tester.widget<LiveEffects>(hearts).likes, 46);
@@ -246,8 +252,10 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('El comprador puede enfocar el comentario en horizontal', (tester) async {
-    tester.view.physicalSize = const Size(932, 430);
+  testWidgets('El comprador puede enfocar el comentario en vertical', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
@@ -259,12 +267,13 @@ void main() {
       tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
       isTrue,
     );
-    tester.view.viewInsets = const FakeViewPadding(bottom: 150);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
     await tester.pump();
     expect(
       tester.widget<EditableText>(comment).focusNode.hasPrimaryFocus,
       isTrue,
     );
+    expect(tester.getBottomLeft(comment).dy, lessThanOrEqualTo(932 - 320));
     await close(tester);
   });
 
@@ -292,24 +301,22 @@ void main() {
       await pump(tester);
       expect(roomId(tester), second.id);
       await tester.tap(find.byTooltip('Ocultar comentarios'));
-      await tester.tap(find.byTooltip('Ocultar panel'));
       await pump(tester);
 
-      expect(
-        find.descendant(
-          of: find.byType(LiveRoomHeader),
-          matching: feedTab('Siguiendo'),
-        ).hitTestable(),
-        findsOneWidget,
-      );
+      for (final label in ['Siguiendo', 'Para ti']) {
+        final tab = feedTab(label).hitTestable();
+        expect(tab, findsOneWidget);
+        expect(
+          tester.getCenter(tab).dy,
+          lessThan(tester.getTopLeft(find.byType(LiveRoomHeader)).dy),
+        );
+      }
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(roomId(tester), second.id);
       expect(find.byType(LiveComments), findsNothing);
-      expect(find.byType(LiveRoomStoreCard), findsNothing);
-      expect(find.byTooltip(AppFeatures.liveGiftsEnabled
-        ? 'Abrir panel de catálogo y regalos'
-        : 'Abrir panel de catálogo'), findsOneWidget);
+      expect(find.byType(LiveRoomStoreCard), findsOneWidget);
+      expect(find.byTooltip('Abrir catálogo'), findsOneWidget);
       expect(
         tester
             .widget<PageView>(find.byType(PageView))
@@ -322,9 +329,7 @@ void main() {
       await pump(tester);
       expect(roomId(tester), live.id);
       expect(find.byType(LiveComments), findsNothing);
-      expect(find.byTooltip(AppFeatures.liveGiftsEnabled
-        ? 'Abrir panel de catálogo y regalos'
-        : 'Abrir panel de catálogo'), findsOneWidget);
+      expect(find.byTooltip('Abrir catálogo'), findsOneWidget);
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
       expect(followingLoads, 1);

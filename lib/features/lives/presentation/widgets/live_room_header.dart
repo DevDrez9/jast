@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../seller/live_host_hud.dart' show LiveHostTimer;
 import 'follow_button.dart';
+import 'live_top_likers.dart';
 import 'live_chat.dart';
 import 'live_glass.dart';
 import 'live_like_icon.dart';
@@ -13,216 +15,246 @@ String liveCount(int count) => count < 10000
     ? NumberFormat('#,##0', 'en').format(count)
     : '${NumberFormat('0.#', 'es_BO').format(count / 1000)} mil';
 
+class LiveViewerCount extends StatelessWidget {
+  const LiveViewerCount(this.count, {super.key});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.visibility_outlined, size: 16),
+      const SizedBox(width: AppSpacing.xs),
+      Text(liveCount(count), semanticsLabel: '$count espectadores'),
+    ],
+  );
+}
+
 class LiveRoomHeader extends StatelessWidget {
   const LiveRoomHeader({
     super.key,
     required this.views,
-    required this.share,
+    required this.likesCount,
+    required this.live,
     required this.exit,
     required this.report,
     required this.reportLive,
-    required this.openCatalog,
-    required this.catalogLabel,
-    this.tabs,
-    this.likes,
+    this.onStoreTap,
+    this.topLikers = const [],
   });
-
-  final int views;
-  final int? likes;
-  final Widget? tabs;
-  final VoidCallback share, exit, report, reportLive, openCatalog;
-  final String catalogLabel;
-
-  static const height = 48.0;
+  final List<TopLiker> topLikers;
+  final int views, likesCount;
+  final LiveDto live;
+  final VoidCallback? onStoreTap;
+  final VoidCallback exit, report, reportLive;
+  static const tabsHeight = kMinInteractiveDimension;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        const actionsWidth = 3 * height;
-        final compact = constraints.maxWidth < 420;
-        final leftWidth = compact ? constraints.maxWidth * .26 : actionsWidth;
-
-        return Row(
-          children: [
-            SizedBox(
-              width: leftWidth,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) => LiveGlass(
+    child: DefaultTextStyle.merge(
+      style: const TextStyle(color: AppColors.textInverse, fontSize: 12),
+      child: Row(
+        children: [
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Row(
                   children: [
-                    const LiveBadge(),
-                    const SizedBox(width: AppSpacing.xs),
-                    LiveGlass(
-                      key: const ValueKey('live-view-count'),
-                      radius: AppRadius.full,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        child: Row(
-                          children: [
-                            if (!compact) ...[
-                              const Icon(Icons.visibility_outlined, size: 15),
-                              const SizedBox(width: AppSpacing.xs),
-                            ],
-                            Text(
-                              liveCount(views),
-                              semanticsLabel: '$views vistas',
+                    Expanded(
+                      flex: 10,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onStoreTap,
+                        child: LiveRoomStoreCard(live: live),
+                      ),
+                    ),
+                    const _Divider(),
+                    Expanded(
+                      flex: 6,
+                      child: LiveGlass(
+                        blur: false,
+                        radius: AppRadius.full,
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.xs),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.circle,
+                                      size: 8,
+                                      color: AppColors.primary,
+                                    ),
+                                    SizedBox(width: AppSpacing.xs),
+                                    Text(
+                                      'EN VIVO',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                LiveHostTimer(startedAt: live.startedAt),
+                              ],
                             ),
-                            if (likes case final count?) ...[
-                              const SizedBox(width: AppSpacing.xs),
-                              const LiveLikeFlower(size: 18),
-                              const SizedBox(width: AppSpacing.xs),
-                              Text(
-                                liveCount(count),
-                                semanticsLabel: '$count corazones',
-                              ),
-                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const _Divider(),
+                    Expanded(
+                      flex: 4,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LiveViewerCount(
+                              views,
+                              key: const ValueKey('live-view-count'),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const LiveLikeFlower(size: 16),
+                                const SizedBox(width: AppSpacing.xs),
+                                Text(
+                                  liveCount(likesCount),
+                                  semanticsLabel: '$likesCount me gusta',
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 208),
-                  child: tabs,
-                ),
-              ),
-            ),
-            SizedBox(
-              width: actionsWidth,
-              child: Row(
-                children: [
-                  SizedBox.square(
-                    dimension: height,
-                    child: LiveIcon(
-                      Icons.grid_view_outlined,
-                      catalogLabel,
-                      openCatalog,
-                    ),
-                  ),
-                  SizedBox.square(
-                    dimension: height,
-                    child: LiveIcon(
-                      Icons.share_outlined,
-                      'Compartir live',
-                      share,
-                    ),
-                  ),
-                  SizedBox.square(
-                    dimension: height,
-                    child: PopupMenuButton<String>(
-                      tooltip: 'Más opciones',
-                      iconColor: AppColors.textInverse,
-                      onSelected: (action) {
-                        switch (action) {
-                          case 'report':
-                            report();
-                          case 'report-live':
-                            reportLive();
-                          case 'exit':
-                            exit();
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'report',
-                          child: Text('Reportar comentario'),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      flex: 6,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: FollowButton(
+                          sellerId: live.store.id,
+                          followersCount: live.store.followersCount,
+                          onDark: true,
+                          compact: true,
                         ),
-                        PopupMenuItem(value: 'report-live', child: Text('Reportar live')),
-                        PopupMenuItem(value: 'exit', child: Text('Cerrar live')),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
-class LiveRoomStoreCard extends StatelessWidget {
-  const LiveRoomStoreCard({super.key, required this.live});
-
-  final LiveDto live;
-
-  String get _subtitle {
-    final category = live.category?.name.trim();
-    if (category != null && category.isNotEmpty) {
-      return '${category[0].toUpperCase()}${category.substring(1)}';
-    }
-    // Sin categoría: la ciudad (el nombre ya va en la línea de arriba).
-    return live.store.city ?? '';
-  }
-
-  @override
-  Widget build(BuildContext context) => LiveGlass(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LiveAvatar(
-            name: live.store.storeName,
-            url: live.store.bannerUrl ?? live.store.logoUrl,
-            size: 32,
-            ring: true,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        live.store.storeName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    const Icon(
-                      Icons.verified,
-                      color: AppColors.primaryOnDark,
-                      size: 15,
-                    ),
                   ],
                 ),
-                Text(
-                  _subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.textInverseMuted),
-                ),
+                if (topLikers.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: LiveTopLikersCompact(topLikers),
+                  ),
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          FollowButton(
-            sellerId: live.store.id,
-            followersCount: live.store.followersCount,
-            onDark: true,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LiveIcon(Icons.close, 'Cerrar live', exit),
+              PopupMenuButton<String>(
+                tooltip: 'Más opciones',
+                iconColor: AppColors.textInverse,
+                onSelected: (action) =>
+                    action == 'report' ? report() : reportLive(),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'report',
+                    child: Text('Reportar comentario'),
+                  ),
+                  PopupMenuItem(
+                    value: 'report-live',
+                    child: Text('Reportar live'),
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
       ),
     ),
   );
+}
+
+class _Divider extends StatelessWidget {
+  const _Divider();
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 32,
+    width: 1,
+    margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+    color: AppColors.textInverse.withValues(alpha: .28),
+  );
+}
+
+class LiveRoomStoreCard extends StatelessWidget {
+  const LiveRoomStoreCard({super.key, required this.live});
+  final LiveDto live;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = live.store;
+    final city = store.city?.trim() ?? '';
+    return Row(
+      children: [
+        LiveAvatar(
+          name: store.storeName,
+          url: store.logoUrl,
+          size: 48,
+          ring: true,
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                store.storeName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textInverse,
+                ),
+              ),
+              if (city.isNotEmpty)
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 12,
+                      color: AppColors.textInverseMuted,
+                    ),
+                    Expanded(
+                      child: Text(
+                        city,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textInverseMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_env.dart';
+import '../../../../core/config/app_features.dart';
+import '../../application/lives_providers.dart';
+import '../../data/socket_live_room_client.dart';
 import '../../../../core/network/dto/dto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
@@ -17,6 +20,8 @@ import '../../application/seller_live_mock.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
 import '../widgets/live_effects.dart';
+import '../widgets/live_side_drag.dart';
+import '../widgets/live_catalog_panel.dart';
 import '../widgets/live_keep_awake.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_immersive.dart';
@@ -37,8 +42,6 @@ class LiveHostScreen extends ConsumerStatefulWidget {
 
 class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   final _display = LiveImmersive();
-  bool _panel = true;
-  bool _gifts = false;
   bool _mirror = false;
   bool _ending = false;
   bool _pinning = false;
@@ -75,7 +78,10 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
       publisher.error == null;
 
   void _onPublisherChanged() {
-    _trackConnection(ref.read(liveRoomProvider(widget.id)), _observedPublisher!);
+    _trackConnection(
+      ref.read(liveRoomProvider(widget.id)),
+      _observedPublisher!,
+    );
   }
 
   void _trackConnection(
@@ -212,23 +218,48 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
         ),
       );
 
-  Future<void> _effects() async {
-    final action = await _sheet([
-      (
-        'mirror',
-        _mirror ? 'Quitar espejo de cámara' : 'Espejo de cámara',
-        Icons.flip_outlined,
-      ),
-      ('hearts', 'Lluvia de corazones', Icons.favorite_border),
-    ]);
-    if (!mounted || action == null) return;
+  bool _commentsOpen = true;
+  bool _panelOpen = false;
+  bool _showGifts = false;
+
+  void _manage() => _setPanel(true);
+
+  void _setPanel(bool open) {
+    if (open) FocusScope.of(context).unfocus();
     setState(() {
-      if (action == 'mirror') {
-        _mirror = !_mirror;
-      } else {
-        _localHearts += 12;
-      }
+      _panelOpen = open;
+      if (open) _showGifts = false;
     });
+  }
+
+  Widget _management(LiveRoomState state) {
+    final owner = state.isOwner;
+    final connected = state.connection == LiveConnection.connected;
+    final product =
+        state.catalog.where((p) => p.productId == _productId).firstOrNull ??
+        state.pinnedProduct ??
+        state.catalog.firstOrNull;
+
+    return LiveHostManage(
+      id: widget.id,
+      showGifts: _showGifts,
+      onTab: (value) => setState(() => _showGifts = value),
+      close: () => _setPanel(false),
+      product: product,
+      editCatalog: owner && state.detail != null && !_pinning
+          ? () => _editCatalog(state)
+          : null,
+      changeProduct: owner && state.catalog.isNotEmpty
+          ? () => _choose(state.catalog)
+          : null,
+      pin: owner && product != null && !_pinning ? () => _pin(product) : null,
+      gifts: _room.recentGifts,
+      topLikers: state.topLikers,
+      topLikersVisible: state.topLikersVisible,
+      onTopLikersVisibility: owner && connected
+          ? _room.setTopLikersVisible
+          : null,
+    );
   }
 
   Future<void> _editCatalog(LiveRoomState room) async {
@@ -317,6 +348,7 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
         if (!popped) unawaited(_exit());
       },
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         backgroundColor: AppColors.liveBackdrop,
         body: Stack(
           fit: StackFit.expand,
@@ -325,41 +357,34 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
             LiveVideoView(liveId: widget.id, flipCamera: _mirror),
             const ColoredBox(color: AppColors.scrimLight),
             SafeArea(
-              child: DefaultTextStyle.merge(
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: AppColors.textInverse),
-                child: IconTheme.merge(
-                  data: const IconThemeData(color: AppColors.textInverse),
-                  child: ListenableBuilder(
-                    listenable: publisher,
-                    builder: (_, _) => LayoutBuilder(
-                      builder: (_, constraints) {
-                        final isPortrait = constraints.maxWidth < 550;
-                        if (isPortrait &&
-                            MediaQuery.orientationOf(context) ==
-                                Orientation.portrait) {
-                          return const Center(
-                            child: Text('Gira el teléfono para transmitir.'),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: DefaultTextStyle.merge(
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textInverse,
+                  ),
+                  child: IconTheme.merge(
+                    data: const IconThemeData(color: AppColors.textInverse),
+                    child: ListenableBuilder(
+                      listenable: publisher,
+                      builder: (_, _) => LayoutBuilder(
+                        builder: (_, constraints) {
+                          final height = constraints.maxHeight < 296
+                              ? 296.0
+                              : constraints.maxHeight;
+                          // Keep the composer mounted when the IME changes the height.
+                          return SingleChildScrollView(
+                            reverse: true,
+                            child: SizedBox(
+                              height: height,
+                              width: constraints.maxWidth,
+                              child: _layout(state, publisher, height),
+                            ),
                           );
-                        }
-                        final layout = _layout(
-                          state,
-                          publisher,
-                          constraints.maxWidth,
-                        );
-                        // Keep the composer mounted when the IME changes the height.
-                        return SingleChildScrollView(
-                          reverse: true,
-                          child: SizedBox(
-                            height: constraints.maxHeight < 296
-                                ? 296
-                                : constraints.maxHeight,
-                            width: constraints.maxWidth,
-                            child: layout,
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -374,15 +399,10 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   Widget _layout(
     LiveRoomState state,
     LivePublisherController publisher,
-    double width,
+    double height,
   ) {
-    final left = width * .36;
-    final right = width * .35;
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final owner = state.isOwner && !state.ended;
-    final product =
-        state.catalog.where((p) => p.productId == _productId).firstOrNull ??
-        state.pinnedProduct ??
-        state.catalog.firstOrNull;
     final connected = state.connection == LiveConnection.connected;
     final ready = _isReady(state, publisher);
     final lost = owner && !ready;
@@ -401,7 +421,6 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
             gift: state.gifts.firstOrNull,
             consume: _room.consumeGift,
             likes: state.likesCount + _localHearts,
-            panelWidth: _panel ? right : 0,
           ),
           Column(
             children: [
@@ -418,34 +437,19 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (detail?.status == 'LIVE')
-                                  const LiveHostOnAir()
-                                else
-                                  const LiveHostPill(
-                                    child: Text('Transmisión'),
-                                  ),
+                                LiveHostOnAir(
+                                  isLive: detail?.status == 'LIVE',
+                                  viewerCount: state.viewerCount,
+                                  loadViewers: () =>
+                                      SocketLiveRoomClient.viewersFor(widget.id),
+                                  likesCount: state.likesCount,
+                                ),
                                 const SizedBox(width: AppSpacing.xs),
                                 LiveHostPill(
                                   child: LiveHostTimer(
                                     startedAt: detail?.startedAt,
                                   ),
                                 ),
-                                const SizedBox(width: AppSpacing.xs),
-                                LiveHostPill(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.visibility_outlined,
-                                        size: 16,
-                                      ),
-                                      const SizedBox(width: AppSpacing.xs),
-                                      Text('${state.viewerCount}'),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                LiveHostLikes(count: state.likesCount),
                               ],
                             ),
                           ),
@@ -487,116 +491,187 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                   LiveIcon(Icons.arrow_back, 'Salir de la transmisión', _exit),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+
+              if (!typing)
+                Row(
                   children: [
-                    SizedBox(
-                      width: left,
-                      child: Column(
-                        children: [
-                          if (detail != null) LiveHostStore(detail),
-                          const SizedBox(height: AppSpacing.xs),
-                          Expanded(
-                            child: LiveHostChat(
-                              comments: state.comments,
-                              pinned: state.pinnedComment,
-                              canComment:
-                                  owner &&
-                                  connected &&
-                                  state.canInteract &&
-                                  !state.muted,
-                              send: _send,
-                              moderate: (comment) {
-                                if (owner) unawaited(_moderate(comment));
-                              },
+                    Expanded(
+                      child: detail == null
+                          ? const SizedBox.shrink()
+                          : LiveHostStore(detail),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    LiveButton(
+                      _ending ? 'Finalizando…' : 'Finalizar live',
+                      owner && !_ending ? _end : null,
+                    ),
+                  ],
+                ),
+              if (!typing &&
+                  owner &&
+                  detail != null &&
+                  AppFeatures.liveGiftsEnabled)
+                Consumer(
+                  builder: (context, ref, _) {
+                    final summary = ref
+                        .watch(giftSummaryProvider(widget.id))
+                        .value;
+                    if (summary == null) return const SizedBox.shrink();
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: LiveHostPill(
+                        child: Text(
+                          '${formatBs(summary.sellerAmount)} estimados',
+                          style: sellerLiveNumberStyle(
+                            context,
+                            color: AppColors.textInverse,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              Expanded(
+                key: const ValueKey('host-body'),
+                child: LayoutBuilder(
+                  builder: (_, box) => LiveSideDrag(
+                    commentsOpen: _commentsOpen,
+                    panelOpen: _panelOpen && !typing,
+                    onComments: (open) {
+                      if (!open) FocusScope.of(context).unfocus();
+                      setState(() => _commentsOpen = open);
+                    },
+                    onPanel: _setPanel,
+                    padding: AppSpacing.sm,
+                    bottom: 56,
+                    chatWidth: typing
+                        ? box.maxWidth + AppSpacing.sm
+                        : box.maxWidth - 48,
+                    panel: (_) => _management(state),
+                    body: (slide, showActions) => Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (state.pinnedProduct case final product?
+                                  when !typing)
+                                Flexible(
+                                  child: SingleChildScrollView(
+                                    child: LiveGlass(
+                                      child: ListTile(
+                                        onTap: _manage,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: AppSpacing.sm,
+                                            ),
+                                        leading: LiveProductPhoto(
+                                          product.imageUrl,
+                                          size: 40,
+                                        ),
+                                        title: Text(
+                                          product.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(
+                                                color: AppColors.textInverse,
+                                              ),
+                                        ),
+                                        subtitle: LivePrice(
+                                          product,
+                                          normal: false,
+                                        ),
+                                        trailing: const Icon(
+                                          Icons.push_pin,
+                                          color: AppColors.primaryOnDark,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              SizedBox(
+                                key: const ValueKey('host-chat'),
+                                height: typing ? height - 80 : height * .36,
+                                child: slide(
+                                  LiveHostChat(
+                                    comments: state.comments,
+                                    pinned: state.pinnedComment,
+                                    canComment:
+                                        owner &&
+                                        connected &&
+                                        state.canInteract &&
+                                        !state.muted,
+                                    send: _send,
+                                    moderate: (comment) {
+                                      if (owner) unawaited(_moderate(comment));
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (!typing) ...[
+                          const SizedBox(width: AppSpacing.sm),
+                          Visibility(
+                            visible: showActions,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: SingleChildScrollView(
+                              reverse: true,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: AppSpacing.xs,
+                                children: [
+                                  LiveHostControl(
+                                    Icons.cameraswitch_outlined,
+                                    'Cambiar cámara',
+                                    owner ? publisher.switchCamera : null,
+                                  ),
+                                  if (owner && publisher.canFilter)
+                                    LiveHostFilterControl(publisher),
+                                  LiveHostControl(
+                                    Icons.flip_outlined,
+                                    'Espejo de cámara',
+                                    () => setState(() => _mirror = !_mirror),
+                                    selected: _mirror,
+                                  ),
+                                  LiveHostControl(
+                                    publisher.isMicOn
+                                        ? Icons.mic_none
+                                        : Icons.mic_off_outlined,
+                                    publisher.isMicOn
+                                        ? 'Micrófono'
+                                        : 'Mic. apagado',
+                                    owner ? publisher.toggleMic : null,
+                                    selected: !publisher.isMicOn,
+                                  ),
+                                  LiveHostControl(
+                                    Icons.favorite_border,
+                                    'Lluvia de corazones',
+                                    () => setState(() => _localHearts += 12),
+                                  ),
+                                  LiveHostControl(
+                                    Icons.inventory_2_outlined,
+                                    'Productos',
+                                    _manage,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_panel)
-                      SizedBox(
-                        width: right,
-                        child: LiveHostManage(
-                          id: widget.id,
-                          showGifts: _gifts,
-                          onTab: (gifts) => setState(() => _gifts = gifts),
-                          close: () => setState(() => _panel = false),
-                          product: product,
-                          editCatalog: owner && state.detail != null && !_pinning
-                              ? () => _editCatalog(state)
-                              : null,
-                          changeProduct: owner && state.catalog.isNotEmpty
-                              ? () => _choose(state.catalog)
-                              : null,
-                          pin: owner && product != null && !_pinning
-                              ? () => _pin(product)
-                              : null,
-                          gifts: _room.recentGifts,
-                          topLikers: state.topLikers,
-                          topLikersVisible: state.topLikersVisible,
-                          onTopLikersVisibility: owner && connected
-                              ? _room.setTopLikersVisible
-                              : null,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        LiveHostControl(
-                          publisher.isMicOn
-                              ? Icons.mic_none
-                              : Icons.mic_off_outlined,
-                          publisher.isMicOn ? 'Micrófono' : 'Mic. apagado',
-                          owner ? publisher.toggleMic : null,
-                          selected: !publisher.isMicOn,
-                        ),
-                        LiveHostControl(
-                          Icons.cameraswitch_outlined,
-                          'Cambiar cámara',
-                          owner ? publisher.switchCamera : null,
-                        ),
-                        if (owner && publisher.canFilter)
-                          LiveHostFilterControl(publisher),
-                        LiveHostControl(
-                          Icons.inventory_2_outlined,
-                          'Producto',
-                          () => setState(() {
-                            _panel = true;
-                            _gifts = false;
-                          }),
-                        ),
-                        LiveHostControl(
-                          Icons.auto_awesome_outlined,
-                          'Efectos',
-                          _effects,
-                        ),
                       ],
                     ),
                   ),
-                  SizedBox(
-                    width: right,
-                    child: FilledButton.icon(
-                      onPressed: owner && !_ending ? _end : null,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: AppColors.textInverse,
-                      ),
-                      icon: const Icon(Icons.videocam_off_outlined),
-                      label: Text(_ending ? 'Finalizando…' : 'Finalizar live'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),

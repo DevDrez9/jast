@@ -49,7 +49,9 @@ class LivePrepareScreen extends ConsumerWidget {
                 );
               }
               final preview = _PreLive(key: ValueKey(live.id), live: live);
-              return live.status == 'LIVE' ? preview : SellerLiveGate(child: preview);
+              return live.status == 'LIVE'
+                  ? preview
+                  : SellerLiveGate(child: preview);
             },
           ),
     ),
@@ -134,7 +136,7 @@ class _PreLiveState extends ConsumerState<_PreLive> {
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.lg),
             child: AspectRatio(
-              aspectRatio: 16 / 9,
+              aspectRatio: 9 / 16,
               child: ListenableBuilder(
                 listenable: Listenable.merge([_preview, publisher]),
                 builder: (_, _) => switch (publisher?.track ?? _preview.track) {

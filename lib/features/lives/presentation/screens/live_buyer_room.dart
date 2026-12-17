@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,6 +36,29 @@ import '../widgets/live_product_sheet.dart';
 import '../widgets/live_room_header.dart';
 import '../widgets/live_room_status.dart';
 import '../widgets/live_video_view.dart';
+
+final buyerLowRamProvider = FutureProvider<bool>((ref) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+  try {
+    final info = await DeviceInfoPlugin().androidInfo;
+    return info.isLowRamDevice ||
+        info.physicalRamSize < 3800 ||
+        info.version.sdkInt < 28;
+  } catch (_) {
+    return true;
+  }
+});
+
+class BuyerLiveSurface extends ConsumerWidget {
+  const BuyerLiveSurface({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => BuyerLiveStyle(
+    lowRam: ref.watch(buyerLowRamProvider).value ?? true,
+    child: child,
+  );
+}
 
 class LiveBuyerRoom extends ConsumerStatefulWidget {
   const LiveBuyerRoom({
@@ -258,11 +282,15 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
       if (buy && item.sizes.isEmpty) {
         var details = ref.read(productByIdProvider(item.productId));
         if (!AppFeatures.paymentsEnabled && AppEnv.useApi) {
-          details = await ref.read(productDetailProvider(item.productId).future);
+          details = await ref.read(
+            productDetailProvider(item.productId).future,
+          );
           if (!mounted) return;
         }
         if (details?.requiresSize != true &&
-            (AppFeatures.paymentsEnabled || !AppEnv.useApi || details != null)) {
+            (AppFeatures.paymentsEnabled ||
+                !AppEnv.useApi ||
+                details != null)) {
           request = livePurchase(live, item, details);
         }
       }
@@ -284,9 +312,9 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     } catch (error) {
       if (AppFeatures.paymentsEnabled) rethrow;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(apiErrorText(error))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(apiErrorText(error))));
       }
     } finally {
       _openingProduct = false;
@@ -329,9 +357,9 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     final messenger = ScaffoldMessenger.of(context);
     final chatId = result.id;
     if (chatId == null) {
-      messenger.showSnackBar(SnackBar(
-        content: Text(result.error ?? 'No se pudo abrir el chat'),
-      ));
+      messenger.showSnackBar(
+        SnackBar(content: Text(result.error ?? 'No se pudo abrir el chat')),
+      );
       return;
     }
     final current = _availableProduct(request);
@@ -412,7 +440,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     final tapOrigins = _tapOrigins;
     _tapOrigins = {};
 
-    return DefaultTextStyle.merge(
+    final content = DefaultTextStyle.merge(
       style: Theme.of(
         context,
       ).textTheme.bodySmall?.copyWith(color: AppColors.textInverse),
@@ -422,10 +450,17 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
           fit: StackFit.expand,
           children: [
             LiveKeepAwake(active: !terminal && !error),
-            if (room.detail != null)
-              LiveVideoView(liveId: widget.id)
-            else
-              AppNetworkImage(url: live?.coverUrl),
+            RepaintBoundary(
+              child: room.detail != null
+                  ? LiveVideoView(
+                      liveId: widget.id,
+                      previewUrl: widget.preview?.coverUrl,
+                    )
+                  : AppNetworkImage(
+                      url: live?.coverUrl,
+                      cacheWidth: liveCoverWidth(context),
+                    ),
+            ),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
@@ -438,8 +473,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   sideInset,
-                  AppSpacing.sm +
-                      (!showRoom && tabs != null ? LiveRoomHeader.height : 0),
+                  tabs == null ? AppSpacing.sm : LiveRoomHeader.tabsHeight,
                   sideInset,
                   AppSpacing.sm,
                 ),
@@ -487,22 +521,31 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                     : LiveBuyerOverlay(
                         key: ValueKey('overlay-${live.id}'),
                         live: live,
-                        room: room,
+                        onStoreTap: () => widget.inPortrait<void>(() async {
+                          if (!mounted) return;
+                          final id = Uri.encodeComponent(live.store.id);
+                          await context.push<void>('/store-profile/$id');
+                        }),
+                        room: room.buyerView,
                         text: _text,
                         showHint: widget.showHint,
-                        tabs: tabs,
                         likes: _localLikes,
                         tapOrigins: tapOrigins,
                         likesCount: max(
-                          room.detail == null ? live.likesCount : room.likesCount,
+                          room.detail == null
+                              ? live.likesCount
+                              : room.likesCount,
                           _optimisticLikes,
                         ),
                         exit: widget.exit,
                         report: _report,
-                        reportLive: () => showReportSheet(context, ref,
-                            entityType: SupportEntityType.live,
-                            relatedEntityId: live.id,
-                            login: _login),
+                        reportLive: () => showReportSheet(
+                          context,
+                          ref,
+                          entityType: SupportEntityType.live,
+                          relatedEntityId: live.id,
+                          login: _login,
+                        ),
                         share: _share,
                         like: _like,
                         send: _sendComment,
@@ -517,21 +560,21 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                       ),
               ),
             ),
-            if (!showRoom && tabs != null)
+            if (tabs != null)
               SafeArea(
                 bottom: false,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(width: 200, child: tabs),
-                ),
+                child: Align(alignment: Alignment.topCenter, child: tabs),
               ),
             if (_toast case final toast?)
               SafeArea(
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Padding(
-                    padding: const EdgeInsets.only(
-                      top: AppSpacing.xl + LiveRoomHeader.height,
+                    padding: EdgeInsets.only(
+                      top:
+                          AppSpacing.xl +
+                          kMinInteractiveDimension +
+                          (tabs == null ? 0 : LiveRoomHeader.tabsHeight),
                     ),
                     child: IgnorePointer(
                       child: LiveGlass(
@@ -551,5 +594,6 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
         ),
       ),
     );
+    return BuyerLiveSurface(child: content);
   }
 }

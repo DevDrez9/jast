@@ -223,7 +223,7 @@ void main() {
     expect(days, {4});
   });
 
-  testWidgets('El evento de stock muestra Reservado y desactiva ¡Mío!', (tester) async {
+  testWidgets('El evento de stock muestra Reservado y desactiva Comprar', (tester) async {
     final live = MockSeeds.lives.first;
     final provider = liveRoomProvider(live.id);
     final container = ProviderContainer();
@@ -243,7 +243,7 @@ void main() {
     controller.applyProductStock(event);
     await tester.pump();
     expect(find.text('Reservado'), findsOneWidget);
-    final buy = tester.widget<LiveButton>(find.widgetWithText(LiveButton, '¡Mío!'));
+    final buy = tester.widget<LiveButton>(find.widgetWithText(LiveButton, 'Comprar'));
     expect(buy.onPressed, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();

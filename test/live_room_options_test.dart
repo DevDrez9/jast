@@ -58,8 +58,8 @@ void main() {
     });
   }
 
-  test('el espectador desactiva adaptive stream y conserva dynacast', () {
-    expect(liveViewerRoomOptions.adaptiveStream, isFalse);
+  test('el espectador activa adaptive stream y conserva dynacast', () {
+    expect(liveViewerRoomOptions.adaptiveStream, isTrue);
     expect(liveViewerRoomOptions.dynacast, isTrue);
   });
 }

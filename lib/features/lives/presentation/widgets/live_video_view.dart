@@ -2,23 +2,32 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// LiveKit accepts an initialized WebRTC renderer for first-frame events.
+// ignore: depend_on_referenced_packages
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import '../../../../core/config/app_env.dart';
-import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../application/live_publisher_controller.dart';
 import '../../application/live_room_controller.dart';
-import '../../application/live_room_options.dart';
+
+int liveCoverWidth(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context))
+        .ceil()
+        .clamp(1, 720)
+        .toInt();
 
 class LiveVideoView extends ConsumerWidget {
   const LiveVideoView({
     super.key,
     required this.liveId,
     this.flipCamera = false,
+    this.previewUrl,
   });
   final String liveId;
   final bool flipCamera;
+  final String? previewUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,7 +44,10 @@ class LiveVideoView extends ConsumerWidget {
         ),
       ),
     );
-    final cover = _LiveCover(url: video.coverUrl);
+    final cover = _LiveCover(
+      url: video.coverUrl?.isNotEmpty == true ? video.coverUrl : previewUrl,
+      viewer: !video.isOwner,
+    );
     if (AppEnv.useMock) {
       return video.ended ? cover : _MovingLiveCover(child: cover);
     }
@@ -79,118 +91,114 @@ class LiveVideoView extends ConsumerWidget {
         },
       );
     }
-    return _LiveViewer(media: video.media!, fallback: fallback);
+    final controller = ref.read(liveRoomProvider(liveId).notifier);
+    final session = controller.viewerSession;
+    if (session == null) return fallback;
+    return ValueListenableBuilder<VideoTrack?>(
+      valueListenable: session.track,
+      builder: (_, track, _) => track == null
+          ? fallback
+          : _ViewerTrack(
+              key: ObjectKey(track),
+              track: track,
+              fallback: fallback,
+              onFirstFrame: () {
+                if (identical(session, controller.viewerSession)) {
+                  controller.videoStarted();
+                }
+              },
+            ),
+    );
   }
 }
 
 Widget _renderer(VideoTrack track) =>
     VideoTrackRenderer(track, key: ObjectKey(track), fit: VideoViewFit.cover);
 
-class _LiveViewer extends StatefulWidget {
-  const _LiveViewer({required this.media, required this.fallback});
-  final MediaTokenDto media;
+class _ViewerTrack extends StatefulWidget {
+  const _ViewerTrack({
+    super.key,
+    required this.track,
+    required this.fallback,
+    required this.onFirstFrame,
+  });
+  final VideoTrack track;
   final Widget fallback;
+  final VoidCallback onFirstFrame;
 
   @override
-  State<_LiveViewer> createState() => _LiveViewerState();
+  State<_ViewerTrack> createState() => _ViewerTrackState();
 }
 
-class _LiveViewerState extends State<_LiveViewer> {
-  Room? _room;
-  VideoTrack? _track;
-  Future<void> _work = Future.value();
-  int _revision = 0;
+class _ViewerTrackState extends State<_ViewerTrack> {
+  final _renderer = rtc.RTCVideoRenderer();
+  bool _ready = false;
+  bool _attached = false;
+  bool _started = false;
+  bool _hideCover = false;
 
   @override
   void initState() {
     super.initState();
-    _connect();
-  }
-
-  @override
-  void didUpdateWidget(covariant _LiveViewer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.media.url != widget.media.url ||
-        oldWidget.media.token != widget.media.token) {
-      _track = null;
-      _connect();
-    }
-  }
-
-  void _connect() {
-    final media = widget.media;
-    final revision = ++_revision;
-    _work = _work.then((_) async {
-      try {
-        await _close();
-        final url = media.url;
-        if (!mounted ||
-            revision != _revision ||
-            url == null ||
-            url.isEmpty ||
-            media.token.isEmpty) {
-          return;
-        }
-        final room = _room = Room(roomOptions: liveViewerRoomOptions);
-        room.addListener(_syncTrack);
-        await room.connect(url, media.token);
-        if (mounted && revision == _revision) _syncTrack();
-      } catch (_) {
-        if (mounted && revision == _revision) setState(() => _track = null);
-        await _close().catchError((Object _) {});
-      }
-    });
-  }
-
-  void _syncTrack() {
-    final room = _room;
-    if (!mounted || room == null) return;
-    final publication = room.connectionState == ConnectionState.connected
-        ? room.remoteParticipants.values
-              .expand((participant) => participant.videoTrackPublications)
-              .where(
-                (publication) =>
-                    !publication.muted && publication.track is VideoTrack,
-              )
-              .firstOrNull
-        : null;
-    final track = publication?.track as VideoTrack?;
-    if (identical(track, _track)) return;
-    setState(() => _track = track);
-    if (publication != null) {
-      unawaited(publication.setVideoQuality(VideoQuality.HIGH));
-    }
-  }
-
-  Future<void> _close() async {
-    final room = _room;
-    _room = null;
-    if (room == null) return;
-    room.removeListener(_syncTrack);
-    try {
-      await room.disconnect();
-    } finally {
-      await room.dispose();
-    }
+    unawaited(_initialize());
   }
 
   @override
   void dispose() {
-    _revision++;
-    _room?.removeListener(_syncTrack);
-    unawaited(_work.whenComplete(_close).catchError((Object _) {}));
+    _renderer.onFirstFrameRendered = null;
+    if (_ready && !_attached) unawaited(_renderer.dispose());
     super.dispose();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await _renderer.initialize();
+    } catch (_) {
+      return;
+    }
+    if (!mounted) {
+      await _renderer.dispose();
+      return;
+    }
+    _renderer.onFirstFrameRendered = () {
+      if (!mounted || _started) return;
+      setState(() => _started = true);
+      widget.onFirstFrame();
+    };
+    setState(() => _ready = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final track = _track;
-    return track == null ? widget.fallback : _renderer(track);
+    // VideoTrackRenderer owns the initialized renderer from here.
+    _attached = _ready;
+    if (!_ready) return widget.fallback;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        VideoTrackRenderer(
+          widget.track,
+          cachedRenderer: _renderer,
+          renderMode: VideoRenderMode.texture,
+          fit: VideoViewFit.cover,
+        ),
+        if (!_hideCover)
+          AnimatedOpacity(
+            opacity: _started ? 0 : 1,
+            duration: AppMotion.reduced(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            onEnd: () => setState(() => _hideCover = true),
+            child: widget.fallback,
+          ),
+      ],
+    );
   }
 }
 
 class _LiveCover extends StatelessWidget {
-  const _LiveCover({required this.url});
+  const _LiveCover({required this.url, required this.viewer});
+  final bool viewer;
   final String? url;
 
   @override
@@ -203,6 +211,7 @@ class _LiveCover extends StatelessWidget {
     return SizedBox.expand(
       child: Image.network(
         image,
+        cacheWidth: viewer ? liveCoverWidth(context) : null,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => background,
       ),

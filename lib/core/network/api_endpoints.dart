@@ -133,6 +133,7 @@ abstract final class ApiEndpoints {
   static const storesGetEarnings = ApiEndpoint(HttpMethod.get, '/stores/me/earnings');
   /// GET /stores/top-rated — Ranking de tiendas mejor calificadas (por ciudad o nacional)
   static const storesGetTopRatedStores = ApiEndpoint(HttpMethod.get, '/stores/top-rated', requiresAuth: false);
+  static const storesSearchStores = ApiEndpoint(HttpMethod.get, '/stores/search', requiresAuth: false);
   /// PATCH /stores/bank-details — Configurar / actualizar mi cuenta bancaria
   static const storesUpdateBankDetails = ApiEndpoint(HttpMethod.patch, '/stores/bank-details');
   /// GET /stores/bank-details — Ver mi cuenta bancaria (enmascarada)

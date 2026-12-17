@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -8,8 +9,15 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../../domain/live_room_event.dart';
 import 'live_glass.dart';
 
+Color liveCommentNameColor(String userId) {
+  final sum = userId.codeUnits.fold<int>(0, (sum, unit) => sum + unit);
+  return AppColors.liveCommentNames[sum % AppColors.liveCommentNames.length];
+}
+
 class LiveComments extends StatefulWidget {
-  const LiveComments(this.comments, {super.key, this.pinned});
+  const LiveComments(this.comments, {super.key, this.pinned, this.onStoreTap});
+
+  final VoidCallback? onStoreTap;
 
   final List<LiveComment> comments;
   final LiveComment? pinned;
@@ -19,6 +27,7 @@ class LiveComments extends StatefulWidget {
 }
 
 class _LiveCommentsState extends State<LiveComments> {
+  final _storeTap = TapGestureRecognizer();
   final _scroll = ScrollController();
   late List<LiveComment> _visible = widget.comments;
   int _unread = 0;
@@ -62,6 +71,7 @@ class _LiveCommentsState extends State<LiveComments> {
 
   @override
   void dispose() {
+    _storeTap.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -145,7 +155,14 @@ class _LiveCommentsState extends State<LiveComments> {
               if (pinned)
                 const Icon(Icons.push_pin_outlined, size: 14)
               else
-                LiveAvatar(url: comment.avatarUrl, name: comment.name, size: 23),
+                GestureDetector(
+                  onTap: comment.isSeller ? widget.onStoreTap : null,
+                  child: LiveAvatar(
+                    url: comment.avatarUrl,
+                    name: comment.name,
+                    size: 23,
+                  ),
+                ),
               const SizedBox(width: AppSpacing.xs),
               Flexible(
                 child: Text.rich(
@@ -153,7 +170,16 @@ class _LiveCommentsState extends State<LiveComments> {
                     children: [
                       TextSpan(
                         text: '${comment.name}  ',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        recognizer:
+                            comment.isSeller && widget.onStoreTap != null
+                            ? (_storeTap..onTap = widget.onStoreTap)
+                            : null,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: comment.isSeller
+                              ? null
+                              : liveCommentNameColor(comment.userId),
+                        ),
                       ),
                       TextSpan(text: comment.text),
                     ],
@@ -198,6 +224,9 @@ class LiveAvatar extends StatelessWidget {
               url: url,
               width: size,
               height: size,
+              cacheWidth: BuyerLiveStyle.of(context) == null
+                  ? null
+                  : (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
               iconSize: size / 2,
             )
           : CircleAvatar(

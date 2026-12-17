@@ -21,6 +21,12 @@ import '../../core/utils/formatters.dart';
 import '../../core/utils/legal_links.dart';
 import '../../core/widgets/sell_on_jast.dart';
 import 'blocked_users_screen.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
+import '../../core/network/storage_repository.dart';
+import '../../core/error/app_exception.dart';
+import '../catalog/presentation/screens/store_banner_crop_screen.dart';
 
 /// Perfil: datos del usuario, modo (comprar / mi tienda / encargado /
 /// repartidor) y accesos por rol. Con «Modo pruebas» se ven todas las
@@ -78,14 +84,7 @@ class AccountScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpacing.margin),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: AppColors.primaryLight,
-                  child: Text(
-                    (user?.name.isNotEmpty ?? false) ? user!.name[0].toUpperCase() : '?',
-                    style: textTheme.headlineLarge?.copyWith(color: AppColors.primaryDark),
-                  ),
-                ),
+                _ProfilePhoto(user: user),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -104,6 +103,11 @@ class AccountScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (canSell)
+            TextButton(
+              onPressed: () => context.push('/store/profile'),
+              child: const Text('Cambiar logo de la tienda'),
+            ),
           if (AppFeatures.paymentsEnabled && user?.activeRole == AppRole.buyer)
             Padding(
               padding: const EdgeInsets.all(AppSpacing.margin),
@@ -376,3 +380,126 @@ class _Tile extends StatelessWidget {
 /// `2.5` → «2,5 %», `3` → «3 %» (antes se redondeaba 2,5 a «3 %»).
 String _percent(double v) =>
     '${v == v.truncateToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1).replaceAll('.', ',')} %';
+
+enum _PhotoAction { camera, gallery, remove }
+
+Uint8List _encodePhoto(Uint8List png) {
+  final image = img.decodePng(png)!;
+  final square = image.width == 512 && image.height == 512
+      ? image
+      : img.copyResize(image, width: 512, height: 512);
+  return img.encodeJpg(square, quality: 85);
+}
+
+class _ProfilePhoto extends ConsumerStatefulWidget {
+  const _ProfilePhoto({required this.user});
+  final AuthAuthenticated? user;
+
+  @override
+  ConsumerState<_ProfilePhoto> createState() => _ProfilePhotoState();
+}
+
+class _ProfilePhotoState extends ConsumerState<_ProfilePhoto> {
+  bool _busy = false;
+
+  Future<void> _change(bool hasPhoto) async {
+    final action = await showModalBottomSheet<_PhotoAction>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Elegir de la galería'),
+              onTap: () => Navigator.pop(sheet, _PhotoAction.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Tomar foto'),
+              onTap: () => Navigator.pop(sheet, _PhotoAction.camera),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Quitar foto'),
+                onTap: () => Navigator.pop(sheet, _PhotoAction.remove),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    setState(() => _busy = true);
+    try {
+      Uint8List? jpeg;
+      if (action != _PhotoAction.remove) {
+        final file = await pickPhoto(
+          source: action == _PhotoAction.camera ? ImageSource.camera : ImageSource.gallery,
+          maxHeight: 1600,
+        );
+        if (file == null || !mounted) return;
+        final bytes = await file.readAsBytes();
+        final image = await decodeImageFromList(bytes);
+        final ratio = image.width / image.height;
+        image.dispose();
+        if (!mounted) return;
+        final crop = await Navigator.of(context).push<Uint8List>(
+          MaterialPageRoute(
+            builder: (_) => StoreBannerCropScreen(bytes: bytes, imageRatio: ratio, profilePhoto: true),
+          ),
+        );
+        if (crop == null || !mounted) return;
+        jpeg = await compute(_encodePhoto, crop);
+      }
+      if (mounted) await ref.read(authProvider.notifier).updateProfilePhoto(jpeg);
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is AppException && error.statusCode == 429
+          ? 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.'
+          : 'No se pudo actualizar tu foto. Inténtalo de nuevo.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.user?.isSeller == true ? ref.watch(storeProfileProvider) : null;
+    final name = store?.storeName.trim() ?? widget.user?.name ?? '';
+    final url = (store == null ? widget.user?.profilePictureUrl : store.logoUrl)?.trim() ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            CircleAvatar(
+              radius: 28,
+              backgroundColor: AppColors.primaryLight,
+              foregroundImage: url.isEmpty ? null : NetworkImage(url),
+              onForegroundImageError: url.isEmpty ? null : (_, _) {},
+              child: Text(
+                name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+                style: Theme.of(context).textTheme.headlineLarge?.copyWith(color: AppColors.primaryDark),
+              ),
+            ),
+            if (_busy)
+              const Positioned.fill(
+                child: CircleAvatar(
+                  backgroundColor: AppColors.scrimLight,
+                  child: CircularProgressIndicator(semanticsLabel: 'Actualizando foto'),
+                ),
+              ),
+          ],
+        ),
+        if (widget.user != null && store == null && AppEnv.useApi)
+          TextButton(
+            onPressed: _busy ? null : () => _change(url.isNotEmpty),
+            child: const Text('Cambiar foto'),
+          ),
+      ],
+    );
+  }
+}

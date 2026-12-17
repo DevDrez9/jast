@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_enums.dart';
 import '../../../core/constants/enum_codec.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api/stores_api.dart';
 import '../../../core/network/json_utils.dart';
 import '../presentation/models/catalog_models.dart';
 import 'catalog_mappers.dart';
@@ -17,9 +18,21 @@ class StoreRepository {
   /// GET /stores/:sellerId (público): perfil con rating y productos activos.
   Future<SellerData> publicStore(String sellerId) async => sellerFromPublicStore(asJson(await _api.get('/stores/$sellerId')));
 
-  /// GET /stores/top-rated?city= (KYC aprobado y ≥ 3 reseñas). `city` es obligatorio.
-  Future<List<SellerData>> topRated({required String city, BolivianDepartment? department, int limit = 10}) async => [
-        for (final s in asJsonList(await _api.get('/stores/top-rated', query: {'city': city, 'department': department?.api, 'limit': limit})))
+  Future<({List<SellerData> data, String? nextCursor})> searchStores({
+    required String q,
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final page = await StoresApi(_api).searchStores(q: q, limit: limit, cursor: cursor);
+    return (
+      data: [for (final store in page.data) sellerFromTopRated(store.toJson())],
+      nextCursor: page.nextCursor,
+    );
+  }
+
+  /// Sin ciudad, el ranking abarca toda Bolivia.
+  Future<List<SellerData>> topRated({String? city, BolivianDepartment? department, int limit = 10}) async => [
+        for (final s in asJsonList(await _api.get('/stores/top-rated', query: {if (city != null) 'city': city, 'department': department?.api, 'limit': limit})))
           sellerFromTopRated(s),
       ];
 

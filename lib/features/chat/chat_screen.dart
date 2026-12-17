@@ -10,6 +10,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
+import 'chat_avatar.dart';
 import 'domain/models/chat_session_model.dart';
 import '../../core/widgets/app_drawer.dart';
 
@@ -127,16 +128,16 @@ class _SellerChatList extends ConsumerWidget {
         indent: 80,
       ),
       itemBuilder: (context, index) {
-        return _ChatTile(chat: chats[index]);
+        return ChatTile(chat: chats[index]);
       },
     );
   }
 }
 
-class _ChatTile extends StatelessWidget {
+class ChatTile extends StatelessWidget {
   final ChatSessionModel chat;
 
-  const _ChatTile({required this.chat});
+  const ChatTile({super.key, required this.chat});
 
   @override
   Widget build(BuildContext context) {
@@ -150,18 +151,7 @@ class _ChatTile extends StatelessWidget {
           horizontal: AppSpacing.md,
           vertical: AppSpacing.sm,
         ),
-        leading: CircleAvatar(
-          radius: 28,
-          backgroundColor: AppColors.primary, // Mock color
-          child: Text(
-            chat.counterpartName.isNotEmpty ? chat.counterpartName.substring(0, 1).toUpperCase() : '?',
-            style: const TextStyle(
-              color: AppColors.surface,
-              fontWeight: FontWeight.bold,
-              fontSize: 20,
-            ),
-          ),
-        ),
+        leading: ChatAvatar(name: chat.counterpartName, url: chat.counterpartAvatarUrl, radius: 28),
         title: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [

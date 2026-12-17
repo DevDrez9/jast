@@ -46,7 +46,7 @@ private enum LiveCameraFilters {
       }
       if let processor = processors.object(forKey: track) {
         processor.setFilter(filter)
-      } else if filter != .normal {
+      } else {
         let processor = LiveCameraFilterProcessor(filter)
         track.addProcessing(processor)
         processors.setObject(processor, forKey: track)
@@ -76,7 +76,14 @@ private final class LiveCameraFilterProcessor: NSObject, ExternalVideoProcessing
     lock.unlock()
   }
 
-  func onFrame(_ frame: RTCVideoFrame) -> RTCVideoFrame {
+  func onFrame(_ inputFrame: RTCVideoFrame) -> RTCVideoFrame {
+    // WebRTC follows UIDevice even when Flutter locks the interface. Keep
+    // portrait-up metadata without rotating or resampling the camera buffer.
+    let degrees = inputFrame.buffer.width > inputFrame.buffer.height ? 90 : 0
+    let rotation = RTCVideoRotation(rawValue: degrees) ?? inputFrame.rotation
+    let frame = inputFrame.rotation == rotation ? inputFrame : RTCVideoFrame(
+      buffer: inputFrame.buffer, rotation: rotation, timeStampNs: inputFrame.timeStampNs
+    )
     lock.lock()
     let effect = filter
     lock.unlock()

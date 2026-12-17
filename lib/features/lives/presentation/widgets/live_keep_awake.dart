@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,7 +34,7 @@ class _LiveWakelock {
       } on MissingPluginException {
         // The platform may not implement screen wakelock.
       } on PlatformException catch (error) {
-        debugPrint('Live screen wakelock: ${error.code}');
+        if (kDebugMode) debugPrint('Live screen wakelock: ${error.code}');
       }
     });
   }

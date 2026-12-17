@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
 import 'package:jota_store/core/storage/storage_provider.dart';
+import 'package:jota_store/core/theme/app_spacing.dart';
 import 'package:jota_store/features/lives/application/live_room_controller.dart';
 import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/domain/live_room_state.dart';
@@ -16,6 +18,7 @@ import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_effects.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_keep_awake.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_like_icon.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _BuyerAuth extends AuthNotifier {
@@ -31,10 +34,27 @@ class _BuyerRoom extends LiveRoomController {
   _BuyerRoom(Ref ref, String id)
     : super(ref, id, Completer<LiveDetailDto>().future, (_) {}) {
     state = initialLiveRoomState.copyWith(
+      chatReady: true,
+      extrasReady: false,
+      catalog: [
+        LiveProductDto(
+          productId: 'p',
+          sizes: const [],
+          title: 'Polera fijada',
+          price: 100,
+          currentPrice: 75,
+          stockAvailable: 3,
+          purchasable: true,
+          pinned: true,
+          sortOrder: 0,
+        ),
+      ],
       canInteract: true,
       connection: LiveConnection.connected,
     );
   }
+
+  void revealCatalog() => state = state.copyWith(extrasReady: true);
 
   int sent = 0;
 
@@ -45,7 +65,98 @@ class _BuyerRoom extends LiveRoomController {
 }
 
 void main() {
-  for (final size in [const Size(390, 780), const Size(932, 430)]) {
+  testWidgets('stable name colors by user', (tester) async {
+    LiveComment comment(String id, String userId) => (
+      id: id,
+      userId: userId,
+      name: id,
+      avatarUrl: null,
+      isSeller: false,
+      text: 'hola',
+      at: null,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveComments([
+            comment('uno', 'a'),
+            comment('dos', 'b'),
+            comment('tres', 'a'),
+          ]),
+        ),
+      ),
+    );
+    Color? color(String name) {
+      final text = tester.widget<Text>(find.text('$name  hola'));
+      final span = text.textSpan! as TextSpan;
+      return span.children!.first.style!.color;
+    }
+
+    expect(color('uno'), liveCommentNameColor('a'));
+    expect(color('dos'), liveCommentNameColor('b'));
+    expect(color('dos'), isNot(color('uno')));
+    expect(color('tres'), color('uno'));
+  });
+
+  testWidgets('store header pushes public profile and returns to live', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
+    final prefs = await SharedPreferences.getInstance();
+    final live = MockSeeds.lives.firstWhere((live) => live.status == 'LIVE');
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: LiveBuyerRoom(
+              id: live.id,
+              preview: live,
+              showHint: false,
+              exit: () {},
+              checkout: (_) async {},
+              inPortrait: <T>(Future<T> Function() action) => action(),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/store-profile/:id',
+          builder: (_, state) =>
+              Scaffold(body: Text(state.pathParameters['id']!)),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_BuyerAuth.new),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          liveRoomProvider(
+            live.id,
+          ).overrideWith((ref) => _BuyerRoom(ref, live.id)),
+          liveWakelockToggleProvider.overrideWithValue((_) async {}),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text(live.store.storeName).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(live.store.id), findsOneWidget);
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LiveBuyerRoom), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final size in [
+    const Size(360, 640),
+    const Size(360, 780),
+    const Size(430, 932),
+  ]) {
     testWidgets('empty video taps send individual likes at $size', (
       tester,
     ) async {
@@ -96,8 +207,27 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(wakeChanges, [true]);
+      expect(find.text('Polera fijada'), findsNothing);
+      room.revealCatalog();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
-      final tap = Offset(size.width * .46, size.height > 500 ? 240 : 130);
+      expect(find.text('Polera fijada'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('Polera fijada')).dy,
+        lessThan(tester.getTopLeft(find.byType(LiveComments)).dy),
+      );
+      expect(tester.takeException(), isNull);
+      final header = find.byType(LiveRoomHeader);
+      expect(tester.getTopLeft(header).dy, AppSpacing.sm);
+      expect(
+        find.descendant(of: header, matching: find.text('EN VIVO')),
+        findsOneWidget,
+      );
+      final tap = Offset(
+        size.width * .46,
+        tester.getBottomLeft(header).dy + 24,
+      );
       await tester.tapAt(tap);
       await tester.tapAt(tap + const Offset(24, 0));
       await tester.pump();
@@ -129,7 +259,7 @@ void main() {
       await tester.pump();
       expect(wakeChanges, [true, false, true]);
 
-      if (size.width > size.height) {
+      if (size.width == 430) {
         room.markEnded();
         await tester.pump();
         expect(wakeChanges, [true, false, true, false]);
