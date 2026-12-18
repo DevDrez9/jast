@@ -1,3 +1,4 @@
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,10 +7,25 @@ import 'package:jota_store/core/v4/v4_providers.dart';
 import 'package:jota_store/features/identity/identity_screen.dart';
 
 void main() {
+  testWidgets('sin requisito ni un enlace directo inicia Didit', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        AppFeatures.sellerIdentityRequired.overrideWithValue(false),
+        myVerificationsProvider.overrideWith((ref) async => fail('No debe consultar identidad')),
+      ],
+      child: const MaterialApp(home: IdentityScreen(fromStoreSetup: true)),
+    ));
+    await tester.pump();
+    expect(find.text('Verifica tu identidad'), findsNothing);
+    expect(find.text('Verificar con Didit'), findsNothing);
+    expect(find.text('Volver al inicio'), findsOneWidget);
+  });
+
   testWidgets('seller starts Didit with consent and an optional CI', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          AppFeatures.sellerIdentityRequired.overrideWithValue(true),
           myVerificationsProvider.overrideWith((ref) async => <IdentityVerificationDto>[]),
         ],
         child: const MaterialApp(home: IdentityScreen()),
@@ -39,7 +55,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            myVerificationsProvider.overrideWith((ref) async {
+            AppFeatures.sellerIdentityRequired.overrideWithValue(true),
+          myVerificationsProvider.overrideWith((ref) async {
               requests++;
               return [
                 IdentityVerificationDto.fromJson({

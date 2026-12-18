@@ -153,6 +153,7 @@ class ChatSessionCountsDto {
 
 class ChatSessionEntity {
   final bool isNew;
+  final bool archived;
   final SaleOfferDto? activeOffer;
   const ChatSessionEntity({
     required this.id,
@@ -170,6 +171,7 @@ class ChatSessionEntity {
     this.buyerLastReadAt,
     this.storeLastReadAt,
     this.isNew = false,
+    this.archived = false,
     this.activeOffer,
   });
 
@@ -189,6 +191,7 @@ class ChatSessionEntity {
         buyerLastReadAt: asDate(json['buyerLastReadAt']),
         storeLastReadAt: asDate(json['storeLastReadAt']),
         isNew: asBool(json['isNew']),
+        archived: asBool(json['archived']),
         activeOffer: json['activeOffer'] is Map ? SaleOfferDto.fromJson(asJson(json['activeOffer'])) : null,
       );
 
@@ -236,12 +239,14 @@ class ChatSessionEntity {
         'buyerLastReadAt': _dateOut(buyerLastReadAt),
         'storeLastReadAt': _dateOut(storeLastReadAt),
         'isNew': isNew,
+        'archived': archived,
         if (activeOffer != null) 'activeOffer': activeOffer!.toJson(),
       };
 }
 
 class ChatSessionListItemDto {
   final bool isNew;
+  final bool archived;
   final SaleOfferDto? activeOffer;
   const ChatSessionListItemDto({
     required this.id,
@@ -259,6 +264,7 @@ class ChatSessionListItemDto {
     this.buyerLastReadAt,
     this.storeLastReadAt,
     this.isNew = false,
+    this.archived = false,
     this.activeOffer,
     required this.product,
     required this.buyer,
@@ -285,6 +291,7 @@ class ChatSessionListItemDto {
         buyerLastReadAt: asDate(json['buyerLastReadAt']),
         storeLastReadAt: asDate(json['storeLastReadAt']),
         isNew: asBool(json['isNew']),
+        archived: asBool(json['archived']),
         activeOffer: json['activeOffer'] is Map ? SaleOfferDto.fromJson(asJson(json['activeOffer'])) : null,
         product: ChatProductDto.fromJson(asJson(json['product'])),
         buyer: ChatBuyerDto.fromJson(asJson(json['buyer'])),
@@ -351,6 +358,7 @@ class ChatSessionListItemDto {
         'buyerLastReadAt': _dateOut(buyerLastReadAt),
         'storeLastReadAt': _dateOut(storeLastReadAt),
         'isNew': isNew,
+        'archived': archived,
         if (activeOffer != null) 'activeOffer': activeOffer!.toJson(),
         'product': product.toJson(),
         'buyer': buyer.toJson(),

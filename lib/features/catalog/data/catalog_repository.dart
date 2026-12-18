@@ -45,6 +45,7 @@ class CatalogRepository {
   /// o por `cursor` (id del último recibido, scroll infinito).
   Future<ProductPage> search({
     String? q,
+    String? audience,
     String? categoryId,
     String? subcategoryId,
     String? sellerId,
@@ -57,6 +58,7 @@ class CatalogRepository {
   }) async {
     final data = asJson(await _api.get('/products', query: {
       'q': q,
+      if (audience != null) 'audience': audience,
       'categoryId': categoryId,
       'subcategoryId': subcategoryId,
       'sellerId': sellerId,
@@ -95,10 +97,11 @@ class CatalogRepository {
   /// PATCH /products/:id (solo campos editables).
   /// [clearCostPrice]: el dueño borró el valor de compra (`costPrice: null`).
   /// Cambiarlo no altera las ventas ya hechas.
-  Future<Product> update(Product p, {bool clearCostPrice = false}) async => productFromJson(
+  Future<Product> update(Product p, {bool clearCostPrice = false, bool clearAudience = false}) async => productFromJson(
       asJson(await _api.patch('/products/${p.id}', data: productToJson(
         p,
         clearCostPrice: clearCostPrice,
+        clearAudience: clearAudience,
         clearChatGreeting: p.chatGreeting == null,
         clearMeasurements: p.measurements == null,
       ))));

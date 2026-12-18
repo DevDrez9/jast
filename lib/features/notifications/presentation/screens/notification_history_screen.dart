@@ -142,6 +142,9 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
     final chat = RegExp(r'^/chat/(?!conversation/)([^/?]+)$').firstMatch(route);
     if (chat != null) route = '/chat/conversation/${chat.group(1)}';
     route = appRouteForLink(route);
+    final uri = Uri.tryParse(route);
+    if (uri == null || sellerIdentityRedirect(uri,
+        requiredForSeller: ref.read(AppFeatures.sellerIdentityRequired)) != null) return;
     context.push(route);
   }
 
@@ -150,6 +153,7 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
     final all = ref.watch(notificationsProvider);
     final unread = ref.watch(unreadNotificationsProvider);
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
+    final identityRequired = ref.watch(AppFeatures.sellerIdentityRequired);
     final filters = [
       for (final filter in _Filter.values)
         if ((filter != _Filter.orders || deliveryEnabled) &&
@@ -161,7 +165,9 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
       if (!deliveryEnabled &&
           (n.type == NotificationType.logistics || n.type == NotificationType.delivery)) return false;
       if (n.link != null) {
-        final path = Uri.tryParse(appRouteForLink(n.link!))?.path;
+        final uri = Uri.tryParse(appRouteForLink(n.link!));
+        if (uri != null && sellerIdentityRedirect(uri, requiredForSeller: identityRequired) != null) return false;
+        final path = uri?.path;
         if (path != null &&
             (featureRedirect(path) != null ||
                 deliveryRedirect(path, deliveryEnabled: deliveryEnabled) != null)) {

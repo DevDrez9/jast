@@ -1,3 +1,4 @@
+import '../../../core/network/dto/dto.dart' show IdNameDto, storeCategoriesFromJson;
 import '../../../core/constants/app_enums.dart';
 import '../../../core/constants/enum_codec.dart';
 import '../../../core/models/zone_models.dart';
@@ -93,6 +94,7 @@ class MeSeller {
     this.city,
     this.bankName,
     this.storeCategoryId,
+    this.categories = const [],
     this.activeProductsLimit,
     this.salesLimitPerPeriod,
     this.commissionPercentage,
@@ -136,6 +138,7 @@ class MeSeller {
   final bool hasBankAccount;
   final String? bankName;
   final String? storeCategoryId;
+  final List<IdNameDto> categories;
 
   /// v4: `sellerProfile.plan` (con beneficios) y `planTerms` (comisión vigente).
   final String? planId;
@@ -164,6 +167,7 @@ class MeSeller {
       kycStatus: enumFromApi(KycStatus.values, j['kycStatus'], KycStatus.unverified),
       hasBankAccount: asBool(j['hasBankAccount']),
       bankName: asStringOrNull(j['bankName']),
+      categories: storeCategoriesFromJson(j),
       storeCategoryId: asStringOrNull(j['storeCategoryId']) ??
           asStringOrNull(asJsonOrNull(j['storeCategory'])?['id']),
       planId: asStringOrNull(plan?['id']),

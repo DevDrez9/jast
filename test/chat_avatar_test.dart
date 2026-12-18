@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/constants/app_enums.dart';
 import 'package:jota_store/core/widgets/app_network_image.dart';
@@ -21,9 +22,9 @@ void main() {
         );
 
     const photo = 'https://example.org/logo.png';
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(
       home: Scaffold(body: ListView(children: [tile(photo), tile(null)])),
-    ));
+    )));
     expect(tester.widget<AppNetworkImage>(find.byType(AppNetworkImage)).url, photo);
     expect(find.text('T'), findsOneWidget);
   });

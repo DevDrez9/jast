@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import '../../../core/network/dto/lives.dart';
@@ -91,7 +92,24 @@ class ViewerSession {
 }
 
 class _LiveKitViewer implements ViewerTransport {
-  final _room = Room(roomOptions: liveViewerRoomOptions);
+  Future<void> _restoreMediaAudio() async {
+    if (_released || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    // LiveKit puede activar el modo de comunicación al iniciar el audio.
+    try {
+      await rtc.Helper.setAndroidAudioConfiguration(
+        rtc.AndroidAudioConfiguration.media,
+      );
+    } catch (error) {
+      debugPrint('No se pudo restaurar el audio multimedia del live: $error');
+    }
+  }
+
+  bool _released = false;
+  EventsListener<RoomEvent>? _events;
+  late final _room = Room(roomOptions: liveViewerRoomOptions);
+  bool _started = false;
   final _requested = <Object>{};
   late final ValueChanged<VideoTrack?> _onTrack;
   bool _active = false;
@@ -102,16 +120,25 @@ class _LiveKitViewer implements ViewerTransport {
     ValueChanged<VideoTrack?> onTrack,
   ) async {
     _onTrack = onTrack;
+    if (_released) return;
+    _started = true;
     await _room.connect(
       media.url!,
       media.token,
       connectOptions: const ConnectOptions(autoSubscribe: false),
     );
+    await _restoreMediaAudio();
   }
 
   @override
   void subscribe() {
     _active = true;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _events = _room.createListener()
+        ..on<TrackSubscribedEvent>((event) {
+          if (event.track is RemoteAudioTrack) unawaited(_restoreMediaAudio());
+        });
+    }
     _room.addListener(_sync);
     _sync();
   }
@@ -130,7 +157,8 @@ class _LiveKitViewer implements ViewerTransport {
             );
           }
           final track = publication.track;
-          if (!publication.muted && track is VideoTrack) video ??= track as VideoTrack;
+          if (!publication.muted && track is VideoTrack)
+            video ??= track as VideoTrack;
         }
       }
     } else {
@@ -141,9 +169,13 @@ class _LiveKitViewer implements ViewerTransport {
 
   @override
   Future<void> close() async {
+    if (_released) return;
+    _released = true;
     _active = false;
+    if (!_started) return;
     _room.removeListener(_sync);
     try {
+      await _events?.dispose();
       await _room.disconnect();
     } finally {
       await _room.dispose();

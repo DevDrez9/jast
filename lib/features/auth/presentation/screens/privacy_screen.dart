@@ -88,6 +88,7 @@ class PrivacyScreen extends ConsumerWidget {
             title: const Text('Activar 2FA'),
             onTap: () => context.push('/auth/enable-2fa'),
           ),
+          if (ref.watch(AppFeatures.sellerIdentityRequired))
           ListTile(
             leading: const Icon(Icons.verified_user),
             title: const Text('Verificación KYC'),

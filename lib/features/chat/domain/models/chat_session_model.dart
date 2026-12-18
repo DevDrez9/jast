@@ -7,6 +7,7 @@ enum ChatRole { buyer, seller }
 
 class ChatSessionModel {
   final bool isNew;
+  final bool archived;
   final SaleOfferDto? activeOffer;
   final String id;
 
@@ -51,6 +52,7 @@ class ChatSessionModel {
     this.lastMessageIsMine = false,
     this.assignedStaffName,
     this.isNew = false,
+    this.archived = false,
     this.activeOffer,
   });
 
@@ -80,6 +82,7 @@ class ChatSessionModel {
     bool? lastMessageIsMine,
     String? assignedStaffName,
     bool? isNew,
+    bool? archived,
     SaleOfferDto? activeOffer,
     bool clearActiveOffer = false,
     bool clearOrder = false,
@@ -87,6 +90,7 @@ class ChatSessionModel {
     return ChatSessionModel(
       id: id ?? this.id,
       isNew: isNew ?? this.isNew,
+      archived: archived ?? this.archived,
       activeOffer: clearActiveOffer ? null : activeOffer ?? this.activeOffer,
       myRole: myRole ?? this.myRole,
       lastMessageKind: lastMessageKind ?? this.lastMessageKind,

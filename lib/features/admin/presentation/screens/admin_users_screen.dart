@@ -1,3 +1,7 @@
+import 'dart:async';
+import '../../../../core/constants/app_enums.dart';
+import '../../../../core/network/api/sanctions_api.dart';
+import '../../../../core/network/api_call.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +14,6 @@ import '../../../../core/utils/status_labels.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../../core/config/app_env.dart';
 
-/// Usuarios y sanciones. 3 strikes = baneo. Banear al usuario de la sesión
-/// actual lo expulsa al instante (igual que el backend).
 class AdminUsersScreen extends ConsumerStatefulWidget {
   const AdminUsersScreen({super.key});
 
@@ -21,53 +23,109 @@ class AdminUsersScreen extends ConsumerStatefulWidget {
 
 class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   String _query = '';
-  bool _loadingAll = false;
+  UserFilter _filter = UserFilter.all;
+  List<AdminUser> _rows = [];
+  bool _loading = false;
+  bool _more = false;
+  bool _saving = false;
+  int _request = 0;
+  Timer? _timer;
+  String? _error;
 
-  /// `GET /admin/users` no tiene búsqueda: al escribir se piden las páginas
-  /// que faltan (máx. 10) para buscar en todos y no solo en los 100 primeros.
-  Future<void> _loadAllForSearch() async {
-    final notifier = ref.read(adminUsersProvider.notifier);
-    if (_loadingAll || !notifier.hasMore) return;
-    setState(() => _loadingAll = true);
-    for (var i = 0; i < 10 && notifier.hasMore; i++) {
-      await notifier.loadMore();
-    }
-    if (mounted) setState(() => _loadingAll = false);
+  @override
+  void initState() {
+    super.initState();
+    if (AppEnv.useApi) _load();
   }
 
-  Future<void> _toggleBan(AdminUser u) async {
-    final banning = !u.isBanned;
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool append = false}) async {
+    _timer?.cancel();
+    final request = ++_request;
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (!append) _rows = [];
+    });
+    try {
+      final result = await ref.read(sanctionsApiProvider).page(_filter, _query, _rows.length);
+      if (!mounted || request != _request) return;
+      if (result.fallback) {
+        _filter = UserFilter.all;
+        _notice('El servidor no admite este filtro. Se muestran todos los usuarios.');
+      }
+      _rows = [if (append && !result.fallback) ..._rows, ...result.users];
+      _more = result.users.length == 100;
+    } catch (e) {
+      if (mounted && request == _request) _error = apiErrorText(e);
+    } finally {
+      if (mounted && request == _request) setState(() => _loading = false);
+    }
+  }
+
+  void _notice(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  Future<void> _confirm(AdminUser u, String action) async {
+    int days = 7;
+    bool reset = false;
+    final activate = action == 'Reactivar' || action == 'Desbanear';
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(banning ? '¿Banear a ${u.name}?' : '¿Reactivar a ${u.name}?'),
-        content: Text(
-          banning
-              ? (u.id == _me
-                  ? 'Es tu propia cuenta de prueba: se cerrará la sesión de inmediato.'
-                  : 'Perderá acceso a Jast de inmediato.')
-              : 'Podrá volver a usar su cuenta.',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: Text('¿$action a ${u.name}?'),
+          content: action == 'Suspender'
+              ? DropdownButton<int>(
+                  value: days,
+                  items: [
+                    for (final n in [1, 3, 7, 30, 0])
+                      DropdownMenuItem(
+                        value: n,
+                        child: Text(
+                          n == 0
+                              ? 'Indefinida'
+                              : n == 1
+                              ? '1 día'
+                              : '$n días',
+                        ),
+                      ),
+                  ],
+                  onChanged: (n) => update(() => days = n!),
+                )
+              : activate
+              ? CheckboxListTile(
+                  title: const Text('Reiniciar strikes'),
+                  value: reset,
+                  onChanged: (v) => update(() => reset = v!),
+                )
+              : Text(action == 'Banear' ? 'Perderá acceso a Jast de inmediato.' : 'Se eliminarán todos sus strikes.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirmar')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: banning ? AppColors.errorDark : AppColors.primary),
-            child: Text(banning ? 'Banear' : 'Reactivar'),
-          ),
-        ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     HapticFeedback.mediumImpact();
-    final error = await ref.read(adminUsersProvider.notifier).setStatus(u.id, banning);
+    setState(() => _saving = true);
+    final notifier = ref.read(adminUsersProvider.notifier);
+    final error = await switch (action) {
+      'Suspender' => notifier.suspend(u.id, days == 0 ? null : days),
+      'Reiniciar strikes' => notifier.resetStrikes(u.id),
+      _ => notifier.setStatus(u.id, action == 'Banear', resetStrikes: reset),
+    };
     if (!mounted) return;
+    setState(() => _saving = false);
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-      return;
-    }
-    if (banning && u.id == _me) {
-      ref.read(authProvider.notifier).logout();
+      _notice(error);
+    } else if (AppEnv.useApi) {
+      await _load();
     }
   }
 
@@ -86,11 +144,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(adminUsersLoaderProvider); // API: GET /admin/users
-    final users = ref
-        .watch(adminUsersProvider)
-        .where(_matches)
-        .toList();
+    final users = AppEnv.useApi ? _rows : ref.watch(adminUsersProvider).where(_filter.matches).where(_matches).toList();
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -99,25 +153,37 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         padding: const EdgeInsets.all(AppSpacing.margin),
         children: [
           TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar por nombre, celular o correo'),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Buscar por nombre, celular o correo',
+            ),
             onChanged: (v) {
               setState(() => _query = v.trim().toLowerCase());
-              if (_query.isNotEmpty) _loadAllForSearch();
+              if (AppEnv.useApi) {
+                _request++;
+                _timer?.cancel();
+                _timer = Timer(const Duration(milliseconds: 300), () => _load());
+              }
             },
           ),
           const SizedBox(height: AppSpacing.md),
-          if (_loadingAll) const LinearProgressIndicator(),
-          if (users.isEmpty && _query.isNotEmpty && !_loadingAll)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-              child: Text(
-                ref.read(adminUsersProvider.notifier).hasMore
-                    ? 'Sin resultados entre los usuarios cargados. Toca «Cargar más» para buscar en el resto.'
-                    : 'Sin resultados para «$_query».',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(color: AppColors.textTertiary),
-              ),
-            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final f in UserFilter.values)
+                ChoiceChip(
+                  label: Text(f.label),
+                  selected: _filter == f,
+                  onSelected: (_) {
+                    setState(() => _filter = f);
+                    if (AppEnv.useApi) _load();
+                  },
+                ),
+            ],
+          ),
+          if (_loading || _saving) const LinearProgressIndicator(),
+          if (_error != null) TextButton(onPressed: () => _load(), child: Text('$_error · Reintentar')),
+          if (!_loading && _error == null && users.isEmpty) const Text('Sin resultados'),
           for (final u in users)
             Container(
               margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -132,16 +198,20 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          u.id == _me ? '${u.name} (tú)' : u.name,
-                          style: textTheme.labelLarge,
-                        ),
+                      Expanded(child: Text(u.id == _me ? '${u.name} (tú)' : u.name, style: textTheme.labelLarge)),
+                      StatusBadge(
+                        text: switch (u.status) {
+                          AccountStatus.active => 'Activo',
+                          AccountStatus.banned => 'Baneado',
+                          AccountStatus.suspended => 'Suspendido',
+                          AccountStatus.pendingVerification => 'Pendiente',
+                        },
+                        type: u.isBanned
+                            ? BadgeType.error
+                            : u.status == AccountStatus.active
+                            ? BadgeType.success
+                            : BadgeType.warning,
                       ),
-                      if (u.isBanned)
-                        const StatusBadge(text: 'Baneado', type: BadgeType.error)
-                      else
-                        const StatusBadge(text: 'Activo', type: BadgeType.success),
                     ],
                   ),
                   Text(u.contact, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
@@ -152,51 +222,33 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     children: [
                       for (final r in u.roles) StatusBadge(text: apiRoleLabel(r), type: BadgeType.neutral),
                       StatusBadge.kyc(u.kycStatus),
-                      if (u.strikes > 0)
-                        StatusBadge(text: '${u.strikes} de 3 strikes', type: BadgeType.warning),
+                      StatusBadge(text: '${u.strikes} de 3 strikes', type: BadgeType.warning),
                     ],
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      // Los strikes los suma el filtro del chat; el admin solo los reinicia.
-                      if (AppEnv.useApi && u.strikes > 0)
-                        TextButton(
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final error = await ref.read(adminUsersProvider.notifier).resetStrikes(u.id);
-                            messenger.showSnackBar(SnackBar(content: Text(error ?? 'Strikes reiniciados')));
-                          },
-                          child: const Text('Reiniciar strikes'),
-                        )
-                      else if (AppEnv.useMock && !u.isBanned)
-                        TextButton(
-                          onPressed: () => ref.read(adminUsersProvider.notifier).addStrike(u.id),
-                          child: const Text('Agregar strike'),
-                        ),
-                      TextButton(
-                        onPressed: () => _toggleBan(u),
-                        style: TextButton.styleFrom(
-                          foregroundColor: u.isBanned ? AppColors.primary : AppColors.errorDark,
-                        ),
-                        child: Text(u.isBanned ? 'Reactivar' : 'Banear'),
-                      ),
-                    ],
-                  ),
+                  if (u.suspendedUntil != null)
+                    Text('Suspendido hasta ${u.suspendedUntil!.toLocal().toString().substring(0, 16)}')
+                  else if (u.status == AccountStatus.suspended)
+                    const Text('Suspensión indefinida'),
+                  if (u.id != _me && !u.roles.contains('ADMIN'))
+                    Wrap(
+                      children: [
+                        for (final action in [
+                          if (!u.isBanned) 'Suspender',
+                          if (!u.isBanned) 'Banear',
+                          if (u.isBanned)
+                            'Desbanear'
+                          else if (u.status == AccountStatus.suspended || u.suspendedUntil != null)
+                            'Reactivar',
+                          if (u.strikes > 0) 'Reiniciar strikes',
+                        ])
+                          TextButton(onPressed: _saving ? null : () => _confirm(u, action), child: Text(action)),
+                      ],
+                    ),
                 ],
               ),
             ),
-          // Con búsqueda ya se pidieron todos: el botón solo sin filtro.
-          if (_query.isEmpty && ref.read(adminUsersProvider.notifier).hasMore)
-            Center(
-              child: OutlinedButton(
-                onPressed: () async {
-                  await ref.read(adminUsersProvider.notifier).loadMore();
-                  if (mounted) setState(() {});
-                },
-                child: const Text('Cargar más usuarios'),
-              ),
-            ),
+          if (_more && !_loading && _error == null)
+            OutlinedButton(onPressed: () => _load(append: true), child: const Text('Cargar más usuarios')),
         ],
       ),
     );

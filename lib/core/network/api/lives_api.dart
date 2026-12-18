@@ -19,6 +19,16 @@ class LivesApi {
 
   final ApiClient _api;
 
+  Future<List<String>> blockedWords() async {
+    final json = asJson(await _api.send(ApiEndpoints.getLiveWords));
+    final words = json['words'];
+    return words is List ? words.whereType<String>().toList() : [];
+  }
+
+  Future<void> saveBlockedWords(List<String> words) async {
+    await _api.send(ApiEndpoints.putLiveWords, data: {'words': words});
+  }
+
   /// `GET /lives` — público.
   Future<LiveListDto> list({
     ListLivesQueryDto? query,

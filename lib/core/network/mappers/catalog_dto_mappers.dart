@@ -14,7 +14,7 @@ import '../json_utils.dart';
 // ── Categorías ─────────────────────────────────────────────────────────
 
 extension SubcategoryEntityMapper on SubcategoryEntity {
-  Subcategory toDomain() => Subcategory(id: id, name: name, categoryId: categoryId, measurementFields: measurementFields);
+  Subcategory toDomain() => Subcategory(id: id, name: name, categoryId: categoryId, imageUrl: imageUrl ?? '', measurementFields: measurementFields);
 }
 
 extension CategoryWithSubcategoriesDtoMapper on CategoryWithSubcategoriesDto {
@@ -110,6 +110,7 @@ Product _product({
   required ProductStatus status,
   required String sellerId,
   required String subcategoryId,
+  String? audience,
   required String categoryId,
   required List<OfferEntity> offers,
   double? costPrice,
@@ -127,6 +128,7 @@ Product _product({
     imageUrls: imageUrls,
     sellerId: sellerId,
     subcategoryId: subcategoryId,
+    audience: audience,
     categoryId: categoryId,
     department: (department ?? BolivianDepartment.laPaz).label,
     city: city,
@@ -201,6 +203,7 @@ extension HomeFeaturedItemDtoMapper on HomeFeaturedItemDto {
 extension ProductDetailDtoMapper on ProductDetailDto {
   Product toDomain() => _product(
         sellerFollowersCount: seller.followersCount,
+        audience: audience,
         id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: offers,
@@ -213,6 +216,7 @@ extension ProductDetailDtoMapper on ProductDetailDto {
 extension OwnProductDtoMapper on OwnProductDto {
   Product toDomain() => _product(
         id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        audience: audience,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: offers,
         costPrice: costPrice, commissionPercentage: commissionPercentage,
@@ -223,6 +227,7 @@ extension OwnProductDtoMapper on OwnProductDto {
 extension ProductWithSubcategoryDtoMapper on ProductWithSubcategoryDto {
   Product toDomain() => _product(
         id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        audience: audience,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: const [],
       );
@@ -233,6 +238,7 @@ extension ProductWithSubcategoryDtoMapper on ProductWithSubcategoryDto {
 extension OwnerProductDtoMapper on OwnerProductDto {
   Product toDomain() => _product(
         id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
+        audience: audience,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
         city: city, status: status, sellerId: sellerId, subcategoryId: subcategoryId, categoryId: subcategory.categoryId, offers: const [],
         costPrice: costPrice, commissionPercentage: commissionPercentage,
@@ -257,6 +263,7 @@ CreateProductDto createProductDtoFrom(Product p) => CreateProductDto(
       department: _departmentFromLabel(p.department),
       city: p.city,
       subcategoryId: p.subcategoryId,
+      audience: p.audience,
       imageUrls: p.imageUrls,
       measurements: measurementsToJson(p.measurements),
       costPrice: p.costPrice,
@@ -274,6 +281,7 @@ UpdateProductDto updateProductDtoFrom(Product p) => UpdateProductDto(
       department: _departmentFromLabel(p.department),
       city: p.city,
       subcategoryId: p.subcategoryId,
+      audience: p.audience,
       imageUrls: p.imageUrls,
       measurements: measurementsToJson(p.measurements),
       costPrice: p.costPrice,

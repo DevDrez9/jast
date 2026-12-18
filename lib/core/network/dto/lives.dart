@@ -1,6 +1,7 @@
 // DTOs manuales de lives, monedas y microlive. Lives no está en el OpenAPI.
 
 import '../json_utils.dart';
+import 'dto.dart' show IdNameDto, storeCategoriesFromJson;
 
 final class TopLiker {
   const TopLiker({
@@ -60,6 +61,7 @@ class LiveStoreDto {
     this.city,
     this.bannerUrl,
     this.followersCount,
+    this.categories = const [],
   });
 
   factory LiveStoreDto.fromJson(Json json) => LiveStoreDto(
@@ -68,6 +70,7 @@ class LiveStoreDto {
     logoUrl: asStringOrNull(json['logoUrl']),
     bannerUrl: asStringOrNull(json['bannerUrl']),
     followersCount: asIntOrNull(json['followersCount']),
+    categories: storeCategoriesFromJson(json),
     city: asStringOrNull(json['city']),
   );
 
@@ -77,6 +80,7 @@ class LiveStoreDto {
   final String? city;
   final String? bannerUrl;
   final int? followersCount;
+  final List<IdNameDto> categories;
 
   Json toJson() => {
     'id': id,
@@ -85,6 +89,7 @@ class LiveStoreDto {
     'city': city,
     'bannerUrl': bannerUrl,
     'followersCount': followersCount,
+    'categories': [for (final c in categories) c.toJson()],
   };
 }
 

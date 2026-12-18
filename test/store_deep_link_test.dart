@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/providers/catalog_provider.dart';
@@ -26,6 +27,7 @@ void main() {
   testWidgets('redirige /l/abc a /lives/abc sin sesión', (tester) async {
     final container = ProviderContainer(overrides: [
       authProvider.overrideWith(_SignedOutAuth.new),
+      AppFeatures.sellerIdentityRequired.overrideWithValue(false),
     ]);
     addTearDown(container.dispose);
     final router = container.read(routerProvider);

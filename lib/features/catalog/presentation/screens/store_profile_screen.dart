@@ -1,3 +1,5 @@
+import '../../../../core/network/dto/dto.dart' show IdNameDto;
+import '../../../../core/providers/catalog_provider.dart' show categoriesProvider;
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -56,6 +58,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   bool _tried = false;
   late bool _autoReplyEnabled;
   bool _saving = false;
+  final _rubros = <String, String>{};
 
   /// Logo: `POST /storage/upload` (context=profiles) → `logoUrl`.
   String? _logoUrl;
@@ -161,6 +164,12 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(storeProfileProvider);
+    for (final c in profile.categories.take(5)) {
+      _rubros[c.id] = c.name;
+    }
+    if (_rubros.isEmpty && profile.storeCategoryId != null) {
+      _rubros[profile.storeCategoryId!] = 'Rubro actual';
+    }
     final pickup = ref.read(storePickupProvider(CatalogMockData.currentSellerId));
     _name = TextEditingController(text: profile.storeName.startsWith('Tienda-') ? '' : profile.storeName);
     final profileCity = profile.city.trim();
@@ -195,6 +204,10 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
     final wasProvisional = ref.read(storeProfileProvider).isProvisional;
     setState(() => _tried = true);
+    if (_rubros.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Elige al menos un rubro')));
+      return;
+    }
     final locationValid = deliveryEnabled ? _zone != null && _pin != null : _storeCity.isNotEmpty;
     if (!(_formKey.currentState?.validate() ?? false) || !locationValid) {
       HapticFeedback.mediumImpact();
@@ -203,6 +216,10 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     setState(() => _saving = true);
     final error = await ref.read(storeProfileProvider.notifier).save(
           storeName: _name.text.trim(),
+          categories: [
+            for (final c in _rubros.entries)
+              IdNameDto(id: c.key, name: ref.read(categoriesProvider).where((x) => x.id == c.key).firstOrNull?.name ?? c.value),
+          ],
           department: deliveryEnabled ? _zone!.department : _storeDepartment,
           city: deliveryEnabled ? _zone!.city : _storeCity,
           pickup: !deliveryEnabled ? null : StorePickup(
@@ -262,6 +279,10 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     final profile = ref.watch(storeProfileProvider);
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
     final provisional = profile.isProvisional;
+    final options = {for (final c in ref.watch(categoriesProvider)) c.id: c.name};
+    for (final c in _rubros.entries) {
+      options.putIfAbsent(c.key, () => c.value);
+    }
     final hasPickup = ref.watch(storePickupProvider(CatalogMockData.currentSellerId))?.hasLocation ?? false;
 
     return Scaffold(
@@ -325,6 +346,25 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
               decoration: const InputDecoration(labelText: 'Nombre de la tienda'),
               validator: (v) => (v == null || v.trim().length < 3) ? 'Mínimo 3 caracteres' : null,
             ),
+            const SizedBox(height: AppSpacing.md),
+            Text('Rubros · ${_rubros.length}/5', style: textTheme.titleMedium),
+            const Text('El primero que elijas será el principal.'),
+            Wrap(spacing: AppSpacing.sm, children: [
+              for (final c in options.entries)
+                FilterChip(
+                  label: Text(c.key == _rubros.keys.firstOrNull ? '${c.value} · Principal' : c.value),
+                  selected: _rubros.containsKey(c.key),
+                  onSelected: _saving || (_rubros.length == 5 && !_rubros.containsKey(c.key))
+                      ? null
+                      : (selected) => setState(() {
+                          if (selected) {
+                            _rubros[c.key] = c.value;
+                          } else {
+                            _rubros.remove(c.key);
+                          }
+                        }),
+                ),
+            ]),
             const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _description,

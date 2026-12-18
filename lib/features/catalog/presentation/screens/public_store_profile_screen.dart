@@ -1,3 +1,5 @@
+import '../../../../core/config/app_env.dart';
+import '../../data/catalog_repository.dart';
 import '../../../../core/config/app_features.dart';
 import 'dart:async';
 
@@ -5,6 +7,7 @@ import '../../../lives/application/live_discovery.dart';
 import '../../../lives/presentation/widgets/follow_button.dart';
 import '../../../lives/presentation/widgets/live_discovery_widgets.dart';
 import '../widgets/store_banner.dart';
+import '../widgets/store_filters.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
 import 'package:flutter/material.dart';
@@ -284,6 +287,13 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
                   ],
                 ),
               ),
+              if (seller.categories.isNotEmpty)
+                SliverToBoxAdapter(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+                  child: Wrap(spacing: AppSpacing.sm, children: [
+                    for (final c in seller.categories) Chip(label: Text(c.name)),
+                  ]),
+                )),
               if (AppFeatures.livesEnabled)
               SliverToBoxAdapter(child: StoreLiveSections(sellerId: sellerId)),
             ],
@@ -389,10 +399,86 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
 /// Catálogo agrupado por fecha de publicación
 /// (`GET /stores/:sellerId/catalog?groupBy=day&cursor=`).
 /// Con la API se piden más páginas con «Ver más productos».
-class _CatalogByDay extends ConsumerWidget {
+class _CatalogByDay extends ConsumerStatefulWidget {
   const _CatalogByDay({required this.products, required this.sellerId});
   final List<Product> products;
   final String sellerId;
+
+  @override
+  ConsumerState<_CatalogByDay> createState() => _CatalogByDayState();
+}
+
+class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
+  final _searchText = TextEditingController();
+  Timer? _debounce;
+  String _query = '';
+  String? _category, _sub;
+  int _version = 0, _page = 0;
+  bool _loading = false, _more = false, _failed = false;
+  final _ids = <String>{};
+  String? _cursor;
+
+  bool get _filtered => _query.isNotEmpty || _category != null || _sub != null;
+
+  @override
+  void dispose() {
+    _searchText.dispose();
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _search({bool delay = false}) {
+    _debounce?.cancel();
+    _version++;
+    setState(() {
+      _ids.clear();
+      _page = 0;
+      _cursor = null;
+      _failed = _more = false;
+      _loading = _filtered && AppEnv.useApi;
+    });
+    if (!_loading) return;
+    if (delay) {
+      _debounce = Timer(const Duration(milliseconds: 300), _load);
+    } else {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final version = _version;
+    setState(() {
+      _failed = false;
+      _loading = true;
+    });
+    try {
+      final result = await ref.read(catalogRepositoryProvider).search(
+        sellerId: widget.sellerId,
+        q: _query.isEmpty ? null : _query,
+        categoryId: _category,
+        subcategoryId: _sub,
+        page: _page + 1,
+        limit: 30,
+        cursor: _cursor,
+      ).timeout(kCatalogTimeout);
+      if (!mounted || version != _version) return;
+      ref.read(productsProvider.notifier).upsertAll(result.items);
+      setState(() {
+        _page++;
+        _ids.addAll(result.items.map((p) => p.id));
+        final cursor = result.nextCursor;
+        _cursor = cursor != null && cursor.startsWith('m:') ? cursor : null;
+        _more = result.items.isNotEmpty && (_cursor != null || _page * 30 < result.total);
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _version) return;
+      setState(() {
+        _failed = true;
+        _loading = false;
+      });
+    }
+  }
 
   String _dayLabel(DateTime d) {
     final today = DateTime.now();
@@ -405,7 +491,12 @@ class _CatalogByDay extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final sellerId = widget.sellerId;
+    final products = !_filtered ? widget.products : widget.products.where((p) {
+      if (AppEnv.useApi && !(_loading && _page == 0)) return _ids.contains(p.id);
+      return matchesStoreProduct(p, _query, _category, _sub);
+    }).toList();
     final pager = ref.watch(storeCatalogPagerProvider(sellerId));
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final sorted = [...products]..sort((a, b) => (b.publishedAt ?? epoch).compareTo(a.publishedAt ?? epoch));
@@ -418,11 +509,32 @@ class _CatalogByDay extends ConsumerWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppSpacing.margin),
       children: [
+        StoreFilters(
+          controller: _searchText,
+          products: widget.products,
+          category: _category,
+          subcategory: _sub,
+          onQuery: (v) {
+            _query = v.trim();
+            _search(delay: true);
+          },
+          onCategory: (category, sub) {
+            _category = category;
+            _sub = sub;
+            _search();
+          },
+        ),
+        if (_loading) const LinearProgressIndicator(),
+        if (_failed)
+          TextButton(onPressed: _load, child: const Text('No se pudo buscar. Reintentar'))
+        else if (!_loading && groups.isEmpty)
+          const Text('No hay productos con estos filtros.'),
         for (final entry in groups.entries) ...[
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Text(
-              '${entry.key} · ${entry.value.length} ${entry.value.length == 1 ? 'producto' : 'productos'}',
+              '${groups.length > 1 ? 'Publicación: ${entry.key} · ' : ''}'
+              '${entry.value.length} ${entry.value.length == 1 ? 'producto' : 'productos'}',
               style: textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
             ),
           ),
@@ -442,7 +554,9 @@ class _CatalogByDay extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
         ],
-        if (pager.hasMore)
+        if (_filtered && _more && !_loading && !_failed)
+          OutlinedButton(onPressed: _load, child: const Text('Ver más productos')),
+        if (!_filtered && pager.hasMore)
           Center(
             child: pager.loading
                 ? const Padding(padding: EdgeInsets.all(AppSpacing.md), child: CircularProgressIndicator())
@@ -455,6 +569,7 @@ class _CatalogByDay extends ConsumerWidget {
     );
   }
 }
+
 
 class _Stat extends StatelessWidget {
   const _Stat({required this.value, required this.label, this.icon});

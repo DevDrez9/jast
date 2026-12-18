@@ -1,4 +1,12 @@
 import '../../../../core/constants/app_enums.dart';
+import '../../../../core/network/dto/dto.dart' show IdNameDto;
+
+const audienceLabels = {
+  'WOMEN': 'Mujer',
+  'MEN': 'Hombre',
+  'KIDS': 'Niños',
+  'UNISEX': 'Unisex',
+};
 
 class OfferDetails {
   final double offerPrice;
@@ -14,6 +22,7 @@ class SellerData {
   final String sellerId;
   final String? userId;
   final String storeName;
+  final List<IdNameDto> categories;
   final String storeIconUrl;
   final String? bannerUrl;
   final double rating;
@@ -30,6 +39,7 @@ class SellerData {
 
   SellerData({
     this.followersCount,
+    this.categories = const [],
     required this.sellerId,
     this.userId,
     required this.storeName,
@@ -114,6 +124,7 @@ class Product {
 
   final String sellerId;
   final String categoryId;
+  final String? audience;
   final String subcategoryId;
   final String department;
   final String city;
@@ -175,6 +186,7 @@ class Product {
     required this.city,
     required this.stockAvailable,
     this.categoryId = '',
+    this.audience,
     this.status = ProductStatus.active,
     this.activeOffer,
     this.description = '',
@@ -232,6 +244,7 @@ class Product {
     List<String>? imageUrls,
     String? sellerId,
     String? categoryId,
+    String? audience,
     String? subcategoryId,
     String? department,
     String? city,
@@ -264,6 +277,7 @@ class Product {
       imageUrls: imageUrls ?? this.imageUrls,
       sellerId: sellerId ?? this.sellerId,
       categoryId: categoryId ?? this.categoryId,
+      audience: audience ?? this.audience,
       subcategoryId: subcategoryId ?? this.subcategoryId,
       department: department ?? this.department,
       city: city ?? this.city,
@@ -361,11 +375,12 @@ class Subcategory {
   final String id;
   final String name;
   final String categoryId;
+  final String imageUrl;
 
   /// Medidas obligatorias por talla (`measurementFields`), solo ropa y calzado.
   final List<String> measurementFields;
 
-  const Subcategory({required this.id, required this.name, required this.categoryId, this.measurementFields = const []});
+  const Subcategory({required this.id, required this.name, required this.categoryId, this.imageUrl = '', this.measurementFields = const []});
 }
 
 class Category {

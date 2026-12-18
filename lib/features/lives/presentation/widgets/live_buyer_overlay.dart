@@ -47,9 +47,15 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
     required this.buy,
     required this.consumeGift,
     this.onStoreTap,
+    this.profile,
+    this.menu,
+    this.reply,
+    this.cancelReply,
   });
 
-  final VoidCallback? onStoreTap;
+  final VoidCallback? onStoreTap, cancelReply;
+  final ValueChanged<LiveComment>? profile, menu;
+  final LiveComment? reply;
   final LiveDto live;
   final LiveRoomState room;
   final TextEditingController text;
@@ -312,6 +318,8 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay> {
                                                   child: LiveComments(
                                                     room.comments,
                                                     pinned: room.pinnedComment,
+                                                    profile: widget.profile,
+                                                    menu: widget.menu,
                                                     onStoreTap:
                                                         widget.onStoreTap,
                                                   ),
@@ -392,6 +400,8 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay> {
                           child: open
                               ? LiveChatInput(
                                   controller: widget.text,
+                                  reply: widget.reply,
+                                  cancelReply: widget.cancelReply,
                                   send:
                                       room.canInteract &&
                                           !room.muted &&

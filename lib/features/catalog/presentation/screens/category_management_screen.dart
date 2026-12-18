@@ -7,6 +7,7 @@ import '../../../../core/network/storage_repository.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/image_viewer.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../models/catalog_models.dart';
@@ -96,10 +97,15 @@ class CategoryManagementScreen extends ConsumerWidget {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (context, i) {
                 final c = categories[i];
+                final images = [c.imageUrl, for (final s in c.subcategories) s.imageUrl]
+                    .where((url) => url.isNotEmpty).toList();
                 return ExpansionTile(
                   leading: ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: AppNetworkImage(url: c.imageUrl, width: 44, height: 44),
+                    child: ZoomImage(
+                      urls: c.imageUrl.isEmpty ? const [] : images,
+                      child: AppNetworkImage(url: c.imageUrl, width: 44, height: 44),
+                    ),
                   ),
                   title: Text(c.name, style: textTheme.titleMedium),
                   subtitle: Text(
@@ -113,6 +119,10 @@ class CategoryManagementScreen extends ConsumerWidget {
                     for (final s in c.subcategories)
                       ListTile(
                         dense: true,
+                        leading: s.imageUrl.isEmpty ? null : ZoomImage(
+                          urls: images, index: images.indexOf(s.imageUrl),
+                          child: AppNetworkImage(url: s.imageUrl, width: 44, height: 44),
+                        ),
                         contentPadding: const EdgeInsets.only(left: AppSpacing.xxl, right: AppSpacing.sm),
                         title: Text(s.name),
                         subtitle: s.measurementFields.isEmpty ? null : Text('Medidas: ${s.measurementFields.join(', ')}'),

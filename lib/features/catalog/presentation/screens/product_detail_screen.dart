@@ -21,6 +21,7 @@ import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/image_viewer.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/favorite_button.dart';
@@ -173,6 +174,8 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Text(product.title, style: textTheme.headlineLarge),
+                if (audienceLabels[product.audience] case final label?)
+                  Chip(label: Text(label)),
                 const SizedBox(height: AppSpacing.md),
                 if (product.hasOffer)
                   Row(
@@ -238,15 +241,13 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
               ),
             ),
           _Section(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _StoreRow(
-                  seller: seller,
-                  onOpenStore: () => context.push('/store-profile/${product.sellerId}'),
-                ),
-                FollowButton(sellerId: product.sellerId, followersCount: product.sellerFollowersCount ?? seller?.followersCount),
-              ],
+            child: ProductStoreRow(
+              seller: seller,
+              onOpenStore: () => context.push('/store-profile/${product.sellerId}'),
+              followButton: FollowButton(
+                sellerId: product.sellerId,
+                followersCount: product.sellerFollowersCount ?? seller?.followersCount,
+              ),
             ),
           ),
           if (product.measurements != null && !product.measurements!.isEmpty)
@@ -322,7 +323,10 @@ class _Gallery extends StatelessWidget {
               itemCount: images.length,
               onPageChanged: onChanged,
               itemBuilder: (context, i) {
-                final image = AppNetworkImage(url: images[i], iconSize: 56);
+                final image = ZoomImage(
+                  urls: images, index: i,
+                  child: AppNetworkImage(url: images[i], iconSize: 56),
+                );
                 return i == 0
                     ? Hero(tag: productHeroTag(product.id, prefix: heroPrefix), child: image)
                     : image;
@@ -414,15 +418,16 @@ class _Section extends StatelessWidget {
   }
 }
 
-class _StoreRow extends StatelessWidget {
-  const _StoreRow({required this.seller, required this.onOpenStore});
+class ProductStoreRow extends StatelessWidget {
+  const ProductStoreRow({super.key, required this.seller, required this.onOpenStore, required this.followButton});
+  final Widget followButton;
   final SellerData? seller;
   final VoidCallback onOpenStore;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return Row(
+    final store = Row(
       children: [
         ClipOval(
           child: AppNetworkImage(url: seller?.storeIconUrl, width: 48, height: 48, iconSize: 20),
@@ -437,6 +442,7 @@ class _StoreRow extends StatelessWidget {
                   Flexible(
                     child: Text(
                       seller?.storeName ?? 'Tienda',
+                      maxLines: 1,
                       style: textTheme.labelLarge,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -449,14 +455,47 @@ class _StoreRow extends StatelessWidget {
               ),
               Text(
                 seller?.city ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
               ),
             ],
           ),
         ),
-        TextButton(onPressed: onOpenStore, child: const Text('Ver tienda')),
       ],
     );
+    const compact = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, 36)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: AppSpacing.sm)),
+      visualDensity: VisualDensity.compact,
+    );
+    final actions = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          OutlinedButtonTheme(
+            data: OutlinedButtonThemeData(style: compact.merge(OutlinedButtonTheme.of(context).style)),
+            child: followButton,
+          ),
+          TextButton(style: compact, onPressed: onOpenStore, child: const Text('Ver tienda')),
+        ],
+      ),
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      if (width < 120 + 180 * scale) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [store, actions]);
+      }
+      return Row(
+        children: [
+          Expanded(child: store),
+          const SizedBox(width: AppSpacing.sm),
+          ConstrainedBox(constraints: BoxConstraints(maxWidth: width - 120), child: actions),
+        ],
+      );
+    });
   }
 }
 

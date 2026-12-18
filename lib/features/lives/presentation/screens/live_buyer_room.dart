@@ -30,6 +30,7 @@ import '../../application/lives_providers.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
 import '../widgets/live_buyer_overlay.dart';
+import '../widgets/live_comment_actions.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_keep_awake.dart';
 import '../widgets/live_product_sheet.dart';
@@ -94,7 +95,37 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
   int _localLikes = 0;
   Map<int, Offset> _tapOrigins = {};
   int _optimisticLikes = 0;
+  LiveComment? _reply;
   bool _commenting = false;
+
+  Future<void> _commentMenu(LiveComment comment) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (value, label, icon) in liveCommentActions(comment))
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(context, value),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (!await _login('Inicia sesión para interactuar en el chat.') || !mounted)
+      return;
+    if (action == 'reply') {
+      setState(() => _reply = comment);
+    } else {
+      await reportLiveComment(context, comment, _controller.report);
+    }
+  }
+
   bool _openingProduct = false;
   bool _authPrompt = false;
 
@@ -132,15 +163,20 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
     _commenting = true;
     FocusScope.of(context).unfocus();
     try {
-      final result = await _controller.comment(text);
+      final reply = _reply;
+      final result = await _controller.comment(text, replyTo: reply?.id);
       if (!mounted) return;
       if (result.ok) {
         if (_text.text.trim() == text) _text.clear();
+        if (reply != null && reply == _reply) setState(() => _reply = null);
       } else {
         _message(switch (result.error) {
           LiveCommentError.rateLimited =>
             'Espera un momento para volver a comentar.',
           LiveCommentError.muted => 'No puedes comentar por ahora.',
+          LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
+          LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
+          LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
           LiveCommentError.filtered =>
             'Por seguridad no se permiten teléfonos, enlaces ni pagos por fuera',
           _ => 'No se pudo enviar el comentario. Intenta de nuevo.',
@@ -189,6 +225,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
         Uri.base.replace(fragment: path).toString(),
         what: 'live',
       );
+      if (mounted) _controller.share();
       return;
     }
     final config = await ref.read(shareConfigProvider.future);
@@ -199,6 +236,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
       return;
     }
     await copyShareLink(context, liveShareUrl(base, widget.id), what: 'live');
+    if (mounted) _controller.share();
   }
 
   Future<void> _report() async {
@@ -206,7 +244,9 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
         !mounted) {
       return;
     }
-    final comments = _room.comments.reversed.toList();
+    final comments = _room.comments.reversed
+        .where((c) => !ownLiveComment(c))
+        .toList();
     if (comments.isEmpty) {
       _message('Aún no hay comentarios para reportar.');
       return;
@@ -229,8 +269,6 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                 title: Text(comment.name),
                 subtitle: Text(
                   comment.text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                 ),
                 onTap: () => Navigator.pop(context, comment),
               ),
@@ -239,22 +277,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
       ),
     );
     if (selection == null || !mounted) return;
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Motivo del reporte'),
-        children: [
-          for (final reason in ['Contenido ofensivo', 'Spam', 'Fraude'])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, reason),
-              child: Text(reason),
-            ),
-        ],
-      ),
-    );
-    if (reason == null || !mounted) return;
-    final result = await _controller.report(selection.id, reason);
-    _message(result.ok ? 'Reporte enviado.' : 'No se pudo enviar el reporte.');
+    await reportLiveComment(context, selection, _controller.report);
   }
 
   Future<void> _product(LiveProductDto item, {required bool buy}) async {
@@ -528,6 +551,21 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                         }),
                         room: room.buyerView,
                         text: _text,
+                        menu: _commentMenu,
+                        reply: _reply,
+                        cancelReply: () => setState(() => _reply = null),
+                        profile: (comment) => showLiveProfile(
+                          context,
+                          comment,
+                          live.store.id,
+                          (id) => widget.inPortrait<void>(() async {
+                            if (mounted) {
+                              await context.push<void>(
+                                '/store-profile/${Uri.encodeComponent(id)}',
+                              );
+                            }
+                          }),
+                        ),
                         showHint: widget.showHint,
                         likes: _localLikes,
                         tapOrigins: tapOrigins,

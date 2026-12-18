@@ -4,6 +4,7 @@ import 'dart:math';
 import '../../../core/config/app_features.dart';
 import '../../../core/mock/fixtures/lives_fixtures.dart';
 import '../../../core/network/dto/dto.dart';
+import '../domain/live_comment_text.dart';
 import '../domain/live_room_client.dart';
 import '../domain/live_room_event.dart';
 
@@ -46,7 +47,9 @@ class MockLiveRoom implements LiveRoomClient {
     '¿Viene en otros colores?',
     '¿Hacen envíos a Santa Cruz?',
     '¿Qué talla usas?',
-    AppFeatures.paymentsEnabled ? '¿Puedo pagar por QR?' : '¿Podemos acordar el pago por chat?',
+    AppFeatures.paymentsEnabled
+        ? '¿Puedo pagar por QR?'
+        : '¿Podemos acordar el pago por chat?',
     '¿Tienen entregas en El Alto?',
     'Ya les compré antes, ¡todo llegó bien!',
     '¿Hasta cuándo vale el precio del live?',
@@ -113,13 +116,28 @@ class MockLiveRoom implements LiveRoomClient {
     });
   }
 
-  String _addComment(String userId, String name, String text) {
+  String _addComment(
+    String userId,
+    String name,
+    String text, {
+    String? replyTo,
+  }) {
+    final parent = _comments[replyTo];
     final id = '${live.id}-comentario-${++_sequence}';
     final comment = (
       id: id,
       userId: userId,
       name: name,
       avatarUrl: null,
+      sellerId: null,
+      replyTo: parent == null
+          ? null
+          : (
+              commentId: parent.id,
+              userId: parent.userId,
+              name: parent.name,
+              text: parent.text,
+            ),
       isSeller: userId == 'user_1' && isOwner,
       text: text,
       at: DateTime.now(),
@@ -138,17 +156,20 @@ class MockLiveRoom implements LiveRoomClient {
   );
 
   @override
-  Future<LiveCommentResult> sendComment(String text) async {
-    text = text.trim();
-    if (!_connected || text.isEmpty || text.length > 200) return _denied;
+  Future<LiveCommentResult> sendComment(String text, {String? replyTo}) async {
+    text = normalizeLiveComment(text);
+    if (!_connected || !validLiveCommentLength(text)) return _denied;
     final now = _clock.elapsed;
     final last = _lastComment;
     if (last != null && now - last < const Duration(seconds: 2)) {
       return (ok: false, id: null, error: LiveCommentError.rateLimited);
     }
     _lastComment = now;
-    return _ok(_addComment('user_1', 'Tú', text));
+    return _ok(_addComment('user_1', 'Tú', text, replyTo: replyTo));
   }
+
+  @override
+  void share() {}
 
   @override
   void sendLikes(int count) {
@@ -192,9 +213,10 @@ class MockLiveRoom implements LiveRoomClient {
   }
 
   @override
-  Future<LiveCommentResult> pinComment(String commentId) async {
+  Future<LiveCommentResult> pinComment(String? commentId) async {
     final comment = _comments[commentId];
-    if (!_connected || !isOwner || comment == null) return _denied;
+    if (!_connected || !isOwner || (commentId != null && comment == null))
+      return _denied;
     _pinnedId = commentId;
     _emit(LiveCommentPinned(comment));
     return _ok();

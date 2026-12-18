@@ -1,0 +1,263 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jota_store/core/auth/auth_provider.dart';
+import 'package:jota_store/core/auth/auth_state.dart';
+import 'package:jota_store/core/error/app_exception.dart';
+import 'package:jota_store/core/network/api/lives_api.dart';
+import 'package:jota_store/features/lives/domain/live_room_event.dart';
+import 'package:jota_store/features/lives/presentation/seller/live_activity_toasts.dart';
+import 'package:jota_store/features/lives/presentation/seller/live_blocked_words.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
+import 'package:jota_store/features/lives/presentation/widgets/live_comment_actions.dart';
+
+class _Guest extends AuthNotifier {
+  _Guest(super.ref);
+
+  @override
+  Future<void> checkAuthStatus() async {
+    state = AuthUnauthenticated();
+  }
+}
+
+class _Words extends Fake implements LivesApi {
+  bool missing = false;
+  List<String> words = ['prueba'];
+
+  @override
+  Future<List<String>> blockedWords() async {
+    if (missing) throw ServerException('No disponible', statusCode: 404);
+    return words;
+  }
+
+  @override
+  Future<void> saveBlockedWords(List<String> next) async {
+    words = next;
+  }
+}
+
+void main() {
+  testWidgets('perfil de vendedor usa la tienda del comentario', (
+    tester,
+  ) async {
+    final seller =
+        (LiveRoomEvent.decode('comment.new', {
+                  'user': {'userId': 'v', 'sellerId': 's', 'name': 'Tienda'},
+                })
+                as LiveCommentAdded)
+            .comment;
+    String? opened;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authProvider.overrideWith(_Guest.new)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => LiveComments(
+                [seller],
+                profile: (c) =>
+                    showLiveProfile(context, c, 'host', (id) => opened = id),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(LiveAvatar));
+    await tester.pumpAndSettle();
+    expect(find.text('Seguir tienda'), findsOneWidget);
+    await tester.tap(find.text('Ver tienda'));
+    await tester.pumpAndSettle();
+    expect(opened, 's');
+  });
+
+  test('el autor no puede reportarse', () {
+    final previous = Session.userId;
+    addTearDown(() => Session.userId = previous);
+    Session.userId = 'user_1';
+    final own =
+        (LiveRoomEvent.decode('comment.new', {
+                  'user': {'userId': 'user_1'},
+                })
+                as LiveCommentAdded)
+            .comment;
+    expect(ownLiveComment(own), isTrue);
+    expect(liveCommentActions(own).map((action) => action.$1), ['reply']);
+  });
+  final comment =
+      (LiveRoomEvent.decode('comment.new', {
+                'id': 'c',
+                'user': {'userId': 'ana', 'name': 'Ana'},
+                'text': 'Sí',
+                'replyTo': {'commentId': 'p', 'name': 'José', 'text': '¿Azul?'},
+              })
+              as LiveCommentAdded)
+          .comment;
+
+  test('anclar y desanclar son acciones exclusivas del emisor', () {
+    expect(liveCommentActions(comment).map((a) => a.$2), [
+      'Responder',
+      'Reportar',
+    ]);
+    expect(liveCommentActions(comment, owner: true).last.$2, 'Anclar');
+    expect(
+      liveCommentActions(comment, owner: true, pinned: true).last.$2,
+      'Desanclar',
+    );
+    expect(
+      (LiveRoomEvent.decode('comment.new', {}) as LiveCommentAdded)
+          .comment
+          .replyTo,
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'muestra la cita y el perfil de comprador sin acciones de tienda',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => LiveComments(
+                [comment],
+                profile: (c) => showLiveProfile(
+                  context,
+                  c,
+                  'tienda',
+                  (_) => fail('Tienda'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('↪ José: ¿Azul?'), findsOneWidget);
+      await tester.tap(find.byType(LiveAvatar));
+      await tester.pumpAndSettle();
+      expect(find.text('Ana'), findsOneWidget);
+      expect(find.text('Ver tienda'), findsNothing);
+      expect(find.text('Seguir tienda'), findsNothing);
+    },
+  );
+
+  testWidgets('se puede cancelar la respuesta', (tester) async {
+    final input = TextEditingController();
+    addTearDown(input.dispose);
+    var cancelled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveChatInput(
+            controller: input,
+            send: () {},
+            hint: 'Comentar',
+            reply: comment,
+            cancelReply: () => cancelled = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Respondiendo a Ana'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancelar respuesta'));
+    expect(cancelled, isTrue);
+  });
+
+  testWidgets('reportar requiere confirmación y muestra el resultado', (
+    tester,
+  ) async {
+    var sent = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  reportLiveComment(context, comment, (id, reason) async {
+                    expect(id, 'c');
+                    expect(reason, 'Spam');
+                    sent = true;
+                    return (ok: true, id: id, error: null);
+                  }),
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spam'));
+    await tester.pumpAndSettle();
+    expect(sent, isFalse);
+    await tester.tap(find.text('Reportar'));
+    await tester.pumpAndSettle();
+    expect(sent, isTrue);
+    expect(find.text('Reporte enviado.'), findsOneWidget);
+  });
+
+  testWidgets('los avisos se muestran de uno en uno', (tester) async {
+    final stream = StreamController<LiveActivityBatch>();
+    addTearDown(stream.close);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: LiveActivityToasts(stream.stream))),
+    );
+    stream.add(
+      LiveRoomEvent.decode('activity.batch', {
+            'likes': {
+              'total': 14,
+              'users': [
+                {'name': 'Ana', 'count': 13},
+                {'name': 'Eva'},
+              ],
+            },
+            'shares': {
+              'total': 1,
+              'users': [
+                {'name': 'Luis'},
+              ],
+            },
+          })
+          as LiveActivityBatch,
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Ana y 1 más dieron like'), findsOneWidget);
+    expect(find.text('Luis compartió tu live'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 2200));
+    expect(find.text('Luis compartió tu live'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2200));
+    expect(find.byType(LiveAvatar), findsNothing);
+  });
+
+  for (final missing in [false, true]) {
+    testWidgets('palabras bloqueadas, servidor antiguo: $missing', (
+      tester,
+    ) async {
+      final api = _Words()..missing = missing;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [livesApiProvider.overrideWithValue(api)],
+          child: const MaterialApp(home: Scaffold(body: LiveBlockedWords())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Palabras bloqueadas del chat');
+      if (missing) {
+        expect(title, findsNothing);
+        return;
+      }
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '  acción  ');
+      await tester.tap(find.byTooltip('Agregar palabra'));
+      await tester.pumpAndSettle();
+      expect(api.words, ['prueba', 'acción']);
+      tester.widget<InputChip>(find.byType(InputChip).first).onDeleted!();
+      await tester.pumpAndSettle();
+      expect(api.words, ['acción']);
+    });
+  }
+}

@@ -2,6 +2,14 @@
 // regenerar si cambia el backend.
 part of 'dto.dart';
 
+List<IdNameDto> storeCategoriesFromJson(Json json) {
+  final items = asJsonList(json['categories']);
+  if (items.isEmpty && json['storeCategory'] is Map) {
+    return [IdNameDto.fromJson(asJson(json['storeCategory']))];
+  }
+  return items.map(IdNameDto.fromJson).toList();
+}
+
 // Tienda: perfil, plan, banco, encargados, catálogo público, payouts.
 
 class BankDetailsMaskedDto {
@@ -85,7 +93,9 @@ class CatalogGroupDto {
 }
 
 class CatalogProductDto {
+  final String? audience;
   const CatalogProductDto({
+    this.audience,
     required this.id,
     required this.title,
     required this.description,
@@ -109,6 +119,7 @@ class CatalogProductDto {
   });
 
   factory CatalogProductDto.fromJson(Json json) => CatalogProductDto(
+        audience: asStringOrNull(json['audience']),
         id: asString(json['id']),
         title: asString(json['title']),
         description: asString(json['description']),
@@ -185,6 +196,7 @@ class CatalogProductDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -604,6 +616,7 @@ class PublicStoreDto {
     this.city,
     required this.createdAt,
     this.storeCategory,
+    this.categories = const [],
     this.storeSubcategory,
     required this.isVerified,
     required this.averageRating,
@@ -622,6 +635,7 @@ class PublicStoreDto {
         department: enumFromApiOrNull(BolivianDepartment.values, json['department']),
         city: asStringOrNull(json['city']),
         createdAt: _date(json['createdAt']),
+        categories: storeCategoriesFromJson(json),
         storeCategory: json['storeCategory'] is Map ? IdNameDto.fromJson(asJson(json['storeCategory'])) : null,
         storeSubcategory: json['storeSubcategory'] is Map ? IdNameDto.fromJson(asJson(json['storeSubcategory'])) : null,
         isVerified: asBool(json['isVerified']),
@@ -647,6 +661,7 @@ class PublicStoreDto {
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   final IdNameDto? storeCategory;
+  final List<IdNameDto> categories;
   final IdNameDto? storeSubcategory;
   /// KYC aprobado (identidad verificada) Ej.: `True`.
   final bool isVerified;
@@ -671,6 +686,7 @@ class PublicStoreDto {
         'city': city,
         'createdAt': _dateOut(createdAt),
         'storeCategory': storeCategory?.toJson(),
+        'categories': [for (final c in categories) c.toJson()],
         'storeSubcategory': storeSubcategory?.toJson(),
         'isVerified': isVerified,
         'averageRating': averageRating,
@@ -978,6 +994,7 @@ class StoreProfileDto {
     this.city,
     required this.createdAt,
     this.storeCategory,
+    this.categories = const [],
     this.storeSubcategory,
     required this.kycStatus,
     required this.viewCount,
@@ -1001,6 +1018,7 @@ class StoreProfileDto {
         department: enumFromApiOrNull(BolivianDepartment.values, json['department']),
         city: asStringOrNull(json['city']),
         createdAt: _date(json['createdAt']),
+        categories: storeCategoriesFromJson(json),
         storeCategory: json['storeCategory'] is Map ? IdNameDto.fromJson(asJson(json['storeCategory'])) : null,
         storeSubcategory: json['storeSubcategory'] is Map ? IdNameDto.fromJson(asJson(json['storeSubcategory'])) : null,
         kycStatus: enumFromApi(KycStatus.values, json['kycStatus'], KycStatus.values.first),
@@ -1031,6 +1049,7 @@ class StoreProfileDto {
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   final IdNameDto? storeCategory;
+  final List<IdNameDto> categories;
   final IdNameDto? storeSubcategory;
   /// Ej.: `APPROVED`.
   final KycStatus kycStatus;
@@ -1062,6 +1081,7 @@ class StoreProfileDto {
         'city': city,
         'createdAt': _dateOut(createdAt),
         'storeCategory': storeCategory?.toJson(),
+        'categories': [for (final c in categories) c.toJson()],
         'storeSubcategory': storeSubcategory?.toJson(),
         'kycStatus': kycStatus.api,
         'viewCount': viewCount,
@@ -1169,6 +1189,7 @@ class TopRatedStoreDto {
     required this.sellerId,
     required this.storeName,
     this.logoUrl,
+    this.categories = const [],
     this.bannerUrl,
     this.city,
     this.department,
@@ -1179,6 +1200,7 @@ class TopRatedStoreDto {
   factory TopRatedStoreDto.fromJson(Json json) => TopRatedStoreDto(
         sellerId: asString(json['sellerId']),
         storeName: asString(json['storeName']),
+        categories: storeCategoriesFromJson(json),
         logoUrl: asStringOrNull(json['logoUrl']),
         bannerUrl: asStringOrNull(json['bannerUrl']),
         city: asStringOrNull(json['city']),
@@ -1192,6 +1214,7 @@ class TopRatedStoreDto {
   /// Ej.: `Tienda Don Pepe`.
   final String storeName;
   final String? logoUrl;
+  final List<IdNameDto> categories;
   final String? bannerUrl;
   /// Ej.: `La Paz`.
   final String? city;
@@ -1206,6 +1229,7 @@ class TopRatedStoreDto {
         'sellerId': sellerId,
         'storeName': storeName,
         'logoUrl': logoUrl,
+        'categories': [for (final c in categories) c.toJson()],
         'bannerUrl': bannerUrl,
         'city': city,
         'department': department?.api,
@@ -1294,6 +1318,7 @@ class UpdateStoreProfileDto {
     this.bannerUrl,
     this.description,
     this.storeCategoryId,
+    this.categoryIds,
     this.storeSubcategoryId,
     this.department,
     this.city,
@@ -1317,6 +1342,7 @@ class UpdateStoreProfileDto {
   final String? description;
   /// Categoría principal de la tienda
   final String? storeCategoryId;
+  final List<String>? categoryIds;
   /// Subcategoría principal; debe pertenecer a storeCategoryId
   final String? storeSubcategoryId;
   /// Ej.: `LA_PAZ`.
@@ -1346,6 +1372,7 @@ class UpdateStoreProfileDto {
         if (bannerUrl != null) 'bannerUrl': bannerUrl,
         if (description != null) 'description': description,
         if (storeCategoryId != null) 'storeCategoryId': storeCategoryId,
+        if (categoryIds != null) 'categoryIds': categoryIds,
         if (storeSubcategoryId != null) 'storeSubcategoryId': storeSubcategoryId,
         if (department != null) 'department': department!.api,
         if (city != null) 'city': city,

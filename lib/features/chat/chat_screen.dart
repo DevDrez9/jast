@@ -28,6 +28,15 @@ class ChatScreen extends ConsumerWidget {
       drawer: const AppDrawer(),
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const _ArchivedChats(),
+            )),
+            icon: const Icon(Icons.archive_outlined),
+            label: const Text('Archivados'),
+          ),
+        ],
         title: Text(
           'Mensajes',
           style: AppTypography.textTheme.headlineMedium?.copyWith(color: AppColors.textPrimary),
@@ -134,19 +143,68 @@ class _SellerChatList extends ConsumerWidget {
   }
 }
 
-class ChatTile extends StatelessWidget {
+class _ArchivedChats extends ConsumerWidget {
+  const _ArchivedChats();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chats = ref.watch(modeChatsProvider).where((c) => c.archived).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Archivados')),
+      body: ref.watch(archivedLoaderProvider).when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(child: TextButton(
+          onPressed: () => ref.invalidate(archivedLoaderProvider),
+          child: const Text('No se pudieron cargar. Reintentar'),
+        )),
+        data: (_) => chats.isEmpty
+            ? const Center(child: Text('No tienes chats archivados'))
+            : ListView.builder(itemCount: chats.length, itemBuilder: (_, i) => ChatTile(chat: chats[i])),
+      ),
+    );
+  }
+}
+
+class ChatTile extends ConsumerWidget {
   final ChatSessionModel chat;
 
   const ChatTile({super.key, required this.chat});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> change(bool archive) async {
+      final messenger = ScaffoldMessenger.of(context);
+      final notifier = ref.read(chatSessionsProvider.notifier);
+      final ok = await notifier.setArchived(chat.id, archive);
+      if (!messenger.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(
+        content: Text(ok ? (archive ? 'Chat archivado' : 'Chat desarchivado') : 'No se pudo actualizar el chat'),
+        action: !ok ? null : SnackBarAction(label: 'Deshacer', onPressed: () async {
+          final restored = await notifier.setArchived(chat.id, !archive);
+          if (!restored && messenger.mounted) {
+            messenger.showSnackBar(const SnackBar(content: Text('No se pudo deshacer el cambio')));
+          }
+        }),
+      ));
+    }
     final bool hasUnread = chat.unread > 0;
     final bool isDisputa = chat.stage == ChatStage.cerradoDisputa;
 
     return Container(
       color: AppColors.surface,
       child: ListTile(
+        onLongPress: () async {
+          final confirmed = await showModalBottomSheet<bool>(
+            context: context,
+            builder: (sheet) => SafeArea(child: ListTile(
+              leading: Icon(chat.archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+              title: Text(chat.archived ? 'Desarchivar' : 'Archivar'),
+              onTap: () => Navigator.pop(sheet, true),
+            )),
+          );
+          if (confirmed == true && context.mounted) await change(!chat.archived);
+        },
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
           vertical: AppSpacing.sm,

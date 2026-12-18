@@ -27,6 +27,7 @@ dependencies:
   socket_io_client: ^3.0.0
   # Flutter 3.35 fija meta en 1.16.0. LiveKit 2.6.5 ya exige 1.17.0.
   livekit_client: 2.6.4
+  flutter_webrtc: 1.3.0
   # v4: mapas (OSM o Mapbox), QR, cámara, GPS del repartidor y etiquetas.
   flutter_map: ^8.1.1
   latlong2: ^0.9.1

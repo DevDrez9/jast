@@ -4,7 +4,8 @@ import 'package:dio/dio.dart' show Options;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jota_store/core/auth/auth_provider.dart' show sessionScopeProvider;
+import 'package:jota_store/core/auth/auth_provider.dart'
+    show sessionScopeProvider;
 import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/api/live_media_api.dart';
@@ -84,8 +85,24 @@ class _Socket extends Fake implements LiveRoomClient {
   Stream<LiveRoomEvent> get events => stream.stream;
 
   @override
+  void share() => log.add('share $id');
+
+  @override
+  Future<LiveCommentResult> sendComment(String text, {String? replyTo}) async {
+    log.add('comment $text $replyTo');
+    return (ok: true, id: 'new', error: null);
+  }
+
+  @override
+  Future<LiveCommentResult> report(String commentId, String reason) async {
+    log.add('report $commentId $reason');
+    return (ok: true, id: commentId, error: null);
+  }
+
+  @override
   void connect() {
     log.add('socket $id');
+    stream.add(const LiveConnectionChanged(LiveConnection.connected));
     stream.add(
       LiveRoomEvent.decode('live.state', {
         'liveId': id,
@@ -179,6 +196,31 @@ void main() {
           }),
       ],
     );
+  });
+
+  testWidgets('el espectador responde, reporta y comparte sin poder anclar', (
+    tester,
+  ) async {
+    final provider = liveRoomProvider('a');
+    final sub = container.listen(provider, (_, _) {});
+    final room = container.read(provider.notifier);
+    room.share();
+    await tester.pump();
+    media.pending.complete(
+      const MediaTokenDto(url: 'wss://video.invalid', token: 'video'),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    room.videoStarted();
+    await tester.pump();
+    await room.comment('Sí', replyTo: '150');
+    await room.report('150', 'Spam');
+    room.share();
+    expect(log, containsAll(['comment Sí 150', 'report 150 Spam', 'share a']));
+    expect(log.where((line) => line == 'share a'), hasLength(1));
+    expect((await room.pinComment('150')).ok, isFalse);
+    expect((await room.pinComment(null)).ok, isFalse);
+    sub.close();
+    await tester.pump(const Duration(seconds: 5));
   });
 
   group('Inicio de una transmisión programada', () {

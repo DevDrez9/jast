@@ -19,6 +19,12 @@ final chatApiProvider = Provider<ChatApi>((ref) => ChatApi(ref.watch(apiClientPr
 /// Chat — chat.
 class ChatApi {
   ChatApi(this._api);
+
+  Future<bool> setArchived(String id, bool archived) async {
+    final action = archived ? 'archive' : 'unarchive';
+    final result = asJson(await _api.post('/chat/sessions/$id/$action'));
+    return result['archived'] == archived;
+  }
   final ApiClient _api;
 
   Future<MessageEntity> sendPaymentProof(String sessionId, String imageUrl) async =>
@@ -70,7 +76,7 @@ class ChatApi {
   ///
   /// `GET /chat/sessions` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).
   /// Respuesta: `ChatSessionListItemDto[]`.
-  Future<List<ChatSessionListItemDto>> getMySessions({ChatStage? stage, String? role, Options? options}) async => [for (final e in asJsonList(await _api.send(ApiEndpoints.chatGetMySessions, query: {'stage': stage?.api, 'role': role}, options: options))) ChatSessionListItemDto.fromJson(e)];
+  Future<List<ChatSessionListItemDto>> getMySessions({bool? archived, ChatStage? stage, String? role, Options? options}) async => [for (final e in asJsonList(await _api.send(ApiEndpoints.chatGetMySessions, query: {if (archived != null) 'archived': archived, 'stage': stage?.api, 'role': role}, options: options))) ChatSessionListItemDto.fromJson(e)];
 
   /// Contadores de conversaciones por etapa (badges de pestañas)
   ///

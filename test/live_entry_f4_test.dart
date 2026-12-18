@@ -91,6 +91,18 @@ void main() {
     final router = GoRouter(
       initialLocation: path,
       routes: [
+        ShellRoute(
+          builder: (_, _, child) => Scaffold(body: child),
+          routes: [
+            GoRoute(
+              path: '/home',
+              builder: (context, _) => TextButton(
+                onPressed: () => context.push('/lives'),
+                child: const Text('Lives'),
+              ),
+            ),
+          ],
+        ),
         GoRoute(path: '/lives', builder: (_, _) => const LiveFeedScreen()),
         GoRoute(
           path: '/lives/:id',
@@ -128,6 +140,29 @@ void main() {
     );
     await pump(tester);
   }
+
+  testWidgets('Más opciones abre el menú y la X sale del live a Inicio', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2280);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(top: 112);
+    addTearDown(tester.view.reset);
+    await openFeed(tester, path: '/home');
+    await tester.tap(find.text('Lives'));
+    await pump(tester);
+    await tester.tap(find.byTooltip('Más opciones'));
+    await pump(tester);
+    expect(find.text('Reportar live'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 500));
+    await pump(tester);
+    expect(find.text('Reportar live'), findsNothing);
+    await tester.tapAt(const Offset(984, 328) / 3);
+    await pump(tester);
+    expect(find.byType(LiveBuyerRoom, skipOffstage: false), findsNothing);
+    expect(find.text('Lives'), findsOneWidget);
+    await close(tester);
+  });
 
   for (final withSizes in [false, true]) {
     testWidgets(

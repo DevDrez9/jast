@@ -217,6 +217,8 @@ void main() {
         name: 'Rosario Mamani',
         avatarUrl: null,
         isSeller: false,
+        sellerId: null,
+        replyTo: null,
         text: 'Mensaje $number',
         at: null,
       );

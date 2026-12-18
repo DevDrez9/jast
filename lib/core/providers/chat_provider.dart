@@ -85,24 +85,59 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   String get _myUserId => Session.userId ?? '';
   final Set<String> _seen = {};
 
+  int _archiveVersion = 0;
+
+  Future<bool> setArchived(String id, bool value) async {
+    if (!mounted) return false;
+    try {
+      if (AppEnv.useApi && !await _api.setArchived(id, value)) return false;
+      if (!mounted) return false;
+      _archiveVersion++;
+      state = [for (final c in state) c.id == id ? c.copyWith(archived: value) : c];
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// GET /chat/sessions.
-  Future<void> load() async {
+  Future<void> load({bool archived = false}) async {
+    final version = _archiveVersion;
     if (AppEnv.useMock) return;
     final auth = _ref.read(authProvider);
     final store = auth is AuthAuthenticated && (auth.isSeller || auth.isStoreManager);
     try {
+      Future<List<ChatSessionListItemDto>> fetch(String role) async {
+        try {
+          return await _api.getMySessions(role: role, archived: archived);
+        } on AppException catch (error) {
+          // Servidores anteriores con validación estricta de parámetros.
+          if (error.statusCode != 400) rethrow;
+          if (archived) return const [];
+          return _api.getMySessions(role: role);
+        }
+      }
+
       // `?role=buyer` y, si atiende una tienda, `?role=seller`.
       final byId = <String, ChatSessionModel>{
-        for (final c in await _api.getMySessions(role: 'buyer')) c.id: c.toDomain(myUserId: _myUserId),
+        for (final c in await fetch('buyer'))
+          if (c.archived == archived) c.id: c.toDomain(myUserId: _myUserId),
       };
       if (store) {
-        for (final c in await _api.getMySessions(role: 'seller')) {
+        for (final c in await fetch('seller')) {
+          if (c.archived != archived) continue;
           byId[c.id] = c.toDomain(myUserId: _myUserId);
         }
       }
+      if (!mounted || version != _archiveVersion) return;
+      for (final c in state) {
+        if (c.archived != archived) byId.putIfAbsent(c.id, () => c);
+      }
       final list = byId.values.toList()..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
       if (mounted) state = list;
-    } catch (_) {}
+    } catch (_) {
+      if (archived) rethrow;
+    }
   }
 
   /// Abre (o recupera) la conversación. API: el comprador usa
@@ -166,6 +201,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
               unread: 0,
               stage: session.stage,
               isNew: session.isNew,
+              archived: session.archived,
               activeOffer: session.activeOffer,
             ),
             ...state,
@@ -627,6 +663,9 @@ final chatSessionsProvider = StateNotifierProvider<ChatSessionsNotifier, List<Ch
 
 /// Bandeja al abrir la pestaña de chats (API: vuelve a pedir la lista).
 final chatSessionsLoaderProvider = FutureProvider.autoDispose<void>((ref) => ref.read(chatSessionsProvider.notifier).load());
+final archivedLoaderProvider = FutureProvider.autoDispose<void>(
+  (ref) => ref.watch(chatSessionsProvider.notifier).load(archived: true),
+);
 
 /// Mensajes por conversación.
 class ChatMessagesNotifier extends StateNotifier<Map<String, List<ChatMessage>>> {
@@ -753,7 +792,7 @@ final modeChatsProvider = Provider<List<ChatSessionModel>>((ref) {
 
 /// `GET /chat/unread-count` → `{ conversations, messages }`.
 final chatUnreadSummaryProvider = Provider<({int conversations, int messages})>((ref) {
-  final chats = ref.watch(modeChatsProvider);
+  final chats = ref.watch(modeChatsProvider).where((c) => !c.archived);
   return (
     conversations: chats.where((c) => c.unread > 0).length,
     messages: chats.fold(0, (sum, c) => sum + c.unread),
@@ -767,7 +806,7 @@ final sellerChatsByTabProvider =
     Provider.family<List<ChatSessionModel>, SellerChatTab>((ref, tab) {
       final allChats = ref.watch(modeChatsProvider);
       final filteredChats = allChats
-          .where((chat) => tab.matches(chat.stage))
+          .where((chat) => !chat.archived && tab.matches(chat.stage))
           .toList();
 
       // Ordenar por el último mensaje (más reciente primero)

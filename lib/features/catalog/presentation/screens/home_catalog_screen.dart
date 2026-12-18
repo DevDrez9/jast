@@ -29,6 +29,8 @@ import '../../../../core/widgets/product_card.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../offers_ranking/presentation/widgets/featured_stores_widget.dart';
 import '../widgets/home_featured_widget.dart';
+import '../../../../core/widgets/image_viewer.dart';
+import '../../../../core/widgets/app_network_image.dart';
 import '../models/catalog_models.dart';
 import '../../../../core/widgets/app_drawer.dart';
 import '../../../../core/widgets/sell_on_jast.dart';
@@ -89,6 +91,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
     _searchController.clear();
     ref.read(searchQueryProvider.notifier).state = '';
     ref.read(selectedCategoryProvider.notifier).state = 'Todos';
+    ref.read(catalogAudienceProvider.notifier).state = null;
   }
 
   void _openProduct(Product product) {
@@ -166,7 +169,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
     final sellerMode = auth is AuthAuthenticated && auth.activeRole == AppRole.seller;
     final query = ref.watch(searchQueryProvider).trim();
     final isBrowsing = ref.watch(selectedCategoryProvider) == 'Todos' &&
-        query.isEmpty;
+        ref.watch(catalogAudienceProvider) == null && query.isEmpty;
 
     // Atrás de Android con una búsqueda o categoría activa: vuelve a la
     // portada en vez de cerrar la app.
@@ -345,9 +348,11 @@ class _CategoryFilters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final audience = ref.watch(catalogAudienceProvider);
+    final tree = ref.watch(categoriesProvider);
     final categories = [
       'Todos',
-      ...ref.watch(categoriesProvider).map((c) => c.name),
+      ...tree.map((c) => c.name),
     ];
     final selected = ref.watch(selectedCategoryProvider);
     final textTheme = Theme.of(context).textTheme;
@@ -361,6 +366,24 @@ class _CategoryFilters extends ConsumerWidget {
             padding: EdgeInsets.symmetric(horizontal: AppSpacing.margin),
             child: HomeCityButton(),
           ),
+          if (ref.watch(catalogAudienceSupportedProvider))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+              child: PopupMenuButton<String>(
+                onSelected: (v) => ref.read(catalogAudienceProvider.notifier).state = v.isEmpty ? null : v,
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: '', child: Text('Todos los públicos')),
+                  for (final e in audienceLabels.entries)
+                    PopupMenuItem(value: e.key, child: Text(e.value)),
+                ],
+                child: Chip(
+                  avatar: const Icon(Icons.people_outline),
+                  label: Text(audienceLabels[audience] ?? 'Público'),
+                  deleteIcon: const Icon(Icons.close),
+                  onDeleted: audience == null ? null : () => ref.read(catalogAudienceProvider.notifier).state = null,
+                ),
+              ),
+            ),
           const SizedBox(height: AppSpacing.md),
           SizedBox(
             height: 36,
@@ -372,7 +395,16 @@ class _CategoryFilters extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final category = categories[index];
                 final isSelected = category == selected;
+                final c = index == 0 ? null : tree[index - 1];
+                final images = [
+                  if (c != null && c.imageUrl.isNotEmpty) c.imageUrl,
+                  if (c != null) for (final s in c.subcategories) if (s.imageUrl.isNotEmpty) s.imageUrl,
+                ];
                 return ChoiceChip(
+                  avatar: images.isEmpty ? null : ZoomImage(
+                    urls: images,
+                    child: ClipOval(child: AppNetworkImage(url: images.first, width: 24, height: 24)),
+                  ),
                   label: Text(category),
                   selected: isSelected,
                   showCheckmark: false,

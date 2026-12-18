@@ -199,6 +199,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     ref.read(storeProfileProvider.notifier).setFromSession(
           storeName: seller.storeName,
           storeCategoryId: seller.storeCategoryId,
+          categories: seller.categories,
           department: seller.department,
           city: seller.city,
           logoUrl: seller.logoUrl,
@@ -258,7 +259,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> updateProfilePhoto(Uint8List? jpeg) async {
     final userId = Session.userId;
     final initial = state;
-    if (initial is! AuthAuthenticated || initial.isSeller || AppEnv.useMock) return;
+    if (initial is! AuthAuthenticated || AppEnv.useMock) return;
     String? url;
     if (jpeg != null) {
       final upload = await ref.read(storageApiProvider).uploadFile(FormData.fromMap({
@@ -271,7 +272,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
     if (!mounted || Session.userId != userId) return;
     final user = state;
-    if (user is! AuthAuthenticated || user.isSeller) return;
+    if (user is! AuthAuthenticated) return;
     // El DTO generado omite los nulos. Para quitar la foto hay que enviarlo.
     final result = await ref.read(apiClientProvider).patch('/users/me',
         data: {'profilePictureUrl': url});

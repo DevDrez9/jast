@@ -917,6 +917,7 @@ class SellerProfileEntity {
     this.bannerUrl,
     this.description,
     this.storeCategoryId,
+    this.categories = const [],
     this.storeSubcategoryId,
     this.department,
     this.city,
@@ -952,6 +953,7 @@ class SellerProfileEntity {
         bannerUrl: asStringOrNull(json['bannerUrl']),
         description: asStringOrNull(json['description']),
         storeCategoryId: asStringOrNull(json['storeCategoryId']),
+        categories: storeCategoriesFromJson(json),
         storeSubcategoryId: asStringOrNull(json['storeSubcategoryId']),
         department: enumFromApiOrNull(BolivianDepartment.values, json['department']),
         city: asStringOrNull(json['city']),
@@ -990,6 +992,7 @@ class SellerProfileEntity {
   /// «Sobre la tienda». Ej.: `Ropa urbana importada. Envíos a todo el país.`.
   final String? description;
   final String? storeCategoryId;
+  final List<IdNameDto> categories;
   final String? storeSubcategoryId;
   /// Ej.: `LA_PAZ`.
   final BolivianDepartment? department;
@@ -1042,6 +1045,7 @@ class SellerProfileEntity {
         'bannerUrl': bannerUrl,
         'description': description,
         'storeCategoryId': storeCategoryId,
+        'categories': [for (final c in categories) c.toJson()],
         'storeSubcategoryId': storeSubcategoryId,
         'department': department?.api,
         'city': city,

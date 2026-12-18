@@ -44,6 +44,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     if (old == null || !incoming.isSummary || old.isSummary) return incoming;
     return incoming.copyWith(
       description: old.description,
+      audience: incoming.audience ?? old.audience,
       chatGreeting: old.chatGreeting,
       productVariants: incoming.productVariants.isEmpty ? old.productVariants : null,
       measurements: old.measurements,
@@ -159,7 +160,10 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     }
     var updated = false;
     try {
-      var saved = await _repo.update(product, clearCostPrice: before?.costPrice != null && product.costPrice == null);
+      var saved = await _repo.update(product,
+        clearCostPrice: before?.costPrice != null && product.costPrice == null,
+        clearAudience: before?.audience != null && product.audience == null,
+      );
       updated = true;
       if (previousStatus != null && previousStatus != product.status) {
         await _repo.setStatus(product.id, product.status);
@@ -400,6 +404,14 @@ final categoriesProvider =
 
 /// Nombre de la categoría seleccionada o 'Todos'.
 final selectedCategoryProvider = StateProvider<String>((ref) => 'Todos');
+final catalogAudienceProvider = StateProvider<String?>((ref) => null);
+final catalogAudienceSupportedProvider = StateProvider<bool>((ref) => true);
+
+void _disableAudience(Ref ref) {
+  ref.read(catalogAudienceSupportedProvider.notifier).state = false;
+  // El cambio reinicia la búsqueda desde la primera página sin público.
+  ref.read(catalogAudienceProvider.notifier).state = null;
+}
 
 final searchQueryProvider = StateProvider<String>((ref) => '');
 
@@ -419,6 +431,7 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
   }
   final q = ref.watch(searchQueryProvider).trim();
   final selected = ref.watch(selectedCategoryProvider);
+  final audience = ref.watch(catalogAudienceProvider);
   final sort = ref.watch(catalogSortProvider);
   final categoryId = selected == 'Todos'
       ? null
@@ -430,10 +443,17 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
     if (!ref.mounted) return;
   }
   // Si el servidor no responde, error con «Reintentar» (no esqueleto eterno).
-  final result = await ref
-      .read(catalogRepositoryProvider)
-      .search(q: q.isEmpty ? null : q, categoryId: categoryId, sort: sort.name, limit: kCatalogPageSize)
-      .timeout(kCatalogTimeout);
+  final ProductPage result;
+  try {
+    result = await ref
+        .read(catalogRepositoryProvider)
+        .search(q: q.isEmpty ? null : q, audience: audience, categoryId: categoryId, sort: sort.name, limit: kCatalogPageSize)
+        .timeout(kCatalogTimeout);
+  } on AppException catch (error) {
+    if (audience == null || error.statusCode != 400) rethrow;
+    if (ref.mounted) _disableAudience(ref);
+    return;
+  }
   if (!ref.mounted) return;
   ref.read(productsProvider.notifier).upsertAll(result.items);
   ref.read(catalogIdsProvider.notifier).state = [for (final p in result.items) p.id];
@@ -477,6 +497,7 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
     state = (page: state.page, hasMore: true, loading: true);
     final q = _ref.read(searchQueryProvider).trim();
     final selected = _ref.read(selectedCategoryProvider);
+    final audience = _ref.read(catalogAudienceProvider);
     String? categoryId;
     for (final c in _ref.read(categoriesProvider)) {
       if (c.name == selected) categoryId = c.id;
@@ -487,6 +508,7 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
           .search(
             q: q.isEmpty ? null : q,
             categoryId: categoryId,
+            audience: audience,
             sort: _ref.read(catalogSortProvider).name,
             page: next,
             limit: kCatalogPageSize,
@@ -501,8 +523,12 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
       _cursor = result.nextCursor;
       final more = (_cursor?.startsWith('m:') ?? false) || result.hasMore;
       state = (page: next, hasMore: more && result.items.isNotEmpty, loading: false);
-    } catch (_) {
-      if (mounted && generation == _generation) state = (page: state.page, hasMore: true, loading: false);
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      state = (page: state.page, hasMore: true, loading: false);
+      if (audience != null && error is AppException && error.statusCode == 400) {
+        _disableAudience(_ref);
+      }
     }
   }
 }
@@ -516,6 +542,7 @@ final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
   final products = ref.watch(catalogProvider);
   final categories = ref.watch(categoriesProvider);
   final selected = ref.watch(selectedCategoryProvider);
+  final audience = ref.watch(catalogAudienceProvider);
   final query = ref.watch(searchQueryProvider).trim().toLowerCase();
 
   String? categoryId;
@@ -546,7 +573,7 @@ final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
           query.isEmpty ||
           p.title.toLowerCase().contains(query) ||
           (CatalogMockData.sellerOf(p.sellerId)?.storeName.toLowerCase().contains(query) ?? false);
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesQuery && (audience == null || p.audience == audience);
     }).toList();
     // Con la API el backend ya ordena (`sort`); se repite aquí para que lo
     // agregado después (favoritos, portada) no desordene la lista.

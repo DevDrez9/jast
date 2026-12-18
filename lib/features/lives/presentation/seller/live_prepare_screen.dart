@@ -19,6 +19,7 @@ import '../../application/lives_providers.dart';
 import '../../application/seller_live_mock.dart';
 import '../widgets/live_camera_filter_selector.dart';
 import 'seller_live_widgets.dart';
+import 'live_blocked_words.dart';
 import 'live_schedule_screen.dart';
 
 class LivePrepareScreen extends ConsumerWidget {
@@ -209,6 +210,7 @@ class _PreLiveState extends ConsumerState<_PreLive> {
               icon: const Icon(Icons.edit_outlined),
             ),
           ),
+          if (AppEnv.useApi) const LiveBlockedWords(),
           CheckboxListTile(
             secondary: const Icon(Icons.light_mode_outlined),
             title: const Text('La luz se ve bien'),

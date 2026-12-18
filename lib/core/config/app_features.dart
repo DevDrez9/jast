@@ -23,7 +23,11 @@ abstract final class AppFeatures {
   );
 
   static final sellerIdentityRequired = Provider<bool>(
-    (ref) => ref.watch(appConfigProvider).value?.sellerIdentityRequired ?? false,
+    (ref) {
+      final config = ref.watch(appConfigProvider);
+      return !config.isLoading && !config.hasError &&
+          (config.asData?.value.sellerIdentityRequired ?? false);
+    },
   );
 
   static final productMeasurementsRequired = Provider<bool>(
@@ -35,6 +39,17 @@ abstract final class AppFeatures {
 
 bool _matchesRoute(String path, String prefix) =>
     path == prefix || path.startsWith('$prefix/');
+
+String? sellerIdentityRedirect(Uri uri, {required bool requiredForSeller}) {
+  if (requiredForSeller) return null;
+  final path = uri.path.toLowerCase().replaceFirst(RegExp(r'/+$'), '');
+  if (path == '/identity' && uri.queryParameters['purpose'] == 'RIDER') return null;
+  if (path == '/store/verify-identity') return '/store';
+  if (path == '/identity' || path == '/identity/didit-return' || path == '/auth/kyc') {
+    return '/home';
+  }
+  return null;
+}
 
 String? featureRedirect(String path) {
   if (!AppFeatures.paymentsEnabled &&

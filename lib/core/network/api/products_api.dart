@@ -24,7 +24,7 @@ class ProductsApi {
   ///
   /// `GET /products` — acceso: público (sin token).
   /// Respuesta: `ProductSearchResponseDto`.
-  Future<ProductSearchResponseDto> searchProducts({String? q, BolivianDepartment? department, String? city, String? categoryId, String? subcategoryId, String? sellerId, int? page, int? limit, String? cursor, String? sort, Options? options}) async => ProductSearchResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.productsSearchProducts, query: {'q': q, 'department': department?.api, 'city': city, 'categoryId': categoryId, 'subcategoryId': subcategoryId, 'sellerId': sellerId, 'page': page, 'limit': limit, 'cursor': cursor, 'sort': sort}, options: options)));
+  Future<ProductSearchResponseDto> searchProducts({String? audience, String? q, BolivianDepartment? department, String? city, String? categoryId, String? subcategoryId, String? sellerId, int? page, int? limit, String? cursor, String? sort, Options? options}) async => ProductSearchResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.productsSearchProducts, query: {if (audience != null) 'audience': audience, 'q': q, 'department': department?.api, 'city': city, 'categoryId': categoryId, 'subcategoryId': subcategoryId, 'sellerId': sellerId, 'page': page, 'limit': limit, 'cursor': cursor, 'sort': sort}, options: options)));
 
   /// Publicar un producto
   ///

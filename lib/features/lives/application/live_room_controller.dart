@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dio/dio.dart' show DioException;
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -10,6 +12,7 @@ import '../../../core/auth/auth_state.dart';
 import '../../../core/config/app_features.dart';
 import '../../../core/config/app_env.dart';
 import '../../../core/mock/mock_seeds.dart';
+import '../../../core/error/app_exception.dart';
 import '../../../core/network/api/live_media_api.dart';
 import '../../../core/network/api/lives_api.dart';
 import '../../../core/network/api_call.dart';
@@ -90,6 +93,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   int _mockPeak = 0;
   int _mockComments = 0;
   final _mockViewers = <String>{};
+  final _activity = StreamController<LiveActivityBatch>.broadcast();
+  Stream<LiveActivityBatch> get activity => _activity.stream;
   LiveRoomClient? _client;
   StreamSubscription<LiveRoomEvent>? _subscription;
   LiveSocketAccess? _access;
@@ -299,6 +304,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           state = state.copyWith(isOwner: false, canInteract: false);
           unawaited(_open(Future.value(detail)));
         }
+        if (error is AppException &&
+            publisherBusy(error.code ?? error.message)) {
+          throw ServerException(publisherBusyMessage);
+        }
         rethrow;
       }
     });
@@ -463,6 +472,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
         }
       case LiveConnectionChanged():
         state = state.copyWith(connection: event.connection);
+      case LiveActivityBatch():
+        if (state.isOwner) _activity.add(event);
       case LiveCommentAdded():
         if (AppEnv.useMock && state.isOwner && !event.comment.isSeller) {
           _mockViewers.add(event.comment.userId);
@@ -548,6 +559,18 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
       case LiveEnded():
         _finish(event.reason);
       case LiveRoomError():
+        if (state.isOwner && publisherBusy(event.code)) {
+          _closeRoom();
+          _keepPublishing(false);
+          state = state.copyWith(
+            error: () => LiveRoomError(event.code, publisherBusyMessage),
+            isOwner: false,
+            canInteract: false,
+            connection: LiveConnection.disconnected,
+            media: () => null,
+          );
+          return;
+        }
         if (event.code == 'ROOM_CLOSED' || event.code == 'KICKED') {
           _finish(event.code, kicked: event.code == 'KICKED');
           return;
@@ -581,6 +604,15 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           media.token.isNotEmpty) {
         _setViewerMedia(media);
         state = state.copyWith(media: () => media);
+      }
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      if (mounted &&
+          state.isOwner &&
+          revision == _mediaRevision &&
+          data is Map &&
+          publisherBusy(data['code']?.toString())) {
+        handleRoomEvent(const LiveRoomError('PUBLISHER_ACTIVE'));
       }
     } catch (_) {
       // El widget conserva la portada si el servicio de medios no responde.
@@ -619,12 +651,18 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     error: LiveCommentError.notAllowed,
   );
 
-  Future<LiveCommentResult> comment(String text) async {
+  Future<LiveCommentResult> comment(String text, {String? replyTo}) async {
     if (state.muted) {
       return (ok: false, id: null, error: LiveCommentError.muted);
     }
     if (!state.canInteract) return _denied;
-    return await _client?.sendComment(text) ?? _denied;
+    return await _client?.sendComment(text, replyTo: replyTo) ?? _denied;
+  }
+
+  void share() {
+    if (!state.isOwner && state.connection == LiveConnection.connected) {
+      _client?.share();
+    }
   }
 
   void like([int count = 1]) {
@@ -639,7 +677,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   Future<LiveCommentResult> report(String commentId, String reason) async =>
       await _client?.report(commentId, reason) ?? _denied;
 
-  Future<LiveCommentResult> pinComment(String commentId) async =>
+  Future<LiveCommentResult> pinComment(String? commentId) async =>
       state.isOwner ? await _client?.pinComment(commentId) ?? _denied : _denied;
 
   Future<LiveCommentResult> deleteComment(String commentId) async =>
@@ -1002,6 +1040,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   @override
   void dispose() {
     _closeRoom();
+    unawaited(_activity.close());
     super.dispose();
   }
 }

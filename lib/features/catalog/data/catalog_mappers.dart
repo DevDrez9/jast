@@ -1,7 +1,7 @@
 import '../../../core/constants/app_enums.dart';
 import '../../../core/constants/enum_codec.dart';
 import '../../../core/network/json_utils.dart';
-import '../../../core/network/dto/dto.dart' show ProductVariantDto;
+import '../../../core/network/dto/dto.dart' show ProductVariantDto, storeCategoriesFromJson;
 import '../../../core/network/mappers/catalog_dto_mappers.dart'
     show ProductVariantMapper, productVariantDtoFrom, measurementsFromJson, measurementsToJson;
 import '../../../core/utils/status_labels.dart';
@@ -21,6 +21,7 @@ Subcategory subcategoryFromJson(Json j) => Subcategory(
       id: asString(j['id']),
       name: asString(j['name']),
       categoryId: asString(j['categoryId']),
+      imageUrl: asString(j['imageUrl']),
       measurementFields: asStringList(j['measurementFields']),
     );
 
@@ -70,6 +71,7 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
     CatalogMockData.registerSeller(SellerData(
       sellerId: sellerId,
       storeName: asString(seller['storeName']),
+      categories: known?.categories ?? storeCategoriesFromJson(seller),
       storeIconUrl: asString(seller['logoUrl'], known?.storeIconUrl ?? ''),
       bannerUrl: asStringOrNull(seller['bannerUrl']) ?? known?.bannerUrl,
       rating: hasRating ? asDouble(seller['averageRating']) : (known?.rating ?? 0),
@@ -92,6 +94,7 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
   return Product(
     id: asString(j['id']),
     title: asString(j['title']),
+    audience: asStringOrNull(j['audience']),
     description: asString(j['description']),
     chatGreeting: asStringOrNull(j['chatGreeting']),
     price: price,
@@ -134,6 +137,7 @@ OfferDetails? _offerFromCard(double price, Json o) {
 Json productToJson(
   Product p, {
   bool clearCostPrice = false,
+  bool clearAudience = false,
   bool includeVariantIds = true,
   bool clearChatGreeting = false,
   bool clearMeasurements = false,
@@ -142,6 +146,7 @@ Json productToJson(
         for (final variant in p.productVariants) productVariantDtoFrom(variant, includeId: includeVariantIds).toJson(),
       ],
       'title': p.title,
+      if (p.audience != null || clearAudience) 'audience': p.audience,
       'description': p.description,
       if (p.chatGreeting != null || clearChatGreeting) 'chatGreeting': p.chatGreeting,
       'price': p.price,
@@ -160,6 +165,7 @@ SellerData sellerFromPublicStore(Json j) => SellerData(
       sellerId: asString(j['id']),
       userId: asStringOrNull(j['userId']),
       storeName: asString(j['storeName']),
+      categories: storeCategoriesFromJson(j),
       storeIconUrl: asString(j['logoUrl']),
   bannerUrl: asStringOrNull(j['bannerUrl']),
       rating: asDouble(j['averageRating']),
@@ -174,6 +180,7 @@ SellerData sellerFromPublicStore(Json j) => SellerData(
 SellerData sellerFromTopRated(Json j) => SellerData(
       sellerId: asString(j['sellerId']),
       storeName: asString(j['storeName']),
+      categories: storeCategoriesFromJson(j),
       storeIconUrl: asString(j['logoUrl']),
   bannerUrl: asStringOrNull(j['bannerUrl']),
       rating: asDouble(j['averageRating']),

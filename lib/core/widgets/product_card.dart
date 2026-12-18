@@ -12,6 +12,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/formatters.dart';
 import 'app_network_image.dart';
+import 'image_viewer.dart';
 import 'favorite_button.dart';
 import 'jota_pressable.dart';
 
@@ -114,7 +115,10 @@ class ProductCard extends ConsumerWidget {
                     // otro bloqueo): la foto se apaga y sale «No disponible».
                     child: Opacity(
                       opacity: product.purchasable ? 1 : 0.5,
-                      child: AppNetworkImage(url: product.coverImage, iconSize: 40),
+                      child: ZoomImage(
+                        urls: product.imageUrls,
+                        child: AppNetworkImage(url: product.coverImage, iconSize: 40),
+                      ),
                     ),
                   ),
                   if (_badge != null)

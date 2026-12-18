@@ -71,6 +71,37 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  testWidgets('Seguir y Ver tienda comparten fila con texto grande', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: SizedBox(
+            width: 328, // 360 dp menos los márgenes de la sección.
+            child: ProductStoreRow(
+              seller: SellerData(
+                sellerId: 's1',
+                storeName: 'Tienda con un nombre muy largo de La Paz',
+                storeIconUrl: '',
+                rating: 5,
+                reviewsCount: 10,
+                isOfficial: true,
+              ),
+              onOpenStore: () {},
+              followButton: OutlinedButton(onPressed: () {}, child: const Text('Seguir · 113')),
+            ),
+          ),
+        ),
+      ),
+    ));
+    final open = find.text('Ver tienda');
+    final follow = find.text('Seguir · 113');
+    expect(tester.getCenter(follow).dy, closeTo(tester.getCenter(open).dy, 1));
+    expect(tester.getTopRight(follow).dx, lessThan(tester.getTopLeft(open).dx));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   testWidgets('Comprar por chat abre la conversación del producto', (tester) async {
     final router = GoRouter(
       initialLocation: '/product/p6',

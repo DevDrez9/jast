@@ -77,7 +77,7 @@ class AppDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
     final user = auth is AuthAuthenticated ? auth : null;
-    final store = user?.isSeller == true ? ref.watch(storeProfileProvider) : null;
+    final store = user?.activeRole == AppRole.seller ? ref.watch(storeProfileProvider) : null;
     final photo = (store == null ? user?.profilePictureUrl : store.logoUrl)?.trim() ?? '';
     final avatarName = store?.storeName.trim() ?? user?.name ?? '';
     final deliveryEnabled = ref.watch(AppFeatures.deliveryEnabled);
@@ -121,7 +121,7 @@ class AppDrawer extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(user?.name ?? 'Jast', style: textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(avatarName.isEmpty ? 'Jast' : avatarName, style: textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
                         const SizedBox(height: 2),
                         Text(
                           displayRole == null ? 'Sin sesión' : 'Modo ${displayRole.label.toLowerCase()}',

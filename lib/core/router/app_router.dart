@@ -179,6 +179,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
   final refresh = _RouterRefresh();
   authListenable.addListener(refresh.refresh);
+  ref.listen(AppFeatures.sellerIdentityRequired, (_, _) => refresh.refresh());
   ref.listen(AppFeatures.deliveryEnabled, (_, _) => refresh.refresh());
   ref.onDispose(() {
     authListenable.dispose();
@@ -194,7 +195,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final auth = authListenable.value;
       final location = state.matchedLocation;
       final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
-      final blocked = featureRedirect(state.uri.path) ??
+      final blocked = sellerIdentityRedirect(state.uri,
+              requiredForSeller: ref.read(AppFeatures.sellerIdentityRequired)) ??
+          featureRedirect(state.uri.path) ??
           deliveryRedirect(state.uri.path, deliveryEnabled: deliveryEnabled);
       if (blocked != null) return blocked;
       if (state.uri.path == '/') return '/home';

@@ -72,6 +72,8 @@ void main() {
       name: id,
       avatarUrl: null,
       isSeller: false,
+      sellerId: null,
+      replyTo: null,
       text: 'hola',
       at: null,
     );

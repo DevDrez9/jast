@@ -20,10 +20,11 @@ class StoreRepository {
 
   Future<({List<SellerData> data, String? nextCursor})> searchStores({
     required String q,
+    String? categoryId,
     int limit = 20,
     String? cursor,
   }) async {
-    final page = await StoresApi(_api).searchStores(q: q, limit: limit, cursor: cursor);
+    final page = await StoresApi(_api).searchStores(q: q, categoryId: categoryId, limit: limit, cursor: cursor);
     return (
       data: [for (final store in page.data) sellerFromTopRated(store.toJson())],
       nextCursor: page.nextCursor,

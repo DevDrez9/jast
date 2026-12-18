@@ -84,13 +84,13 @@ class AccountScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(AppSpacing.margin),
             child: Row(
               children: [
-                _ProfilePhoto(user: user),
+                _ProfilePhoto(user: user, asStore: isSellerMode),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(user?.name ?? 'Invitado', style: textTheme.headlineMedium),
+                      Text(isSellerMode ? ref.watch(storeProfileProvider).storeName : user?.name ?? 'Invitado', style: textTheme.headlineMedium),
                       const SizedBox(height: 2),
                       Text(
                         formatBoPhone(user?.phone),
@@ -99,10 +99,21 @@ class AccountScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                if (user != null && user.isSeller) StatusBadge.kyc(user.kycStatus),
+                if (user != null && user.isSeller &&
+                  (user.kycStatus == KycStatus.approved || ref.watch(AppFeatures.sellerIdentityRequired)))
+                StatusBadge.kyc(user.kycStatus),
               ],
             ),
           ),
+          if (canSell) ...[
+            ListTile(
+              title: Text('Perfil de comprador · ${user?.name ?? ''}'),
+              subtitle: const Text('Esta foto se muestra cuando compras o comentas en lives de otras tiendas'),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => context.push('/account/data'),
+            ),
+            if (isSellerMode) Center(child: _ProfilePhoto(user: user)),
+          ],
           if (canSell)
             TextButton(
               onPressed: () => context.push('/store/profile'),
@@ -392,7 +403,8 @@ Uint8List _encodePhoto(Uint8List png) {
 }
 
 class _ProfilePhoto extends ConsumerStatefulWidget {
-  const _ProfilePhoto({required this.user});
+  const _ProfilePhoto({required this.user, this.asStore = false});
+  final bool asStore;
   final AuthAuthenticated? user;
 
   @override
@@ -466,7 +478,7 @@ class _ProfilePhotoState extends ConsumerState<_ProfilePhoto> {
 
   @override
   Widget build(BuildContext context) {
-    final store = widget.user?.isSeller == true ? ref.watch(storeProfileProvider) : null;
+    final store = widget.asStore ? ref.watch(storeProfileProvider) : null;
     final name = store?.storeName.trim() ?? widget.user?.name ?? '';
     final url = (store == null ? widget.user?.profilePictureUrl : store.logoUrl)?.trim() ?? '';
     return Column(

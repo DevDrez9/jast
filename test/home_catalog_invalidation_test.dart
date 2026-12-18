@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/constants/app_enums.dart';
+import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/providers/catalog_provider.dart';
 import 'package:jota_store/core/providers/featured_provider.dart';
 import 'package:jota_store/features/catalog/data/catalog_repository.dart';
@@ -10,6 +11,31 @@ import 'package:jota_store/features/catalog/presentation/models/catalog_models.d
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('Un 400 con público repite la búsqueda sin ese filtro y lo oculta en la sesión', () async {
+    final wasMock = AppEnv.useMock;
+    SharedPreferences.setMockInitialValues({'app_demo_mode': false});
+    AppEnv.load(await SharedPreferences.getInstance());
+    addTearDown(() async {
+      SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
+      AppEnv.load(await SharedPreferences.getInstance());
+    });
+
+    final repository = _CatalogRepository()..rejectAudience = true;
+    final container = ProviderContainer.test(overrides: [
+      catalogRepositoryProvider.overrideWithValue(repository),
+    ]);
+    container.read(searchQueryProvider.notifier).state = 'bolso';
+    container.read(catalogAudienceProvider.notifier).state = 'WOMEN';
+    container.listen(catalogFeedProvider, (_, next) => expect(next.hasError, isFalse));
+    await container.read(catalogFeedProvider.future);
+    await container.pump();
+    await container.read(catalogFeedProvider.future);
+    expect(repository.audiences, ['WOMEN', null]);
+    expect(repository.queries, ['bolso', 'bolso']);
+    expect(container.read(catalogAudienceProvider), isNull);
+    expect(container.read(catalogAudienceSupportedProvider), isFalse);
+  });
+
   test(
     'Crear un producto vuelve a consultar la búsqueda y los destacados',
     () async {
@@ -58,6 +84,8 @@ void main() {
 
 class _CatalogRepository implements CatalogRepository {
   final queries = <String?>[];
+  final audiences = <String?>[];
+  bool rejectAudience = false;
   Product? _product;
 
   @override
@@ -69,6 +97,7 @@ class _CatalogRepository implements CatalogRepository {
   @override
   Future<ProductPage> search({
     String? q,
+    String? audience,
     String? categoryId,
     String? subcategoryId,
     String? sellerId,
@@ -80,6 +109,8 @@ class _CatalogRepository implements CatalogRepository {
     String? sort,
   }) async {
     queries.add(q);
+    audiences.add(audience);
+    if (rejectAudience && audience != null) throw ValidationException('Datos inválidos');
     final items = [?_product];
     return ProductPage(
       items: items,

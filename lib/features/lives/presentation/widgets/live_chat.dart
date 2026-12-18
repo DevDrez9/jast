@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -15,9 +14,17 @@ Color liveCommentNameColor(String userId) {
 }
 
 class LiveComments extends StatefulWidget {
-  const LiveComments(this.comments, {super.key, this.pinned, this.onStoreTap});
+  const LiveComments(
+    this.comments, {
+    super.key,
+    this.pinned,
+    this.onStoreTap,
+    this.profile,
+    this.menu,
+  });
 
   final VoidCallback? onStoreTap;
+  final ValueChanged<LiveComment>? profile, menu;
 
   final List<LiveComment> comments;
   final LiveComment? pinned;
@@ -27,7 +34,6 @@ class LiveComments extends StatefulWidget {
 }
 
 class _LiveCommentsState extends State<LiveComments> {
-  final _storeTap = TapGestureRecognizer();
   final _scroll = ScrollController();
   late List<LiveComment> _visible = widget.comments;
   int _unread = 0;
@@ -71,7 +77,6 @@ class _LiveCommentsState extends State<LiveComments> {
 
   @override
   void dispose() {
-    _storeTap.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -85,7 +90,10 @@ class _LiveCommentsState extends State<LiveComments> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (pinned != null) _comment(pinned, pinned: true),
+        if (pinned != null)
+          Flexible(
+            child: SingleChildScrollView(child: _comment(pinned, pinned: true)),
+          ),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -138,62 +146,93 @@ class _LiveCommentsState extends State<LiveComments> {
     );
   }
 
-  Widget _comment(LiveComment comment, {bool pinned = false}) => Align(
-    alignment: Alignment.centerLeft,
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-      child: LiveGlass(
-        radius: AppRadius.lg,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (pinned)
-                const Icon(Icons.push_pin_outlined, size: 14)
-              else
-                GestureDetector(
-                  onTap: comment.isSeller ? widget.onStoreTap : null,
-                  child: LiveAvatar(
-                    url: comment.avatarUrl,
-                    name: comment.name,
-                    size: 23,
-                  ),
+  Widget _comment(LiveComment comment, {bool pinned = false}) =>
+      GestureDetector(
+        onLongPress: widget.menu == null ? null : () => widget.menu!(comment),
+        onTap: widget.profile != null
+            ? () => widget.profile!(comment)
+            : comment.isSeller
+            ? widget.onStoreTap
+            : null,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: LiveGlass(
+              radius: AppRadius.lg,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
                 ),
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${comment.name}  ',
-                        recognizer:
-                            comment.isSeller && widget.onStoreTap != null
-                            ? (_storeTap..onTap = widget.onStoreTap)
-                            : null,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: comment.isSeller
-                              ? null
-                              : liveCommentNameColor(comment.userId),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (pinned)
+                      const Icon(Icons.push_pin_outlined, size: 14)
+                    else
+                      LiveAvatar(
+                        url: comment.avatarUrl,
+                        name: comment.name,
+                        size: 23,
+                      ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Flexible(
+                      child: QuotedLiveText(
+                        comment,
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${comment.name}  ',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: comment.isSeller
+                                      ? null
+                                      : liveCommentNameColor(comment.userId),
+                                ),
+                              ),
+                              TextSpan(text: comment.text),
+                            ],
+                          ),
                         ),
                       ),
-                      TextSpan(text: comment.text),
-                    ],
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
+}
+
+class QuotedLiveText extends StatelessWidget {
+  const QuotedLiveText(this.comment, this.child, {super.key});
+  final LiveComment comment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reply = comment.replyTo;
+    if (reply == null) return child;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '↪ ${reply.name}: ${reply.text}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11,
+            color: AppColors.textInverseMuted,
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 class LiveAvatar extends StatelessWidget {
@@ -247,54 +286,89 @@ class LiveChatInput extends StatelessWidget {
     required this.controller,
     required this.send,
     required this.hint,
+    this.reply,
+    this.cancelReply,
   });
   final TextEditingController controller;
   final VoidCallback? send;
   final String hint;
+  final LiveComment? reply;
+  final VoidCallback? cancelReply;
 
   @override
   Widget build(BuildContext context) => LiveGlass(
-    radius: AppRadius.full,
-    child: TextField(
-      controller: controller,
-      enabled: send != null,
-      style: Theme.of(
-        context,
-      ).textTheme.bodySmall?.copyWith(color: AppColors.textInverse),
-      maxLength: 200,
-      textInputAction: TextInputAction.send,
-      onSubmitted: send == null ? null : (_) => send!(),
-      decoration: InputDecoration(
-        isDense: true,
-        counterText: '',
-        filled: false,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.md,
-        ),
-        hintText: hint,
-        hintStyle: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: AppColors.textInverseMuted),
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        disabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        suffixIconConstraints: BoxConstraints(
-          minWidth: send == null
-              ? 0
-              : math.min(48, MediaQuery.sizeOf(context).width),
-          minHeight: 40,
-        ),
-        suffixIcon: send == null
-            ? null
-            : LiveIcon(
-                Icons.send_outlined,
-                'Enviar comentario',
-                send,
-                color: AppColors.primaryOnDark,
+    radius: reply == null ? AppRadius.full : AppRadius.lg,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (reply != null)
+          Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Respondiendo a ${reply!.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.textInverse,
+                    fontSize: 12,
+                  ),
+                ),
               ),
-      ),
+              IconButton(
+                tooltip: 'Cancelar respuesta',
+                onPressed: cancelReply,
+                icon: const Icon(
+                  Icons.close,
+                  size: 18,
+                  color: AppColors.textInverse,
+                ),
+              ),
+            ],
+          ),
+        TextField(
+          controller: controller,
+          enabled: send != null,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: AppColors.textInverse),
+          maxLength: 200,
+          textInputAction: TextInputAction.send,
+          onSubmitted: send == null ? null : (_) => send!(),
+          decoration: InputDecoration(
+            isDense: true,
+            counterText: '',
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.md,
+            ),
+            hintText: hint,
+            hintStyle: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.textInverseMuted),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            suffixIconConstraints: BoxConstraints(
+              minWidth: send == null
+                  ? 0
+                  : math.min(48, MediaQuery.sizeOf(context).width),
+              minHeight: 40,
+            ),
+            suffixIcon: send == null
+                ? null
+                : LiveIcon(
+                    Icons.send_outlined,
+                    'Enviar comentario',
+                    send,
+                    color: AppColors.primaryOnDark,
+                  ),
+          ),
+        ),
+      ],
     ),
   );
 }

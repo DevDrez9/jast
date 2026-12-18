@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
+import 'package:jota_store/core/constants/app_enums.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/network/api_client.dart';
@@ -25,8 +26,8 @@ class _Auth extends AuthNotifier {
     state = AuthAuthenticated(roles: ['BUYER'], name: 'Rosario Mamani', profilePictureUrl: url);
   }
 
-  void showSeller() {
-    state = AuthAuthenticated(roles: ['BUYER', 'SELLER'], name: 'Rosario', profilePictureUrl: _url);
+  void showSeller({AppRole role = AppRole.buyer}) {
+    state = AuthAuthenticated(roles: ['BUYER', 'SELLER'], activeRole: role, name: 'Rosario', profilePictureUrl: _url);
   }
 }
 
@@ -60,7 +61,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('Vendedor en modo comprador usa el logo y abre el editor de tienda', (tester) async {
+  testWidgets('Vendedor conserva su foto y muestra el logo solo en modo tienda', (tester) async {
     final dio = Dio();
     final calls = <String>[];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
@@ -86,19 +87,23 @@ void main() {
       child: MaterialApp.router(routerConfig: router),
     ));
     await tester.pumpAndSettle();
+    final personal = find.widgetWithText(CircleAvatar, 'R');
+    expect(tester.widget<CircleAvatar>(personal).foregroundImage, const NetworkImage(_url));
+    expect(find.text('Cambiar foto'), findsOneWidget);
+    auth.showSeller(role: AppRole.seller);
+    await tester.pump();
     final avatar = find.widgetWithText(CircleAvatar, 'M');
     expect(tester.widget<CircleAvatar>(avatar).foregroundImage, isNull);
     const logo = 'https://cdn.jast.bo/profiles/logo.jpg';
     store.setFromSession(storeName: 'Mercado', logoUrl: logo);
     await tester.pump();
     expect(tester.widget<CircleAvatar>(avatar).foregroundImage, const NetworkImage(logo));
-    expect(find.text('Cambiar foto'), findsNothing);
+    expect(find.text('Cambiar foto'), findsOneWidget);
+    expect(tester.widget<CircleAvatar>(personal).foregroundImage, const NetworkImage(_url));
+    expect(find.textContaining('cuando compras'), findsOneWidget);
     await tester.tap(find.text('Cambiar logo de la tienda'));
     await tester.pumpAndSettle();
     expect(find.text('Editor'), findsOneWidget);
-    await auth.updateProfilePhoto(Uint8List(1));
-    await auth.updateProfilePhoto(null);
-    // Otras pantallas pueden pedir /config; el vendedor nunca sube foto ni toca /users/me.
     expect(calls.where((path) => path.contains('users/me') || path.contains('storage')), isEmpty);
   });
 
@@ -123,7 +128,7 @@ void main() {
                 requestOptions: request,
                 data: {
                   'id': Session.userId,
-                  'roles': ['BUYER'],
+                  'roles': ['BUYER', 'SELLER'],
                   'displayName': 'Rosario Mamani',
                   'profilePictureUrl': request.data['profilePictureUrl'],
                 },
@@ -137,7 +142,8 @@ void main() {
       overrides: [apiClientProvider.overrideWithValue(ApiClient(dio)), authProvider.overrideWith(_Auth.new)],
     );
     addTearDown(container.dispose);
-    final auth = container.read(authProvider.notifier);
+    final auth = container.read(authProvider.notifier) as _Auth;
+    auth.showSeller();
     await auth.updateProfilePhoto(Uint8List.fromList([255, 216, 255, 217]));
     expect(calls, ['POST /storage/upload', 'PATCH /users/me']);
     expect((container.read(authProvider) as AuthAuthenticated).profilePictureUrl, _url);

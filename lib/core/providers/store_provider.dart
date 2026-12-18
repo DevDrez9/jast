@@ -78,6 +78,7 @@ class StoreProfileState {
     this.autoReplyTemplate,
     this.description,
     this.storeCategoryId,
+    this.categories = const [],
   });
 
   /// «Sobre la tienda» (`description`, v3): en `PATCH /stores/profile`,
@@ -86,6 +87,7 @@ class StoreProfileState {
 
   final String storeName;
   final String? storeCategoryId;
+  final List<IdNameDto> categories;
   final BolivianDepartment department;
   final String city;
   final String? logoUrl;
@@ -99,6 +101,7 @@ class StoreProfileState {
   bool get isProvisional => storeName.startsWith('Tienda-') || city.isEmpty || city == 'Por definir';
 
   StoreProfileState copyWith({
+    List<IdNameDto>? categories,
     String? storeName,
     BolivianDepartment? department,
     String? city,
@@ -111,7 +114,8 @@ class StoreProfileState {
       StoreProfileState(
         description: description ?? this.description,
         storeName: storeName ?? this.storeName,
-        storeCategoryId: storeCategoryId,
+        categories: categories ?? this.categories,
+        storeCategoryId: categories?.firstOrNull?.id ?? storeCategoryId,
         department: department ?? this.department,
         city: city ?? this.city,
         logoUrl: logoUrl ?? this.logoUrl,
@@ -146,6 +150,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
   void setFromSession({
     required String storeName,
     String? storeCategoryId,
+    List<IdNameDto> categories = const [],
     BolivianDepartment? department,
     String? city,
     String? logoUrl,
@@ -157,7 +162,8 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
   }) {
     state = StoreProfileState(
       storeName: storeName,
-      storeCategoryId: storeCategoryId,
+      categories: categories,
+      storeCategoryId: categories.firstOrNull?.id ?? storeCategoryId,
       department: department ?? BolivianDepartment.laPaz,
       city: city ?? '',
       logoUrl: logoUrl,
@@ -173,6 +179,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
   /// respuesta automática. Devuelve el perfil propio completo (v3). En el
   /// backend el nombre es único (409).
   Future<String?> save({
+    List<IdNameDto>? categories,
     required String storeName,
     required BolivianDepartment department,
     required String city,
@@ -187,6 +194,8 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
         String? clean(String? v) => v == null || v.trim().isEmpty ? null : v.trim();
         await _ref.read(storesApiProvider).updateStoreProfile(UpdateStoreProfileDto(
               storeName: storeName.trim(),
+              categoryIds: categories?.map((c) => c.id).toList(),
+              storeCategoryId: categories?.firstOrNull?.id,
               logoUrl: logoUrl,
               department: department,
               city: city,
@@ -206,6 +215,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
       }
     }
     state = state.copyWith(
+      categories: categories,
       storeName: storeName,
       department: department,
       city: city,
@@ -216,6 +226,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     );
     if (pickup != null) _ref.read(storePickupsProvider.notifier).set(CatalogMockData.currentSellerId, pickup);
     if (AppEnv.useMock) _syncMockSeller(pickup);
+    _ref.invalidate(publicStoreProvider(CatalogMockData.currentSellerId));
     return null;
   }
 
@@ -224,6 +235,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     if (seller == null) return;
     CatalogMockData.registerSeller(SellerData(
       sellerId: seller.sellerId,
+      categories: state.categories,
       storeName: state.storeName,
       storeIconUrl: state.logoUrl ?? seller.storeIconUrl,
       bannerUrl: state.bannerUrl ?? seller.bannerUrl,

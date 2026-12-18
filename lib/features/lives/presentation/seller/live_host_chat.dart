@@ -14,6 +14,9 @@ class LiveHostChat extends StatefulWidget {
     required this.canComment,
     required this.send,
     required this.moderate,
+    this.profile,
+    this.reply,
+    this.cancelReply,
   });
 
   final List<LiveComment> comments;
@@ -21,6 +24,9 @@ class LiveHostChat extends StatefulWidget {
   final bool canComment;
   final Future<bool> Function(String) send;
   final ValueChanged<LiveComment> moderate;
+  final ValueChanged<LiveComment>? profile;
+  final LiveComment? reply;
+  final VoidCallback? cancelReply;
 
   @override
   State<LiveHostChat> createState() => _LiveHostChatState();
@@ -81,7 +87,11 @@ class _LiveHostChatState extends State<LiveHostChat> {
         .toList();
     return Column(
       children: [
-        if (pinned != null) _comment(pinned, pinned: true),
+        if (pinned != null)
+          Flexible(
+            // La cita y el teclado reducen el espacio del chat.
+            child: SingleChildScrollView(child: _comment(pinned, pinned: true)),
+          ),
         Expanded(
           child: LiveGlass(
             radius: AppRadius.lg,
@@ -106,6 +116,8 @@ class _LiveHostChatState extends State<LiveHostChat> {
         const SizedBox(height: AppSpacing.xs),
         LiveChatInput(
           controller: _input,
+          reply: widget.reply,
+          cancelReply: widget.cancelReply,
           send: widget.canComment ? _send : null,
           hint: 'Comentar…',
         ),
@@ -117,6 +129,7 @@ class _LiveHostChatState extends State<LiveHostChat> {
     key: ValueKey(comment.id),
     type: MaterialType.transparency,
     child: InkWell(
+      onTap: widget.profile == null ? null : () => widget.profile!(comment),
       onLongPress: () => widget.moderate(comment),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
@@ -130,25 +143,27 @@ class _LiveHostChatState extends State<LiveHostChat> {
               LiveAvatar(url: comment.avatarUrl, name: comment.name, size: 30),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${comment.name}  ',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textInverse,
+                child: QuotedLiveText(
+                  comment,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${comment.name}  ',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textInverse,
+                              ),
                         ),
-                      ),
-                      TextSpan(text: comment.text),
-                    ],
+                        TextSpan(text: comment.text),
+                      ],
+                    ),
+                    // Texto claro y grande: la tienda lee el chat a distancia.
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textInverse,
+                    ),
                   ),
-                  // Texto claro y grande: la tienda lee el chat a distancia.
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textInverse,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (pinned)

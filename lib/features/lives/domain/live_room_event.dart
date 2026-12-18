@@ -8,17 +8,30 @@ enum LiveCommentError {
   rateLimited,
   muted,
   filtered,
+  symbolArt,
+  tooManyEmojis,
+  duplicate,
   notAllowed;
 
   static LiveCommentError fromCode(String code) => switch (code) {
     'RATE_LIMITED' => rateLimited,
     'MUTED' => muted,
     'FILTERED' => filtered,
+    'SYMBOL_ART' => symbolArt,
+    'TOO_MANY_EMOJIS' => tooManyEmojis,
+    'DUPLICATE_COMMENT' => duplicate,
     _ => notAllowed,
   };
 }
 
 typedef LiveCommentResult = ({bool ok, String? id, LiveCommentError? error});
+
+typedef LiveReply = ({
+  String commentId,
+  String userId,
+  String name,
+  String text,
+});
 
 typedef LiveComment = ({
   String id,
@@ -26,6 +39,8 @@ typedef LiveComment = ({
   String name,
   String? avatarUrl,
   bool isSeller,
+  String? sellerId,
+  LiveReply? replyTo,
   String text,
   DateTime? at,
 });
@@ -95,6 +110,7 @@ sealed class LiveRoomEvent {
           asString(json['liveId']),
           json['visible'] == true,
         ),
+      'activity.batch' when !viewer => LiveActivityBatch.fromJson(json),
       'comment.new' => LiveCommentAdded(_comment(json)),
       'comment.deleted' => LiveCommentDeleted(asString(json['id'])),
       'comment.pinned' => LiveCommentPinned(
@@ -142,12 +158,25 @@ sealed class LiveRoomEvent {
 
   static LiveComment _comment(Json json) {
     final user = asJson(json['user']);
+    final reply = asJson(json['replyTo']);
+    final sellerId = asStringOrNull(
+      user['sellerId'] ?? asJson(user['store'])['id'],
+    );
     return (
       id: asString(json['id']),
       userId: asString(user['userId']),
       name: asString(user['name']),
       avatarUrl: asStringOrNull(user['avatarUrl']),
-      isSeller: asBool(user['isSeller']),
+      isSeller: asBool(user['isSeller']) || sellerId?.isNotEmpty == true,
+      sellerId: sellerId,
+      replyTo: asString(reply['commentId']).isEmpty
+          ? null
+          : (
+              commentId: asString(reply['commentId']),
+              userId: asString(reply['userId']),
+              name: asString(reply['name']),
+              text: asString(reply['text']),
+            ),
       text: asString(json['text']),
       at: asDate(json['at']),
     );
@@ -293,6 +322,51 @@ class LiveEnded extends LiveRoomEvent {
   const LiveEnded(this.reason);
   final String reason;
 }
+
+typedef LiveNotice = ({String name, String? avatarUrl, String message});
+
+class LiveActivityBatch extends LiveRoomEvent {
+  LiveActivityBatch.fromJson(Json json)
+    : notices = [
+        for (final key in ['likes', 'shares'])
+          if (_notice(asJson(json[key]), key == 'likes') case final notice?)
+            notice,
+      ];
+
+  final List<LiveNotice> notices;
+
+  static LiveNotice? _notice(Json group, bool likes) {
+    final users = asJsonList(group['users']);
+    if (users.isEmpty) return null;
+    final first = users.first;
+    final name = asString(first['name']).trim();
+    if (name.isEmpty) return null;
+    // Un usuario puede dar muchos likes. El total no cuenta personas.
+    final total = asInt(group['total']);
+    final others = !likes && total > users.length
+        ? total - 1
+        : users.length - 1;
+    final who = others == 0 ? name : '$name y $others más';
+    final action = likes
+        ? (others == 0 ? 'dio like' : 'dieron like')
+        : (others == 0 ? 'compartió tu live' : 'compartieron tu live');
+    return (
+      name: name,
+      avatarUrl: asStringOrNull(first['avatarUrl']),
+      message: '$who $action',
+    );
+  }
+}
+
+const publisherBusyMessage = 'Ya estás transmitiendo desde otro dispositivo';
+
+bool publisherBusy(String? code) => const {
+  'PUBLISHER_ALREADY_ACTIVE',
+  'PUBLISHER_ACTIVE',
+  'ALREADY_PUBLISHING',
+  'PUBLISHER_ALREADY_CONNECTED',
+  'PUBLISHER_EXISTS',
+}.contains(code);
 
 class LiveRoomError extends LiveRoomEvent {
   const LiveRoomError(this.code, [this.message]);

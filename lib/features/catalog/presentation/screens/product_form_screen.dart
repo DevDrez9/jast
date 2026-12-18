@@ -57,6 +57,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   late final TextEditingController _costCtrl;
   late String _categoryId;
   String? _subcategoryId;
+  String? _audience;
   late BolivianDepartment _department;
   late bool _isActive;
   ProductMeasurements? _measurements;
@@ -78,6 +79,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         ? p!.categoryId
         : (categories.isEmpty ? '' : categories.first.id);
     _subcategoryId = (p?.subcategoryId.isNotEmpty ?? false) ? p!.subcategoryId : null;
+    _audience = audienceLabels.containsKey(p?.audience) ? p?.audience : null;
     // Producto nuevo: el departamento y la ciudad de la tienda (antes
     // arrancaba siempre en Santa Cruz).
     final store = ref.read(storeProfileProvider);
@@ -102,6 +104,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   String _snapshot() => [
         _titleCtrl.text, _priceCtrl.text, _descCtrl.text, _greetingCtrl.text, _cityCtrl.text, _stockCtrl.text,
         _costCtrl.text, _images.join('|'), _categoryId, _subcategoryId ?? '', _department.name,
+        _audience ?? '',
         _measurements?.sizes.toString() ?? '', _measurements?.notes ?? '',
         for (final variant in _variants) ...[variant.size.text, variant.price.text, variant.stock.text],
       ].join('\u0001');
@@ -275,6 +278,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       imageUrls: List.of(_images),
       sellerId: existing?.sellerId ?? CatalogMockData.currentSellerId,
       categoryId: _categoryId,
+      audience: _audience,
       // CreateProductDto exige subcategoryId (las subcategorías vienen de GET /categories).
       subcategoryId: _subcategoryId!,
       department: _department.label,
@@ -614,6 +618,17 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   : () => setState(() => _variants.add(_VariantFields(const ProductVariant(stockAvailable: 0)))),
               icon: const Icon(Icons.add),
               label: const Text('Agregar variante'),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            label('¿Para quién es?'),
+            DropdownButtonFormField<String>(
+              initialValue: _audience ?? '',
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Sin especificar')),
+                for (final entry in audienceLabels.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: (v) => setState(() => _audience = v == '' ? null : v),
             ),
             const SizedBox(height: AppSpacing.lg),
             label('Categoría'),

@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../widgets/store_filters.dart';
 import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,8 +39,29 @@ import '../../../../core/widgets/app_drawer.dart';
 /// "Mi tienda" del vendedor (diales 3/3/7). Filas en lugar de tarjetas
 /// grandes. Publicar (`POST /products`) y reactivar (`PATCH /products/:id/status`)
 /// exigen KYC aprobado, cuenta bancaria y cupo en el plan.
-class MyProductsScreen extends ConsumerWidget {
+final _inventoryLoader = FutureProvider.autoDispose<void>(
+  (ref) => ref.read(productsProvider.notifier).loadMine(allPages: true),
+);
+
+class MyProductsScreen extends ConsumerStatefulWidget {
   const MyProductsScreen({super.key});
+
+  @override
+  ConsumerState<MyProductsScreen> createState() => _MyProductsScreenState();
+}
+
+class _MyProductsScreenState extends ConsumerState<MyProductsScreen> {
+  String _query = '';
+  String? _category, _sub;
+  final _searchText = TextEditingController();
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _searchText.dispose();
+    _debounce?.cancel();
+    super.dispose();
+  }
 
   /// Muestra el error del backend si falta KYC o cuenta bancaria.
   bool _blocked(BuildContext context, WidgetRef ref) {
@@ -88,8 +111,10 @@ class MyProductsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final inventory = ref.watch(_inventoryLoader);
     final products = ref.watch(myProductsProvider);
+    final visible = products.where((p) => matchesStoreProduct(p, _query, _category, _sub)).toList();
     final plan = ref.watch(storePlanProvider);
     final planLabel = plan.label.startsWith('Plan') ? plan.label : 'Plan ${plan.label}';
     final active = products.where((p) => p.status == ProductStatus.active).length;
@@ -164,6 +189,9 @@ class MyProductsScreen extends ConsumerWidget {
           ? ListView(
               padding: const EdgeInsets.only(bottom: 120),
               children: [
+                if (inventory.isLoading) const LinearProgressIndicator(),
+                if (inventory.hasError)
+                  TextButton(onPressed: () => ref.invalidate(_inventoryLoader), child: const Text('Reintentar carga del inventario')),
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
                 if (isTab) const StoreFollowersTile(),
@@ -219,6 +247,28 @@ class MyProductsScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+                  child: StoreFilters(
+                    controller: _searchText,
+                    products: products,
+                    category: _category,
+                    subcategory: _sub,
+                    onQuery: (v) {
+                      _debounce?.cancel();
+                      _debounce = Timer(const Duration(milliseconds: 180), () => setState(() => _query = v));
+                    },
+                    onCategory: (category, sub) => setState(() {
+                      _category = category;
+                      _sub = sub;
+                    }),
+                  ),
+                ),
+                if (inventory.isLoading) const LinearProgressIndicator(),
+                if (inventory.hasError)
+                  TextButton(onPressed: () => ref.invalidate(_inventoryLoader), child: const Text('Reintentar carga del inventario'))
+                else if (visible.isEmpty && !inventory.isLoading)
+                  const Center(child: Text('No hay productos con estos filtros.')),
                 Container(
                   decoration: const BoxDecoration(
                     color: AppColors.surface,
@@ -226,19 +276,19 @@ class MyProductsScreen extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      for (var i = 0; i < products.length; i++) ...[
+                      for (var i = 0; i < visible.length; i++) ...[
                         if (i > 0) const Divider(indent: 88),
                         FadeSlideIn(
                           enabled: i < 6,
                           delay: AppMotion.stagger * i,
                           child: _InventoryRow(
-                            product: products[i],
-                            profit: canSeeProfit && !paused ? productProfitOf(products[i], commission) : null,
-                            onEdit: () => _openForm(context, ref, product: products[i]),
-                            onToggle: paused && products[i].status != ProductStatus.active ? null : () async {
+                            product: visible[i],
+                            profit: canSeeProfit && !paused ? productProfitOf(visible[i], commission) : null,
+                            onEdit: () => _openForm(context, ref, product: visible[i]),
+                            onToggle: paused && visible[i].status != ProductStatus.active ? null : () async {
                               final tier = ref.read(storePlanProvider);
                               final limit = tier.productLimit;
-                              final activating = products[i].status != ProductStatus.active;
+                              final activating = visible[i].status != ProductStatus.active;
                               if (activating && (ref.read(storePausedProvider) || _blocked(context, ref))) return;
                               if (activating && limit != null && active >= limit) {
                                 ScaffoldMessenger.of(context)
@@ -256,7 +306,7 @@ class MyProductsScreen extends ConsumerWidget {
                               }
                               HapticFeedback.selectionClick();
                               // PATCH /products/:id/status (el backend revalida KYC, banco y cupo).
-                              final error = await ref.read(productsProvider.notifier).toggleStatus(products[i].id);
+                              final error = await ref.read(productsProvider.notifier).toggleStatus(visible[i].id);
                               if (error != null && context.mounted) {
                                 v4Snack(context, error);
                               }

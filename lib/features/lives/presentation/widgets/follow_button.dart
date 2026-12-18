@@ -18,6 +18,7 @@ class FollowButton extends ConsumerWidget {
     this.followersCount,
     this.onDark = false,
     this.compact = false,
+    this.followLabel = 'Seguir',
     this.followBackStatus,
   });
 
@@ -25,6 +26,7 @@ class FollowButton extends ConsumerWidget {
   final int? followersCount;
   final bool onDark;
   final bool compact;
+  final String followLabel;
   final FollowStatusDto? followBackStatus;
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, FollowStatusDto before) async {
@@ -84,7 +86,7 @@ class FollowButton extends ConsumerWidget {
         if (status?.hasError == true && current == null) 'Reintentar'
         else if (current?.isFollowing == true) 'Siguiendo'
         else if (followBackStatus != null) 'Seguir de vuelta'
-        else 'Seguir',
+        else followLabel,
         if (!compact && followBackStatus == null && count != null) '$count',
       ].join(' · ')),
     );

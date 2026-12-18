@@ -190,6 +190,7 @@ class OwnProductDto {
     required this.status,
     required this.sellerId,
     required this.subcategoryId,
+    this.audience,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -219,6 +220,7 @@ class OwnProductDto {
         status: enumFromApi(ProductStatus.values, json['status'], ProductStatus.values.first),
         sellerId: asString(json['sellerId']),
         subcategoryId: asString(json['subcategoryId']),
+        audience: asStringOrNull(json['audience']),
         createdAt: _date(json['createdAt']),
         updatedAt: _date(json['updatedAt']),
         deletedAt: asDate(json['deletedAt']),
@@ -261,6 +263,7 @@ class OwnProductDto {
   final String sellerId;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String subcategoryId;
+  final String? audience;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
@@ -297,6 +300,7 @@ class OwnProductDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -328,6 +332,7 @@ class OwnerProductDto {
     required this.status,
     required this.sellerId,
     required this.subcategoryId,
+    this.audience,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -356,6 +361,7 @@ class OwnerProductDto {
         status: enumFromApi(ProductStatus.values, json['status'], ProductStatus.values.first),
         sellerId: asString(json['sellerId']),
         subcategoryId: asString(json['subcategoryId']),
+        audience: asStringOrNull(json['audience']),
         createdAt: _date(json['createdAt']),
         updatedAt: _date(json['updatedAt']),
         deletedAt: asDate(json['deletedAt']),
@@ -397,6 +403,7 @@ class OwnerProductDto {
   final String sellerId;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String subcategoryId;
+  final String? audience;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
@@ -431,6 +438,7 @@ class OwnerProductDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -461,6 +469,7 @@ class ProductDetailDto {
     required this.status,
     required this.sellerId,
     required this.subcategoryId,
+    this.audience,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -486,6 +495,7 @@ class ProductDetailDto {
         status: enumFromApi(ProductStatus.values, json['status'], ProductStatus.values.first),
         sellerId: asString(json['sellerId']),
         subcategoryId: asString(json['subcategoryId']),
+        audience: asStringOrNull(json['audience']),
         createdAt: _date(json['createdAt']),
         updatedAt: _date(json['updatedAt']),
         deletedAt: asDate(json['deletedAt']),
@@ -524,6 +534,7 @@ class ProductDetailDto {
   final String sellerId;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String subcategoryId;
+  final String? audience;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
@@ -551,6 +562,7 @@ class ProductDetailDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -578,6 +590,7 @@ class ProductListItemDto {
     required this.status,
     required this.sellerId,
     required this.subcategoryId,
+    this.audience,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -603,6 +616,7 @@ class ProductListItemDto {
         status: enumFromApi(ProductStatus.values, json['status'], ProductStatus.values.first),
         sellerId: asString(json['sellerId']),
         subcategoryId: asString(json['subcategoryId']),
+        audience: asStringOrNull(json['audience']),
         createdAt: _date(json['createdAt']),
         updatedAt: _date(json['updatedAt']),
         deletedAt: asDate(json['deletedAt']),
@@ -641,6 +655,7 @@ class ProductListItemDto {
   final String sellerId;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String subcategoryId;
+  final String? audience;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
@@ -668,6 +683,7 @@ class ProductListItemDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -726,6 +742,7 @@ class ProductWithSubcategoryDto {
     required this.status,
     required this.sellerId,
     required this.subcategoryId,
+    this.audience,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -749,6 +766,7 @@ class ProductWithSubcategoryDto {
         status: enumFromApi(ProductStatus.values, json['status'], ProductStatus.values.first),
         sellerId: asString(json['sellerId']),
         subcategoryId: asString(json['subcategoryId']),
+        audience: asStringOrNull(json['audience']),
         createdAt: _date(json['createdAt']),
         updatedAt: _date(json['updatedAt']),
         deletedAt: asDate(json['deletedAt']),
@@ -785,6 +803,7 @@ class ProductWithSubcategoryDto {
   final String sellerId;
   /// Ej.: `3f1c2a9e-8b7d-4c6e-9a1f-2b3c4d5e6f70`.
   final String subcategoryId;
+  final String? audience;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
   final DateTime createdAt;
   /// Ej.: `2026-09-30T14:00:00.000Z`.
@@ -809,6 +828,7 @@ class ProductWithSubcategoryDto {
         'status': status.api,
         'sellerId': sellerId,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'createdAt': _dateOut(createdAt),
         'updatedAt': _dateOut(updatedAt),
         'deletedAt': _dateOut(deletedAt),
@@ -1086,6 +1106,7 @@ class CreateProductDto {
     required this.department,
     required this.city,
     required this.subcategoryId,
+    this.audience,
     required this.imageUrls,
     this.measurements,
     this.variants = const [],
@@ -1109,6 +1130,7 @@ class CreateProductDto {
   final String city;
   /// Ej.: `uuid-subcategoria`.
   final String subcategoryId;
+  final String? audience;
   final List<String> imageUrls;
   /// Medidas de ropa por talla, en cm. OBLIGATORIO si la categoría de la tienda requiere medidas (p. ej. Ropa). Las medidas exigidas dependen de la subcategoría: `GET /categories/subcategories/:id/measurement-fields`.
   final Json? measurements;
@@ -1126,6 +1148,7 @@ class CreateProductDto {
         'department': department.api,
         'city': city,
         'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         'imageUrls': imageUrls,
         if (measurements != null) 'measurements': measurements,
         if (variants.isNotEmpty) 'variants': [for (final variant in variants) variant.toJson()],
@@ -1189,6 +1212,7 @@ class UpdateProductDto {
     this.department,
     this.city,
     this.subcategoryId,
+    this.audience,
     this.imageUrls,
     this.measurements,
     this.variants = const [],
@@ -1213,6 +1237,7 @@ class UpdateProductDto {
   final String? city;
   /// Ej.: `uuid-subcategoria`.
   final String? subcategoryId;
+  final String? audience;
   final List<String>? imageUrls;
   /// Medidas de ropa por talla, en cm. OBLIGATORIO si la categoría de la tienda requiere medidas (p. ej. Ropa). Las medidas exigidas dependen de la subcategoría: `GET /categories/subcategories/:id/measurement-fields`.
   final Json? measurements;
@@ -1230,6 +1255,7 @@ class UpdateProductDto {
         if (department != null) 'department': department!.api,
         if (city != null) 'city': city,
         if (subcategoryId != null) 'subcategoryId': subcategoryId,
+        if (audience != null) 'audience': audience,
         if (imageUrls != null) 'imageUrls': imageUrls,
         if (measurements != null) 'measurements': measurements,
         if (variants.isNotEmpty) 'variants': [for (final variant in variants) variant.toJson()],

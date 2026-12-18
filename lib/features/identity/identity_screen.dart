@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/config/app_env.dart';
+import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
 import '../../core/constants/enum_codec.dart';
 import '../../core/network/api_call.dart';
@@ -66,6 +67,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
   @override
   void initState() {
     super.initState();
+    if (_isSeller && !ref.read(AppFeatures.sellerIdentityRequired)) return;
     WidgetsBinding.instance.addObserver(this);
     _diditCallbackPending = widget.diditReturn;
     ref.listenManual(myVerificationsProvider, (_, next) => _observe(next), fireImmediately: true);
@@ -189,7 +191,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
   }
 
   Future<void> _syncDidit(String id, {bool showError = false}) async {
-    if (_syncingDidit) return;
+    if (_syncingDidit || !ref.read(AppFeatures.sellerIdentityRequired)) return;
     _syncingDidit = true;
     IdentityVerificationDto? result;
     final error = await apiTry(() async {
@@ -207,7 +209,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
   }
 
   Future<void> _openDidit({bool continuing = false}) async {
-    if (_busy || _syncingDidit) return;
+    if (_busy || _syncingDidit || !ref.read(AppFeatures.sellerIdentityRequired)) return;
     setState(() => _busy = true);
     final ci = _ci.text.trim();
     final error = await apiTry(() async {
@@ -216,7 +218,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
         ciNumber: continuing || ci.isEmpty ? null : ci,
         consent: continuing || _consent,
       );
-      if (!mounted) return;
+      if (!mounted || !ref.read(AppFeatures.sellerIdentityRequired)) return;
       setState(() => _retry = false);
       ref.invalidate(myVerificationsProvider);
       final url = result.sessionUrl;
@@ -306,6 +308,15 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> with WidgetsBin
 
   @override
   Widget build(BuildContext context) {
+    if (_isSeller && !ref.watch(AppFeatures.sellerIdentityRequired)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(child: TextButton(
+          onPressed: () => context.go('/home'),
+          child: const Text('Volver al inicio'),
+        )),
+      );
+    }
     final mine = ref.watch(myVerificationsProvider);
     return Scaffold(
       appBar: AppBar(

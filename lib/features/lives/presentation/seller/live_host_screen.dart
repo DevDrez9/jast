@@ -20,6 +20,8 @@ import '../../application/seller_live_mock.dart';
 import '../../domain/live_room_event.dart';
 import '../../domain/live_room_state.dart';
 import '../widgets/live_effects.dart';
+import '../widgets/live_comment_actions.dart';
+import 'live_activity_toasts.dart';
 import '../widgets/live_side_drag.dart';
 import '../widgets/live_catalog_panel.dart';
 import '../widgets/live_keep_awake.dart';
@@ -42,6 +44,7 @@ class LiveHostScreen extends ConsumerStatefulWidget {
 
 class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   final _display = LiveImmersive();
+  LiveComment? _reply;
   bool _mirror = false;
   bool _ending = false;
   bool _pinning = false;
@@ -141,12 +144,25 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   }
 
   Future<bool> _send(String text) async {
-    final result = await _room.comment(text);
+    final reply = _reply;
+    final result = await _room.comment(text, replyTo: reply?.id);
+    if (mounted && result.ok && reply != null && reply == _reply) {
+      setState(() => _reply = null);
+    }
     if (!result.ok && mounted) {
       showSellerLiveError(context, switch (result.error) {
         LiveCommentError.rateLimited =>
           'Espera un momento antes de comentar otra vez.',
         LiveCommentError.muted => 'El chat está silenciado.',
+        LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
+        LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
+        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+        LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
+        LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
+        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+        LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
+        LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
+        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
         LiveCommentError.filtered => 'Revisa el contenido de tu comentario.',
         _ => 'No se pudo enviar el comentario.',
       });
@@ -156,7 +172,13 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
 
   Future<void> _moderate(LiveComment comment) async {
     final action = await _sheet<String>([
-      ('pin', 'Fijar', Icons.push_pin_outlined),
+      ...liveCommentActions(
+        comment,
+        owner: true,
+        pinned:
+            ref.read(liveRoomProvider(widget.id)).pinnedComment?.id ==
+            comment.id,
+      ),
       ('delete', 'Borrar', Icons.delete_outline),
       if (!comment.isSeller) ...[
         ('mute', 'Silenciar usuario', Icons.volume_off_outlined),
@@ -165,6 +187,14 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
       ],
     ]);
     if (!mounted || action == null) return;
+    if (action == 'reply') {
+      setState(() => _reply = comment);
+      return;
+    }
+    if (action == 'report') {
+      await reportLiveComment(context, comment, _room.report);
+      return;
+    }
     if (action == 'kick') {
       final confirmed = await confirmSellerLive(
         context,
@@ -175,9 +205,12 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
       if (!confirmed || !mounted) return;
       unawaited(HapticFeedback.mediumImpact());
     }
-    if (action == 'pin' || action == 'delete') {
-      final result = action == 'pin'
-          ? await _room.pinComment(comment.id)
+    if (action == 'pin' || action == 'unpin' || action == 'delete') {
+      if (action == 'unpin' &&
+          ref.read(liveRoomProvider(widget.id)).pinnedComment?.id != comment.id)
+        return;
+      final result = action != 'delete'
+          ? await _room.pinComment(action == 'pin' ? comment.id : null)
           : await _room.deleteComment(comment.id);
       if (mounted && !result.ok) {
         showSellerLiveError(context, 'No se pudo moderar el comentario.');
@@ -390,6 +423,20 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                 ),
               ),
             ),
+            if (state.isOwner && !state.ended)
+              LiveActivityToasts(_room.activity)
+            else if (publisherBusy(state.error?.code))
+              const Center(
+                child: LiveGlass(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      publisherBusyMessage,
+                      style: TextStyle(color: AppColors.textInverse),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -441,7 +488,9 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                                   isLive: detail?.status == 'LIVE',
                                   viewerCount: state.viewerCount,
                                   loadViewers: () =>
-                                      SocketLiveRoomClient.viewersFor(widget.id),
+                                      SocketLiveRoomClient.viewersFor(
+                                        widget.id,
+                                      ),
                                   likesCount: state.likesCount,
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
@@ -608,6 +657,17 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                                         state.canInteract &&
                                         !state.muted,
                                     send: _send,
+                                    reply: _reply,
+                                    cancelReply: () =>
+                                        setState(() => _reply = null),
+                                    profile: (comment) => showLiveProfile(
+                                      context,
+                                      comment,
+                                      detail?.store.id,
+                                      (id) => context.push<void>(
+                                        '/store-profile/${Uri.encodeComponent(id)}',
+                                      ),
+                                    ),
                                     moderate: (comment) {
                                       if (owner) unawaited(_moderate(comment));
                                     },

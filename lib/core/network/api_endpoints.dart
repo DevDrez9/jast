@@ -232,6 +232,10 @@ abstract final class ApiEndpoints {
   static const chatGetUnread = ApiEndpoint(HttpMethod.get, '/chat/unread-count');
   /// POST /chat/sessions/{sessionId}/read — Marcar una conversación como leída
   static ApiEndpoint chatMarkRead(String sessionId) => ApiEndpoint(HttpMethod.post, '/chat/sessions/$sessionId/read');
+  static const _liveWords = '/stores/me/live-blocked-words';
+  static const getLiveWords = ApiEndpoint(HttpMethod.get, _liveWords);
+  static const putLiveWords = ApiEndpoint(HttpMethod.put, _liveWords);
+
   static const _storePaymentQrPath = '/stores/me/payment-qr';
   static const storePaymentQr = ApiEndpoint(HttpMethod.get, _storePaymentQrPath);
   static const updateStorePaymentQr = ApiEndpoint(HttpMethod.put, _storePaymentQrPath);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../../../core/network/json_utils.dart';
+import '../domain/live_comment_text.dart';
 import '../domain/live_room_client.dart';
 import '../domain/live_viewers.dart';
 import '../domain/live_room_event.dart';
@@ -32,10 +33,9 @@ class SocketLiveRoomClient implements LiveRoomClient {
     if (viewer || _closed || socket == null || !socket.connected) {
       throw StateError('Live desconectado');
     }
-    final payload = await socket.timeout(5000).emitWithAckAsync(
-      'viewers:list',
-      <String, Object>{},
-    );
+    final payload = await socket
+        .timeout(5000)
+        .emitWithAckAsync('viewers:list', <String, Object>{});
     return LiveViewerList.fromJson(asJson(payload));
   }
 
@@ -106,6 +106,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
     socket.onConnectError((data) => unawaited(_onConnectError(data)));
     for (final name in const [
       'live.state',
+      'activity.batch',
       'comment.new',
       'comment.deleted',
       'comment.pinned',
@@ -146,6 +147,11 @@ class SocketLiveRoomClient implements LiveRoomClient {
     final code = asString(
       asJson(json['data'])['code'] ?? json['code'] ?? json['message'] ?? data,
     );
+    if (!viewer && publisherBusy(code)) {
+      _emit(LiveRoomError(code, publisherBusyMessage));
+      dispose();
+      return;
+    }
     switch (code) {
       case 'ROOM_CLOSED':
         _emit(const LiveEnded('ROOM_CLOSED'));
@@ -202,9 +208,9 @@ class SocketLiveRoomClient implements LiveRoomClient {
   }
 
   @override
-  Future<LiveCommentResult> sendComment(String text) async {
-    text = text.trim();
-    if (text.isEmpty || text.length > 200 || _socket?.connected != true) {
+  Future<LiveCommentResult> sendComment(String text, {String? replyTo}) async {
+    text = normalizeLiveComment(text);
+    if (!validLiveCommentLength(text) || _socket?.connected != true) {
       return _denied;
     }
     final now = _clock.elapsed;
@@ -213,7 +219,10 @@ class SocketLiveRoomClient implements LiveRoomClient {
       return (ok: false, id: null, error: LiveCommentError.rateLimited);
     }
     _lastComment = now;
-    return _ack('comment.send', {'text': text});
+    return _ack('comment.send', {
+      'text': text,
+      if (replyTo != null) 'replyTo': replyTo,
+    });
   }
 
   @override
@@ -237,6 +246,14 @@ class SocketLiveRoomClient implements LiveRoomClient {
   }
 
   @override
+  void share() {
+    final socket = _socket;
+    if (viewer && !_closed && socket != null && socket.connected) {
+      socket.emit('live.share', <String, Object>{});
+    }
+  }
+
+  @override
   void sendLikes(int count) {
     if (!_closed) _likes.add(count);
   }
@@ -246,8 +263,9 @@ class SocketLiveRoomClient implements LiveRoomClient {
       _ack('comment.report', {'commentId': commentId, 'reason': reason});
 
   @override
-  Future<LiveCommentResult> pinComment(String commentId) =>
-      _ack('comment.pin', {'commentId': commentId});
+  Future<LiveCommentResult> pinComment(String? commentId) => viewer
+      ? Future.value(_denied)
+      : _ack('comment.pin', {'commentId': commentId});
 
   @override
   Future<LiveCommentResult> deleteComment(String commentId) =>

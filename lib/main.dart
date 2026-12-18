@@ -1,8 +1,10 @@
 import 'core/auth/account_restriction_provider.dart';
 import 'features/account/account_restriction_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/app/app_restart.dart';
 import 'core/auth/auth_provider.dart';
@@ -21,6 +23,16 @@ import 'core/storage/storage_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    // WebRTC fija los atributos de audio solo en la primera inicialización.
+    try {
+      await rtc.WebRTC.initialize(options: {
+        'androidAudioConfiguration': rtc.AndroidAudioConfiguration.media.toMap(),
+      });
+    } catch (error) {
+      debugPrint('No se pudo inicializar el audio multimedia de WebRTC: $error');
+    }
+  }
   ImeReset.install();
 
   final sharedPreferences = await SharedPreferences.getInstance();

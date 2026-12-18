@@ -22,11 +22,13 @@ class StoresApi {
 
   Future<({List<TopRatedStoreDto> data, String? nextCursor})> searchStores({
     required String q,
+    String? categoryId,
     int? limit,
     String? cursor,
   }) async {
     final page = asJson(await _api.send(ApiEndpoints.storesSearchStores, query: {
       'q': q,
+      if (categoryId != null) 'categoryId': categoryId,
       if (limit != null) 'limit': limit,
       if (cursor != null) 'cursor': cursor,
     }));

@@ -227,12 +227,10 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed> {
     });
   }
 
-  void _exit() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/home');
-    }
+  Future<void> _exit() async {
+    // Usa el mismo flujo que Atrás. Un enlace directo puede no tener ruta anterior.
+    final handled = await GoRouter.of(context).routerDelegate.popRoute();
+    if (mounted && !handled) context.go('/home');
   }
 
   Future<void> _checkoutWith(BuyNowRequest request) async {

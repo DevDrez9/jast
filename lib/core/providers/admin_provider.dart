@@ -1,3 +1,4 @@
+import '../network/api/sanctions_api.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../config/app_env.dart';
@@ -17,6 +18,7 @@ class AdminUser {
   final List<String> roles;
   final AccountStatus status;
   final int strikes;
+  final DateTime? suspendedUntil;
   final KycStatus kycStatus;
 
   /// Solo en la cola de KYC (API): foto del carnet y número de CI.
@@ -37,6 +39,7 @@ class AdminUser {
     required this.roles,
     this.status = AccountStatus.active,
     this.strikes = 0,
+    this.suspendedUntil,
     this.kycStatus = KycStatus.unverified,
     this.kycPhotoUrl,
     this.kycCiNumber,
@@ -47,13 +50,14 @@ class AdminUser {
 
   bool get isBanned => status == AccountStatus.banned;
 
-  AdminUser copyWith({AccountStatus? status, int? strikes, KycStatus? kycStatus, List<String>? roles}) => AdminUser(
+  AdminUser copyWith({AccountStatus? status, DateTime? suspendedUntil, int? strikes, KycStatus? kycStatus, List<String>? roles}) => AdminUser(
         id: id,
         name: name,
         contact: contact,
         roles: roles ?? this.roles,
         status: status ?? this.status,
         strikes: strikes ?? this.strikes,
+        suspendedUntil: status == null ? suspendedUntil ?? this.suspendedUntil : suspendedUntil,
         kycStatus: kycStatus ?? this.kycStatus,
         kycPhotoUrl: kycPhotoUrl,
         kycCiNumber: kycCiNumber,
@@ -102,13 +106,27 @@ class AdminUsersNotifier extends StateNotifier<List<AdminUser>> {
 
   /// PATCH /admin/users/:userId/status { status }: banear o reactivar. Con
   /// la API corta el acceso al instante (el backend revalida en cada request).
-  Future<String?> setStatus(String id, bool banned) async {
+  Future<String?> setStatus(String id, bool banned, {bool resetStrikes = false}) async {
     if (AppEnv.useApi) {
-      final error = await apiTry(() => _api.updateUserStatus(id, AdminUserStatusBody(status: banned ? AccountStatus.banned : AccountStatus.active)));
+      final error = await apiTry(() => _ref.read(sanctionsApiProvider).status(id, banned, resetStrikes));
       if (error == null) await load();
       return error;
     }
     setBanned(id, banned);
+    if (!banned && resetStrikes) await this.resetStrikes(id);
+    return null;
+  }
+
+  Future<String?> suspend(String id, int? days) async {
+    if (AppEnv.useApi) {
+      final error = await apiTry(() => _ref.read(sanctionsApiProvider).suspend(id, days));
+      if (error == null) await load();
+      return error;
+    }
+    _update(id, (u) => u.copyWith(
+      status: AccountStatus.suspended,
+      suspendedUntil: days == null ? null : DateTime.now().add(Duration(days: days)),
+    ));
     return null;
   }
 

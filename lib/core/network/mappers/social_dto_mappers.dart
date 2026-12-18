@@ -42,6 +42,7 @@ extension ChatSessionListItemDtoMapper on ChatSessionListItemDto {
       unread: unreadCount,
       stage: stage,
       isNew: isNew,
+      archived: archived,
       activeOffer: activeOffer,
       assignedStaffName: assignedStaff?.displayName,
     );
