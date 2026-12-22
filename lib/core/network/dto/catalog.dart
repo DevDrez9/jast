@@ -894,6 +894,7 @@ class ShareConfigDto {
     this.baseUrl,
     this.productUrlTemplate,
     this.storeUrlTemplate,
+    this.videoUrlTemplate,
     this.androidPackage,
     this.androidStoreUrl,
     required this.iosAppIds,
@@ -905,6 +906,7 @@ class ShareConfigDto {
         baseUrl: asStringOrNull(json['baseUrl']),
         productUrlTemplate: asStringOrNull(json['productUrlTemplate']),
         storeUrlTemplate: asStringOrNull(json['storeUrlTemplate']),
+        videoUrlTemplate: asStringOrNull(json['videoUrlTemplate']),
         androidPackage: asStringOrNull(json['androidPackage']),
         androidStoreUrl: asStringOrNull(json['androidStoreUrl']),
         iosAppIds: asStringList(json['iosAppIds']),
@@ -919,6 +921,7 @@ class ShareConfigDto {
   final String? productUrlTemplate;
   /// Ej.: `https://jota.bo/t/{sellerId}`.
   final String? storeUrlTemplate;
+  final String? videoUrlTemplate;
   /// Ej.: `bo.jota.store`.
   final String? androidPackage;
   /// Ej.: `https://play.google.com/store/apps/details?id=bo.jota.store`.
@@ -931,6 +934,7 @@ class ShareConfigDto {
         'baseUrl': baseUrl,
         'productUrlTemplate': productUrlTemplate,
         'storeUrlTemplate': storeUrlTemplate,
+        'videoUrlTemplate': videoUrlTemplate,
         'androidPackage': androidPackage,
         'androidStoreUrl': androidStoreUrl,
         'iosAppIds': iosAppIds,

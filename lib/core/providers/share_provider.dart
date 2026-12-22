@@ -13,6 +13,23 @@ const _shareBaseUrl = 'https://api.buyjastsell.app';
 String liveShareUrl(Uri base, String id) =>
     base.resolve('/l/${Uri.encodeComponent(id)}').toString();
 
+String videoShareUrl(ShareConfigDto? config, String id) {
+  final encodedId = Uri.encodeComponent(id);
+  final base = Uri.parse(_shareBaseUrl);
+  final template = config?.videoUrlTemplate;
+  if (template != null && template.contains('{videoId}')) {
+    final uri = Uri.tryParse(template.replaceAll('{videoId}', encodedId));
+    if (uri != null) {
+      final resolved = base.resolveUri(uri);
+      if ((resolved.scheme == 'https' || resolved.scheme == 'http') &&
+          resolved.host.isNotEmpty) {
+        return resolved.toString();
+      }
+    }
+  }
+  return base.resolve('/v/$encodedId').toString();
+}
+
 final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
   if (AppEnv.useMock) {
     return const ShareConfigDto(
@@ -30,6 +47,7 @@ final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
       baseUrl: _shareBaseUrl,
       productUrlTemplate: _productionShareTemplate(config.productUrlTemplate),
       storeUrlTemplate: _productionShareTemplate(config.storeUrlTemplate),
+      videoUrlTemplate: config.videoUrlTemplate,
       androidPackage: config.androidPackage,
       androidStoreUrl: config.androidStoreUrl,
       iosAppIds: config.iosAppIds,

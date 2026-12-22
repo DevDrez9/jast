@@ -132,11 +132,22 @@ class _MyProductsScreenState extends ConsumerState<MyProductsScreen> {
     // Menú ☰ solo en la pestaña (en /store/products se ve «atrás»).
     final isTab = GoRouterState.of(context).uri.path == '/store';
     final auth = ref.watch(authProvider);
-    final showLives = AppFeatures.livesEnabled && isTab &&
+    final managesStore = isTab &&
         auth is AuthAuthenticated &&
         auth.isSeller &&
         auth.activeRole == AppRole.seller;
-    final livesAccess = showLives ? const SellerLiveAccess() : null;
+    final livesAccess = AppFeatures.livesEnabled && managesStore
+        ? const SellerLiveAccess()
+        : null;
+    final videosAccess = managesStore
+        ? Center(
+            child: TextButton.icon(
+              onPressed: () => context.push('/store/videos'),
+              icon: const Icon(Icons.video_library_outlined),
+              label: const Text('Mis videos'),
+            ),
+          )
+        : null;
     final sellerId = CatalogMockData.currentSellerId;
     final canShare = isTab && sellerId.isNotEmpty &&
         auth is AuthAuthenticated && auth.activeRole == AppRole.seller &&
@@ -194,6 +205,7 @@ class _MyProductsScreenState extends ConsumerState<MyProductsScreen> {
                   TextButton(onPressed: () => ref.invalidate(_inventoryLoader), child: const Text('Reintentar carga del inventario')),
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (videosAccess != null) videosAccess,
                 if (isTab) const StoreFollowersTile(),
                 if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),
@@ -213,6 +225,7 @@ class _MyProductsScreenState extends ConsumerState<MyProductsScreen> {
               children: [
                 if (paused) pausedBanner,
                 if (livesAccess != null) livesAccess,
+                if (videosAccess != null) videosAccess,
                 if (isTab) const StoreFollowersTile(),
                 if (shareStoreButton != null) shareStoreButton,
                 const SellerOnboardingCard(),

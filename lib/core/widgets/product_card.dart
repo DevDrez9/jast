@@ -69,9 +69,11 @@ class ProductCard extends ConsumerWidget {
     super.key,
     required this.product,
     this.onTap,
+    this.showViews = false,
     this.heroPrefix = 'catalog',
   });
 
+  final bool showViews;
   final Product product;
   final VoidCallback? onTap;
   final String heroPrefix;
@@ -121,7 +123,14 @@ class ProductCard extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (_badge != null)
+                  if (heroPrefix == 'store' && product.business != null)
+                    Positioned(top: AppSpacing.sm, left: AppSpacing.sm, right: 48,
+                      child: Align(alignment: Alignment.centerLeft, child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm,vertical: AppSpacing.xs),
+                        decoration: BoxDecoration(color: AppColors.business(product.business!.color),borderRadius: BorderRadius.circular(AppRadius.full)),
+                        child: Text(product.business!.name,maxLines:1,overflow: TextOverflow.ellipsis,style: textTheme.labelSmall?.copyWith(color: AppColors.textInverse)),
+                      )))
+                  else if (_badge != null)
                     Positioned(top: AppSpacing.sm, left: AppSpacing.sm, child: _badge!),
                   Positioned(
                     top: 0,
@@ -157,29 +166,29 @@ class ProductCard extends ConsumerWidget {
                     ),
                     const Spacer(),
                     if (product.hasOffer)
-                      Text(
+                      FittedBox(fit: BoxFit.scaleDown, child: Text(
                         formatBs(product.price),
                         style: AppTypography.priceSm.copyWith(
                           color: AppColors.textDisabled,
                           decoration: TextDecoration.lineThrough,
                           decorationColor: AppColors.textDisabled,
                         ),
-                      ),
-                    Text(formatBs(product.finalPrice), style: AppTypography.price),
+                      )),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(formatBs(product.finalPrice), style: AppTypography.price)),
                     const SizedBox(height: AppSpacing.xs),
                     Row(
                       children: [
-                        const Icon(Icons.storefront_outlined, size: 12, color: AppColors.textTertiary),
+                        Icon(showViews ? Icons.visibility_outlined : Icons.storefront_outlined, size: 12, color: AppColors.textTertiary),
                         const SizedBox(width: AppSpacing.xs),
                         Expanded(
                           child: Text(
-                            seller?.storeName ?? 'Tienda',
+                            showViews ? '${product.viewCount} vistas' : seller?.storeName ?? 'Tienda',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
                           ),
                         ),
-                        if (seller != null && seller.reviewsCount > 0) ...[
+                        if (!showViews && seller != null && seller.reviewsCount > 0) ...[
                           const Icon(Icons.star_rounded, size: 13, color: AppColors.star),
                           Text(
                             formatRating(seller.rating),
@@ -216,7 +225,9 @@ class ProductCard extends ConsumerWidget {
         foreground: AppColors.errorDark,
       );
     }
-    if (product.isNew) {
+    final published = product.publishedAt;
+    final age = published == null ? null : DateTime.now().difference(published);
+    if (!showViews && product.isNew && age != null && !age.isNegative && age.inDays < 7) {
       return const _Badge(
         text: 'Nuevo',
         background: AppColors.primary,

@@ -18,6 +18,12 @@ class ReviewsApi {
   ReviewsApi(this._api);
   final ApiClient _api;
 
+  Future<ReviewEntity> createChatReview(String sessionId, CreateReviewDto body) async =>
+      ReviewEntity.fromJson(asJson(await _api.send(
+        ApiEndpoints.reviewsCreateChatReview(sessionId),
+        data: body.toJson(),
+      )));
+
   /// Reseñar una compra
   ///
   /// `POST /reviews/order/{orderId}` — acceso: requiere `Authorization: Bearer <accessToken>` y rol `BUYER`.

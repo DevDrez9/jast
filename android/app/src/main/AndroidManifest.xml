@@ -19,7 +19,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Guardar el QR de pago en la galería (paquete gal; solo Android ≤ 9). -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" tools:replace="android:maxSdkVersion"/>
+    <!-- En Android 16, con una sola página el gesto predictivo cierra la app sin consultar a Flutter. -->
     <application
+        android:enableOnBackInvokedCallback="false"
         android:label="Jast"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:name="${applicationName}"
@@ -50,6 +52,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
@@ -64,6 +71,7 @@
                 <data android:pathPrefix="/t/"/>
                 <data android:pathPrefix="/p/"/>
                 <data android:pathPrefix="/l/"/>
+                <data android:pathPrefix="/v/"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

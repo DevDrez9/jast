@@ -91,7 +91,10 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
   final measurements = measurementsFromJson(asJsonOrNull(j['measurements']));
   final sizes = asStringList(j['sizes']);
   final cardOffer = asJsonOrNull(j['offer']);
+  final business = asJsonOrNull(j['business']);
   return Product(
+    business: business == null ? null : StoreBusiness.fromJson(business),
+    businessId: asStringOrNull(j['businessId'] ?? business?['id']),
     id: asString(j['id']),
     title: asString(j['title']),
     audience: asStringOrNull(j['audience']),
@@ -154,6 +157,7 @@ Json productToJson(
       'department': departmentFromLabel(p.department).api,
       'city': p.city,
       'subcategoryId': p.subcategoryId,
+      if (p.businessId != null || p.clearBusiness) 'businessId': p.businessId,
       'imageUrls': p.imageUrls,
       if (measurementsToJson(p.measurements) case final m?) 'measurements': m
       else if (clearMeasurements) 'measurements': null,
@@ -172,6 +176,11 @@ SellerData sellerFromPublicStore(Json j) => SellerData(
       reviewsCount: asInt(j['totalReviews']),
       city: asString(j['city']),
       about: asString(j['description']),
+      businesses: asJsonList(j['businesses']).map(StoreBusiness.fromJson).toList(),
+      productsCount: asIntOrNull(j['productsCount'] ?? j['activeProducts']),
+      followersCount: asIntOrNull(j['followersCount']),
+      createdAt: asDate(j['createdAt']),
+      address: asString(j['publicAddress']),
       isOfficial: asBool(j['isVerified']),
       viewCount: asInt(j['viewCount']),
     );

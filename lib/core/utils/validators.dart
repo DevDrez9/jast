@@ -21,3 +21,12 @@ String? validateStrongPassword(String? val) {
   }
   return null;
 }
+
+/// Celular boliviano en formato local, sin el prefijo +591.
+String? validateBolivianPhone(String? value) {
+  final phone = (value ?? '').trim();
+  if (phone.isEmpty) return 'Requerido';
+  return RegExp(r'^[567]\d{7}$').hasMatch(phone)
+      ? null
+      : 'Celular boliviano de 8 dígitos';
+}

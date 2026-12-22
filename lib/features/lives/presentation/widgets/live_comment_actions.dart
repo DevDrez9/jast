@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/network/api/lives_api.dart';
+import '../../../../core/network/json_utils.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/skeleton.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/mock/mock_seeds.dart';
@@ -26,54 +32,138 @@ List<(String, String, IconData)> liveCommentActions(
     ),
 ];
 
+final liveParticipantProvider = FutureProvider.autoDispose
+    .family<Json, (String, String)>(
+      (ref, key) => ref.watch(livesApiProvider).participant(key.$1, key.$2),
+      retry: (_, _) => null,
+    );
+
 Future<void> showLiveProfile(
   BuildContext context,
   LiveComment comment,
   String? hostStore,
-  ValueChanged<String> openStore,
-) async {
+  ValueChanged<String> openStore, {
+  String? liveId,
+}) async {
   if (ownLiveComment(comment)) return;
-  final id = comment.sellerId ?? hostStore;
-  final open = await showModalBottomSheet<bool>(
-    context: context,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
+  final provider = liveId == null || AppEnv.useMock
+      ? null
+      : liveParticipantProvider((liveId, comment.userId));
+  Widget content(BuildContext context, WidgetRef? ref) {
+    final result = provider == null ? null : ref?.watch(provider);
+    final data = result?.value;
+    final store = data?['store'] is Map ? asJson(data?['store']) : null;
+    final id =
+        asStringOrNull(store?['sellerId']) ??
+        (data == null && comment.isSeller
+            ? comment.sellerId ?? hostStore
+            : null);
+    final name = comment.isSeller
+        ? comment.name
+        : asStringOrNull(data?['name']) ?? comment.name;
+    final avatarUrl = comment.isSeller
+        ? comment.avatarUrl
+        : asStringOrNull(data?['avatarUrl']) ?? comment.avatarUrl;
+    final since = asDate(data?['memberSince']);
+    return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.margin),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Center(
               child: LiveAvatar(
-                name: comment.name,
-                url: comment.avatarUrl,
+                name: name,
+                url: avatarUrl,
                 size: 72,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Text(
-              comment.name,
+              name,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            if (comment.isSeller && id != null && id.isNotEmpty) ...[
+            if (result?.isLoading == true)
+              const SkeletonPulse(child: SkeletonBox(width: 200, height: 72))
+            else if (result?.hasError == true && provider != null) ...[
+              const Text(
+                'No se pudo cargar el perfil.',
+                textAlign: TextAlign.center,
+              ),
+              TextButton(
+                onPressed: () => ref?.invalidate(provider),
+                child: const Text('Reintentar'),
+              ),
+            ] else ...[
+              if (since != null)
+                Text(
+                  'Miembro desde ${formatDate(since, withYear: true)}',
+                  textAlign: TextAlign.center,
+                ),
+              Text(
+                [
+                  if (store?['followersCount'] != null)
+                    '${store?['followersCount']} seguidores',
+                  if (data?['followingCount'] != null)
+                    '${data?['followingCount']} seguidos',
+                ].join(' · '),
+                textAlign: TextAlign.center,
+              ),
+              if (store != null)
+                ListTile(
+                  leading: LiveAvatar(
+                    name: asString(store['storeName']),
+                    url: asStringOrNull(store['logoUrl']),
+                    size: 48,
+                  ),
+                  title: Text(asString(store['storeName'])),
+                  trailing: store['isVerified'] == true
+                      ? const Icon(
+                          Icons.verified_outlined,
+                          semanticLabel: 'Tienda verificada',
+                        )
+                      : null,
+                  subtitle: Text(
+                    [
+                      if (store['city'] != null) asString(store['city']),
+                      if (store['productsCount'] != null)
+                        '${store['productsCount']} productos',
+                      if (store['rating'] != null)
+                        formatRating(asDouble(store['rating'])),
+                      if (store['reviewsCount'] != null)
+                        '${store['reviewsCount']} reseñas',
+                    ].join(' · '),
+                  ),
+                ),
+            ],
+            if (id != null && id.isNotEmpty) ...[
               FollowButton(
                 sellerId: id,
                 followLabel: 'Seguir tienda',
                 compact: true,
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(context, id),
                 child: const Text('Ver tienda'),
               ),
             ],
           ],
         ),
       ),
-    ),
+    );
+  }
+
+  final open = await showModalBottomSheet<String>(
+    context: context,
+    useSafeArea: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => provider == null
+        ? content(context, null)
+        : Consumer(builder: (context, ref, _) => content(context, ref)),
   );
-  if (open == true && context.mounted && id != null) openStore(id);
+  if (open != null && context.mounted) openStore(open);
 }
 
 Future<void> reportLiveComment(

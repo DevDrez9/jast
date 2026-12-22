@@ -93,7 +93,10 @@ abstract final class MockSeeds {
     final pickups = storePickups();
     return {
       for (final j in CatalogFixtures.stores)
-        j['id'] as String: PublicStoreDto.fromJson(j).toDomain(pickup: pickups[j['id']]),
+        j['id'] as String: PublicStoreDto.fromJson(j).toDomain(
+          pickup: pickups[j['id']],
+          businesses: j['id'] == 'seller_1' ? CatalogFixtures.businesses.map(StoreBusiness.fromJson).toList() : const [],
+        ),
     };
   }
 
@@ -228,7 +231,10 @@ abstract final class MockSeeds {
 
   /// v3: la bandeja trae `lastMessage`, `unreadCount` y `myRole`.
   static List<ChatSessionModel> chatSessions() => [
-        for (final j in SocialFixtures.chatSessions) ChatSessionListItemDto.fromJson(j).toDomain(myUserId: currentUserId),
+        for (final j in SocialFixtures.chatSessions)
+          ChatSessionListItemDto.fromJson(j).toDomain(myUserId: currentUserId).copyWith(
+            canReview: j['canReview'] == true,
+          ),
       ];
 
   static List<NotificationModel> notifications() =>

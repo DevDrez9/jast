@@ -88,7 +88,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
           child: ListView(
             children: [
               if (!_withToken) ...[
-                const Text('Si el correo está registrado, te enviamos un código de 6 dígitos. Vence en 15 minutos.'),
+                const Text('Escribe el código de 6 dígitos que recibiste por correo. Vence en 15 minutos.'),
                 const SizedBox(height: AppSpacing.md),
                 CustomTextInput(
                   hintText: 'Correo electrónico',

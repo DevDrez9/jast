@@ -9,6 +9,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/config/app_features.dart';
 import '../../core/constants/app_enums.dart';
 import '../../core/providers/chat_provider.dart';
+import '../../core/providers/catalog_provider.dart';
 import '../../core/providers/logistics_provider.dart';
 import '../../core/providers/orders_provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -227,6 +228,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
             }
             if (idx == currentIndex &&
                 GoRouterState.of(context).uri.path == tabs[idx].path) {
+              if (tabs[idx].path == '/home') {
+                ref.read(homeReselectProvider.notifier).state++;
+              }
               return;
             }
             FocusManager.instance.primaryFocus?.unfocus();

@@ -18,7 +18,23 @@ class OfferDetails {
   });
 }
 
+class StoreBusiness {
+  const StoreBusiness({required this.id, required this.name, this.color='berry', this.icon='store', this.logoUrl, this.description, this.productsCount});
+  final String id, name, color, icon;
+  final String? logoUrl, description;
+  final int? productsCount;
+  factory StoreBusiness.fromJson(Map<String,dynamic> j) => StoreBusiness(
+    id: j['id'] as String? ?? '', name: j['name'] as String? ?? '',
+    color: j['color'] as String? ?? 'berry', icon: j['icon'] as String? ?? 'store',
+    logoUrl: j['logoUrl'] as String?, description: j['description'] as String?,
+    productsCount: (j['productsCount'] as num?)?.toInt(),
+  );
+}
+
 class SellerData {
+  final List<StoreBusiness> businesses;
+  final int? productsCount;
+  final DateTime? createdAt;
   final String sellerId;
   final String? userId;
   final String storeName;
@@ -38,6 +54,7 @@ class SellerData {
   final int? followersCount;
 
   SellerData({
+    this.businesses = const [], this.productsCount, this.createdAt,
     this.followersCount,
     this.categories = const [],
     required this.sellerId,
@@ -116,6 +133,9 @@ class MeasurementField {
 }
 
 class Product {
+  final StoreBusiness? business;
+  final String? businessId;
+  final bool clearBusiness;
   final int? sellerFollowersCount;
   final String id;
   final String title;
@@ -175,6 +195,7 @@ class Product {
   bool get canBuy => purchasable && !isOutOfStock;
 
   Product({
+    this.business, this.businessId, this.clearBusiness = false,
     this.sellerFollowersCount,
     required this.id,
     required this.title,
@@ -270,6 +291,7 @@ class Product {
     String? unavailableReason,
   }) {
     return Product(
+      business: business, businessId: businessId, clearBusiness: clearBusiness,
       sellerFollowersCount: sellerFollowersCount,
       id: id ?? this.id,
       title: title ?? this.title,

@@ -117,7 +117,7 @@ class FeaturedStoresWidget extends ConsumerWidget {
                           child: Center(
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(AppRadius.sm),
-                              child: StoreBanner(url: banner),
+                              child: StoreBanner(url: banner, aspectRatio: 3),
                             ),
                           ),
                         );

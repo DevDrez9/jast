@@ -29,6 +29,8 @@ class LiveViewerBatch {
     return true;
   }
 
+  bool hasComment(String id) => _comments?.containsKey(id) ?? false;
+
   void remove(String id) => _comments?.remove(id);
 
   void _flush() {

@@ -12,9 +12,11 @@ import 'package:jota_store/core/network/api/live_media_api.dart';
 import 'package:jota_store/core/network/api/lives_api.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
 import 'package:jota_store/core/storage/storage_provider.dart';
+import 'package:jota_store/features/lives/application/feed_providers.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
 import 'package:jota_store/features/lives/application/live_room_controller.dart';
 import 'package:jota_store/features/lives/application/lives_providers.dart';
+import 'package:jota_store/features/lives/data/feed_models.dart';
 import 'package:jota_store/features/lives/domain/live_room_client.dart';
 import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/domain/live_room_state.dart';
@@ -22,6 +24,7 @@ import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.
 import 'package:jota_store/features/lives/application/viewer_rooms.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:livekit_client/livekit_client.dart' show VideoTrack;
+import 'package:jota_store/features/lives/presentation/widgets/live_video_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Api extends Fake implements LivesApi {
@@ -149,6 +152,28 @@ class _Transport implements ViewerTransport {
   }
 }
 
+class _FailOnce extends _Transport {
+  _FailOnce(super.log);
+  @override
+  Future<void> connect(
+    MediaTokenDto media,
+    ValueChanged<VideoTrack?> onTrack,
+  ) async {
+    await super.connect(media, onTrack);
+    throw StateError('Fallo de conexión');
+  }
+}
+
+class _Hung extends Fake implements ViewerTransport {
+  @override
+  Future<void> connect(
+    MediaTokenDto media,
+    ValueChanged<VideoTrack?> onTrack,
+  ) => Completer<void>().future;
+  @override
+  Future<void> close() => Completer<void>().future;
+}
+
 void main() {
   final rooms = [
     for (final id in ['a', 'b', 'c'])
@@ -166,6 +191,7 @@ void main() {
   late List<String> rtc;
   late _Api api;
   late ProviderContainer container;
+  var failNext = false;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -177,11 +203,18 @@ void main() {
       overrides: [
         sessionScopeProvider.overrideWithValue('vendedor'),
         viewerRoomsProvider.overrideWithValue(
-          ViewerRooms(() => _Transport(rtc)),
+          ViewerRooms(() {
+            if (!failNext) return _Transport(rtc);
+            failNext = false;
+            return _FailOnce(rtc);
+          }),
         ),
         sharedPreferencesProvider.overrideWithValue(prefs),
         livesApiProvider.overrideWithValue(api = _Api(log)),
         liveMediaApiProvider.overrideWithValue(media),
+        feedPageSourceProvider.overrideWithValue(
+          (_, _) async => FeedPage(items: rooms.map(FeedLive.new).toList()),
+        ),
         livesFeedProvider.overrideWith((ref) async => rooms),
         followingLivesProvider.overrideWith((ref) async => []),
         for (final room in rooms)
@@ -358,6 +391,74 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
+  test('mantiene orden e identidad con inserción, reordenación y baja', () {
+    final order = LiveFeedOrder();
+    order.update([rooms[0], rooms[1]]);
+    final next = order.update([rooms[2], rooms[1], rooms[0]]);
+    expect(next.map((r) => r.id), ['a', 'b', 'c']);
+    expect(order.update(null)[1].id, 'b');
+    expect(order.ended, isEmpty);
+    expect(order.update([rooms[2], rooms[0]])[1].id, 'b');
+    expect(order.ended, {'b'});
+  });
+
+  testWidgets('libera las dos plazas aunque conectar y cerrar se cuelguen', (
+    tester,
+  ) async {
+    var created = 0;
+    final pool = ViewerRooms(
+      () => ++created <= 2 ? _Hung() : _Transport(rtc),
+      connectTimeout: const Duration(seconds: 1),
+      closeTimeout: const Duration(seconds: 1),
+    );
+    const token = MediaTokenDto(url: 'wss://video.invalid', token: 'a');
+    final sessions = [
+      for (var i = 0; i < 3; i++) pool.open(token, visible: true),
+    ];
+    await tester.pump(const Duration(seconds: 3));
+    expect(sessions.first.failed, isTrue);
+    expect(rtc, contains('subscribe a'));
+    for (final session in sessions) {
+      session.close();
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('un fallo de conexión visible vuelve a pedir vídeo', (
+    tester,
+  ) async {
+    media.immediate = true;
+    failNext = true;
+    final sub = container.listen(liveRoomProvider('a'), (_, _) {});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(log.where((line) => line == 'video a'), hasLength(2));
+    expect(rtc, contains('subscribe a'));
+    sub.close();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('volver antes del autoDispose reabre vídeo y chat cada vez', (
+    tester,
+  ) async {
+    media.immediate = true;
+    final provider = liveRoomProvider('a');
+    final controller = container.read(provider.notifier);
+    for (var i = 0; i < 4; i++) {
+      final sub = container.listen(provider, (_, _) {});
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(container.read(provider.notifier), same(controller));
+      controller.videoStarted();
+      await tester.pump();
+      expect(sub.read().chatReady, isTrue);
+      sub.close();
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(rtc.where((e) => e == 'subscribe a'), hasLength(4));
+    expect(log.where((e) => e == 'socket a'), hasLength(4));
+  });
+
   for (final target in [1, 2]) {
     testWidgets('primer frame precarga solo B y salto a $target', (
       tester,
@@ -379,6 +480,34 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(LiveComments), findsOneWidget);
+      final video = tester.widget<LiveVideoView>(find.byType(LiveVideoView));
+      final chat = tester.widget<LiveComments>(find.byType(LiveComments));
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        previous?.call(element, builtOnce);
+        if (element.widget is LiveVideoView || element.widget is LiveComments)
+          builds++;
+      };
+      try {
+        for (var i = 0; i < 10; i++) {
+          container
+              .read(liveRoomProvider('a').notifier)
+              .handleRoomEvent(LiveLikes(1, 77 + i));
+          await tester.pump();
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = previous;
+      }
+      expect(builds, 0);
+      expect(
+        tester.widget<LiveVideoView>(find.byType(LiveVideoView)),
+        same(video),
+      );
+      expect(
+        tester.widget<LiveComments>(find.byType(LiveComments)),
+        same(chat),
+      );
       expect(log, ['join a', 'video a', 'socket a', 'join b', 'video b']);
       expect(rtc, ['room a', 'subscribe a', 'room b']);
       await tester.pump(const Duration(seconds: 3));
@@ -455,4 +584,26 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets(
+    'pasar a segundo plano libera la sala antes del siguiente frame',
+    (tester) async {
+      media.immediate = true;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: LiveFeedScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(rtc, contains('subscribe a'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(rtc, contains('close a'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
 }

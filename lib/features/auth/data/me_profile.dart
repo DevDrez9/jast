@@ -1,4 +1,5 @@
 import '../../../core/network/dto/dto.dart' show IdNameDto, storeCategoriesFromJson;
+import '../../../core/network/dto/store_discovery.dart' show StoreMapSettingsDto;
 import '../../../core/constants/app_enums.dart';
 import '../../../core/constants/enum_codec.dart';
 import '../../../core/models/zone_models.dart';
@@ -110,6 +111,7 @@ class MeSeller {
     this.autoReplyEnabled = false,
     this.autoReplyTemplate,
     this.viewCount = 0,
+    this.mapSettings = const StoreMapSettingsDto(),
   });
 
   /// «Sobre la tienda».
@@ -124,6 +126,9 @@ class MeSeller {
   final String? pickupHours;
   final double? pickupLat;
   final double? pickupLng;
+
+  /// Punto público del mapa de tiendas, distinto del recojo.
+  final StoreMapSettingsDto mapSettings;
   final bool autoReplyEnabled;
   final String? autoReplyTemplate;
   final int viewCount;
@@ -197,6 +202,7 @@ class MeSeller {
       pickupReference: asStringOrNull(j['pickupReference']),
       pickupPhone: asStringOrNull(j['pickupPhone']),
       pickupHours: asStringOrNull(j['pickupHours']),
+      mapSettings: StoreMapSettingsDto.fromJson(j),
       pickupLat: j['pickupLat'] == null ? null : asDouble(j['pickupLat']),
       pickupLng: j['pickupLng'] == null ? null : asDouble(j['pickupLng']),
       autoReplyEnabled: asBool(j['autoReplyEnabled']),

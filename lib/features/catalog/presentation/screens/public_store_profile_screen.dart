@@ -1,3 +1,9 @@
+import 'package:flutter/services.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_call.dart';
+import '../../../../core/widgets/jota_pressable.dart';
+import 'businesses_screen.dart';
+import '../widgets/store_videos_tab.dart';
 import '../../../../core/config/app_env.dart';
 import '../../data/catalog_repository.dart';
 import '../../../../core/config/app_features.dart';
@@ -15,7 +21,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/share_provider.dart';
 import '../../../../core/widgets/share_store_sheet.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/auth/require_login.dart';
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/widgets/report_sheet.dart';
 import '../../../../core/widgets/user_block_actions.dart';
@@ -28,28 +33,92 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/product_card.dart';
-import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
-import '../../../chat/open_chat.dart';
 import '../../../../core/providers/reviews_provider.dart';
 import '../../../reviews/presentation/widgets/reviews_list_widget.dart';
 
 /// Perfil público de una tienda: `GET /stores/:sellerId` (con `viewCount`)
 /// y `GET /stores/:sellerId/catalog`.
 class PublicStoreProfileScreen extends ConsumerStatefulWidget {
-  const PublicStoreProfileScreen({super.key, required this.sellerId, this.initialTab = 0});
+  const PublicStoreProfileScreen({
+    super.key,
+    required this.sellerId,
+    this.initialTab = 0,
+  });
 
   final String sellerId;
   final int initialTab;
 
   @override
-  ConsumerState<PublicStoreProfileScreen> createState() => _PublicStoreProfileScreenState();
+  ConsumerState<PublicStoreProfileScreen> createState() =>
+      _PublicStoreProfileScreenState();
 }
 
-class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScreen> {
+class _PublicStoreProfileScreenState
+    extends ConsumerState<PublicStoreProfileScreen> {
+  late int tab = widget.initialTab.clamp(0, 3);
+  String? businessId;
+  bool savingPreference = false;
+  int version = 0, reviewPage = 1;
+  final tabsKey = GlobalKey();
+  void select(int index) {
+    HapticFeedback.selectionClick();
+    setState(() => tab = index);
+  }
+
+  Future<void> refresh() async {
+    setState(() {
+      version++;
+      reviewPage = 1;
+    });
+    ref.invalidate(followStatusProvider(widget.sellerId));
+    ref.invalidate(storeReviewPageProvider);
+    await Future.wait([
+      ref.refresh(publicStoreProvider(widget.sellerId).future),
+      if (AppFeatures.livesEnabled) _refreshLives(),
+    ]).then<void>((_) {}, onError: (Object _, StackTrace __) {});
+  }
+
+  void message(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  Future<void> notify(bool following, bool enabled) async {
+    if (!following) {
+      message('Sigue a la tienda para recibir avisos de sus lives.');
+      return;
+    }
+    if (savingPreference) return;
+    setState(() => savingPreference = true);
+    final id = widget.sellerId;
+    try {
+      if (AppEnv.useApi) {
+        await ref
+            .read(apiClientProvider)
+            .patch('/stores/$id/follow', data: {'notifyLives': !enabled});
+      } else {
+        final current = ref.read(followStatusProvider(id)).value;
+        final demo = ref.read(demoFollowProvider.notifier);
+        if (current != null)
+          demo.state = {...demo.state, id: current.withNotifications(!enabled)};
+      }
+      if (!mounted) return;
+      ref.invalidate(followStatusProvider(id));
+      message(
+        enabled ? 'Notificaciones desactivadas' : 'Notificaciones activadas',
+      );
+    } catch (e) {
+      if (mounted) message(apiErrorText(e));
+    } finally {
+      if (mounted) setState(() => savingPreference = false);
+    }
+  }
+
   bool _moderationBusy = false;
 
-  Future<void> _moderateUser(String action, String? userId, bool blocked) async {
+  Future<void> _moderateUser(
+    String action,
+    String? userId,
+    bool blocked,
+  ) async {
     if (_moderationBusy) return;
     if (userId == null || userId.isEmpty) {
       showMissingModerationUser(context);
@@ -58,21 +127,34 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
     setState(() => _moderationBusy = true);
     try {
       if (action == 'report') {
-        await showReportSheet(context, ref,
-            entityType: SupportEntityType.user, relatedEntityId: userId);
+        await showReportSheet(
+          context,
+          ref,
+          entityType: SupportEntityType.user,
+          relatedEntityId: userId,
+        );
         return;
       }
-      final changed = await changeUserBlock(context, ref,
-          userId: userId, block: !blocked);
+      final changed = await changeUserBlock(
+        context,
+        ref,
+        userId: userId,
+        block: !blocked,
+      );
       if (changed && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(blocked ? 'Usuario desbloqueado.' : 'Usuario bloqueado.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              blocked ? 'Usuario desbloqueado.' : 'Usuario bloqueado.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _moderationBusy = false);
     }
   }
+
   bool _covered = false;
 
   Future<void> _refreshLives() async {
@@ -87,6 +169,9 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
 
   @override
   Widget build(BuildContext context) {
+    final backButton = GoRouter.maybeOf(context)?.canPop() == false
+        ? BackButton(onPressed: () => context.go('/home'))
+        : null;
     final sellerId = widget.sellerId;
     final current = ModalRoute.isCurrentOf(context) ?? true;
     if (!current) _covered = true;
@@ -99,29 +184,35 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
     // GET /stores/:sellerId + GET /products?sellerId= (en mock, local).
     final storeAsync = ref.watch(publicStoreProvider(sellerId));
     final error = storeAsync.error;
-    final pausedMessage = error is AppException && error.isStorePausedNotFound ? error.message : null;
-    if (pausedMessage == null && storeAsync.isLoading && CatalogMockData.sellerOf(sellerId) == null) {
-      return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
+    final pausedMessage = error is AppException && error.isStorePausedNotFound
+        ? error.message
+        : null;
+    if (pausedMessage == null && storeAsync.isLoading && !storeAsync.hasValue) {
+      return Scaffold(appBar: AppBar(leading: backButton), body: const ListRowSkeleton());
     }
-    final seller = storeAsync.value ?? CatalogMockData.sellerOf(sellerId);
-    if (pausedMessage != null || (seller == null && !storeAsync.hasError && !storeAsync.isLoading)) {
+    final seller = storeAsync.value;
+    if (pausedMessage != null ||
+        (seller == null && !storeAsync.hasError && !storeAsync.isLoading)) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: backButton),
         body: EmptyState(
           icon: Icons.storefront_outlined,
-          title: pausedMessage == null ? 'Tienda no encontrada' : 'Tienda no disponible',
-          message: pausedMessage ?? 'Puede que la tienda ya no esté activa en Jast.',
+          title: pausedMessage == null
+              ? 'Tienda no encontrada'
+              : 'Tienda no disponible',
+          message:
+              pausedMessage ?? 'Puede que la tienda ya no esté activa en Jast.',
           actionText: 'Volver al catálogo',
           onAction: () => context.go('/home'),
         ),
       );
     }
     if (seller == null && storeAsync.isLoading) {
-      return Scaffold(appBar: AppBar(), body: const ListRowSkeleton());
+      return Scaffold(appBar: AppBar(leading: backButton), body: const ListRowSkeleton());
     }
     if (seller == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: backButton),
         body: ErrorState.fromError(
           storeAsync.error!,
           onRetry: () => ref.invalidate(publicStoreProvider(sellerId)),
@@ -132,275 +223,556 @@ class _PublicStoreProfileScreenState extends ConsumerState<PublicStoreProfileScr
     final blocks = userId != null ? ref.watch(blockedUsersProvider) : null;
     final blocked = blocks?.value?.any((user) => user.id == userId) ?? false;
     final products = ref.watch(storeProductsProvider(sellerId));
-    final reviews = ref.watch(sellerReviewsProvider(sellerId));
-    final storeViews = ref.watch(viewsProvider)['store:$sellerId'] ?? 0;
     final textTheme = Theme.of(context).textTheme;
     // POST /analytics/views { type: STORE, id } (1 cada 30 min; el dueño no cuenta).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) ref.read(viewsProvider.notifier).record(ViewTarget.store, sellerId, ownerSellerId: sellerId);
+      if (context.mounted)
+        ref
+            .read(viewsProvider.notifier)
+            .record(ViewTarget.store, sellerId, ownerSellerId: sellerId);
     });
 
-    final onAir = AppFeatures.livesEnabled ? ref.watch(storeLiveNowProvider(sellerId)).value?.firstOrNull : null;
-
-    return DefaultTabController(
-      length: 3,
-      initialIndex: widget.initialTab.clamp(0, 2),
-      child: Scaffold(
-        body: RefreshIndicator(
-          notificationPredicate: (notification) =>
-              notification.metrics.axis == Axis.vertical && notification.depth <= 2,
-          onRefresh: _refreshLives,
-          child: NestedScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            headerSliverBuilder: (context, _) => [
-              SliverAppBar(
-                pinned: true,
-                // Barra (56) + pestañas (48) + datos de la tienda, que crecen
-                // con el tamaño de letra del teléfono (antes se encimaban con
-                // las pestañas).
-                expandedHeight: kToolbarHeight + kTextTabBarHeight +
-                    MediaQuery.sizeOf(context).width / 3 +
-                    176 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
-                backgroundColor: AppColors.secondary,
-                foregroundColor: AppColors.textInverse,
-                iconTheme: const IconThemeData(color: AppColors.textInverse),
-                // «Compartir» solo si GET /config/share dice enabled.
-                actions: [
-                  if (ref.watch(shareLinkProvider((productId: null, sellerId: sellerId))) != null)
-                    IconButton(
-                      tooltip: 'Compartir tienda',
-                      icon: const Icon(Icons.share_outlined),
-                      onPressed: () => showShareStoreSheet(
-                        context,
-                        ref,
-                        sellerId: sellerId,
-                        storeName: seller.storeName,
-                        logoUrl: seller.storeIconUrl,
-                      ),
-                    ),
-                  if (userId == null || userId != Session.userId)
-                    PopupMenuButton<String>(
-                      tooltip: 'Más opciones',
-                      enabled: !_moderationBusy,
-                      onSelected: (action) => _moderateUser(action, userId, blocked),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'report', child: Text('Reportar')),
-                        PopupMenuItem(
-                          value: 'block',
-                          child: Text(blocked ? 'Desbloquear' : 'Bloquear'),
-                        ),
-                      ],
-                    ),
-                ],
-                flexibleSpace: FlexibleSpaceBar(
-                  background: Container(
-                    color: AppColors.secondary,
-                    padding: EdgeInsets.fromLTRB(
-                      0,
-                      MediaQuery.paddingOf(context).top + kToolbarHeight,
-                      0,
-                      kTextTabBarHeight,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Stack(
-                          children: [
-                            StoreBanner(url: seller.bannerUrl),
-                            Positioned(
-                              left: AppSpacing.margin,
-                              bottom: AppSpacing.sm,
-                              child: StoreLiveAvatar(
-                                url: seller.storeIconUrl,
-                                live: onAir,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-                            child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                seller.storeName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.headlineSmall?.copyWith(color: AppColors.textInverse),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Row(
-                                children: [
-                                  if (seller.isOfficial) ...[
-                                    const Icon(Icons.verified, color: AppColors.primaryOnDark, size: 16),
-                                    const SizedBox(width: AppSpacing.xs),
-                                    Text(
-                                      'Tienda oficial',
-                                      style: textTheme.bodySmall?.copyWith(color: AppColors.textInverseMuted),
-                                    ),
-                                    const SizedBox(width: AppSpacing.md),
-                                  ],
-                                  const Icon(Icons.place_outlined, color: AppColors.textInverseMuted, size: 14),
-                                  const SizedBox(width: 2),
-                                  Flexible(
-                                    child: Text(
-                                      seller.city,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.bodySmall?.copyWith(color: AppColors.textInverseMuted),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Row(
-                                children: [
-                                  _Stat(value: formatRating(seller.rating), label: '${seller.reviewsCount} reseñas', icon: Icons.star_rounded),
-                                  const SizedBox(width: AppSpacing.lg),
-                                  _Stat(value: '${products.length}', label: 'productos'),
-                                  const SizedBox(width: AppSpacing.lg),
-                                  _Stat(value: '${seller.viewCount + storeViews}', label: 'visitas'),
-                                ],
-                              ),
-                            ],
-                          ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-                          child: FollowButton(sellerId: sellerId, followersCount: seller.followersCount, onDark: true),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                bottom: const TabBar(
-                  labelColor: AppColors.textInverse,
-                  unselectedLabelColor: AppColors.textInverseMuted,
-                  indicatorColor: AppColors.primaryOnDark,
-                  dividerColor: Colors.transparent,
-                  tabs: [
-                    Tab(text: 'Productos'),
-                    Tab(text: 'Reseñas'),
-                    Tab(text: 'Acerca de'),
-                  ],
-                ),
-              ),
-              if (seller.categories.isNotEmpty)
-                SliverToBoxAdapter(child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-                  child: Wrap(spacing: AppSpacing.sm, children: [
-                    for (final c in seller.categories) Chip(label: Text(c.name)),
-                  ]),
-                )),
-              if (AppFeatures.livesEnabled)
-              SliverToBoxAdapter(child: StoreLiveSections(sellerId: sellerId)),
-            ],
-            body: TabBarView(
+    final onAir = AppFeatures.livesEnabled
+        ? ref.watch(storeLiveNowProvider(sellerId)).value?.firstOrNull
+        : null;
+    final selected = seller.businesses
+        .where((b) => b.id == businessId)
+        .firstOrNull;
+    final update = ref.watch(followUpdatesProvider)[sellerId];
+    final status = ref.watch(followStatusProvider(sellerId));
+    final follow = update?.status ?? status.value;
+    final following = follow?.isFollowing == true;
+    final enabled = following && (follow?.notifyLives ?? true);
+    final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final actions = <Widget>[
+      FollowButton(sellerId: sellerId, filled: true),
+      OutlinedButton(
+        onPressed: () {
+          select(0);
+          setState(() => businessId = null);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final target = tabsKey.currentContext;
+            if (target != null) Scrollable.ensureVisible(target);
+          });
+          message('Elige un producto y abre el chat desde su detalle.');
+        },
+        child: const Text('Mensajes'),
+      ),
+    ];
+    Widget pair(Widget left, Widget right) => Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      children: [left, right],
+    );
+    Widget stat(String count, String title) => Column(
+      children: [
+        Text(count, style: textTheme.titleMedium),
+        Text(title, textAlign: TextAlign.center, style: textTheme.bodySmall),
+      ],
+    );
+    final stats = [
+      stat(
+        '${follow?.followersCount ?? seller.followersCount ?? 0}',
+        'Seguidores',
+      ),
+      stat('${seller.businesses.length}', 'Negocios'),
+      JotaPressable(
+        onTap: savingPreference || update?.pending == true
+            ? null
+            : () => notify(following, enabled),
+        child: Semantics(
+          toggled: enabled,
+          button: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Column(
               children: [
-                products.isEmpty
-                    ? const EmptyState(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Sin productos activos',
-                        message: 'Esta tienda todavía no publicó productos.',
-                      )
-                    : _CatalogByDay(products: products, sellerId: sellerId),
-                ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(AppSpacing.margin),
-                  children: [
-                    if (reviews.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          Text(
-                            formatRating(reviews.fold<int>(0, (s, r) => s + r.rating) / reviews.length),
-                            style: textTheme.displayMedium,
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              RatingStars(
-                                rating: reviews.fold<int>(0, (s, r) => s + r.rating) / reviews.length,
-                                size: 18,
-                              ),
-                              Text(
-                                '${reviews.length} ${reviews.length == 1 ? 'reseña' : 'reseñas'} de compradores',
-                                style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      const Divider(),
-                    ],
-                    ReviewsListWidget(reviews: reviews, showProduct: true),
-                  ],
+                Icon(
+                  enabled
+                      ? Icons.notifications_active
+                      : Icons.notifications_outlined,
+                  color: enabled ? AppColors.primary : AppColors.textTertiary,
                 ),
-                ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(AppSpacing.margin),
-                  children: [
-                    // El backend no guarda descripción de la tienda (solo en mock antiguo).
-                    if (seller.about.trim().isNotEmpty) ...[
-                      Text('Sobre la tienda', style: textTheme.headlineSmall),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        seller.about,
-                        style: textTheme.bodyLarge?.copyWith(color: AppColors.textSecondary, height: 1.5),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                    ],
-                    Text('Dirección', style: textTheme.headlineSmall),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.location_on_outlined, color: AppColors.textTertiary, size: 20),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            [seller.address, seller.city].where((e) => e.trim().isNotEmpty).join(', '),
-                            style: textTheme.bodyLarge?.copyWith(color: AppColors.textSecondary),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xl),
-                    OutlinedButton.icon(
-                      // El chat se abre sobre un producto (`POST /chat/sessions { productId }`).
-                      onPressed: () async {
-                        if (!await requireLogin(context, ref, reason: 'Inicia sesión para escribirle a la tienda.') || !context.mounted) return;
-                        openChat(
-                          context,
-                          ref,
-                          counterpartId: sellerId,
-                          counterpartName: seller.storeName,
-                          productId: products.isEmpty ? null : products.first.id,
-                          productTitle: products.isEmpty ? '' : products.first.title,
-                        );
-                      },
-                      icon: const Icon(Icons.chat_bubble_outline),
-                      label: const Text('Escribir a la tienda'),
-                    ),
-                  ],
+                Text(
+                  'Notificaciones',
+                  style: textTheme.bodySmall,
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),
           ),
         ),
       ),
+    ];
+    final count = selected == null
+        ? seller.productsCount
+        : selected.productsCount;
+    final labels = ['Productos', 'Videos', 'Reseñas', 'Acerca de'];
+    return Scaffold(
+      appBar: AppBar(
+        leading: backButton,
+        centerTitle: true,
+        title: Text(
+          seller.storeName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.titleMedium?.copyWith(color: AppColors.textInverse),
+        ),
+        backgroundColor: AppColors.secondary,
+        foregroundColor: AppColors.textInverse,
+        iconTheme: const IconThemeData(color: AppColors.textInverse),
+        // «Compartir» solo si GET /config/share dice enabled.
+        actions: [
+          if (ref.watch(
+                shareLinkProvider((productId: null, sellerId: sellerId)),
+              ) !=
+              null)
+            IconButton(
+              tooltip: 'Compartir tienda',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => showShareStoreSheet(
+                context,
+                ref,
+                sellerId: sellerId,
+                storeName: seller.storeName,
+                logoUrl: seller.storeIconUrl,
+              ),
+            ),
+          if (userId == null || userId != Session.userId)
+            PopupMenuButton<String>(
+              tooltip: 'Más opciones',
+              icon: const Icon(Icons.more_horiz),
+              enabled: !_moderationBusy,
+              onSelected: (action) => _moderateUser(action, userId, blocked),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'report', child: Text('Reportar')),
+                PopupMenuItem(
+                  value: 'block',
+                  child: Text(blocked ? 'Desbloquear' : 'Bloquear'),
+                ),
+              ],
+            ),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: refresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+                        child: StoreBanner(url: seller.bannerUrl),
+                      ),
+                      Positioned(
+                        left: AppSpacing.margin,
+                        bottom: 0,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.surface,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xs),
+                            child: StoreLiveAvatar(
+                              url: seller.storeIconUrl,
+                              live: onAir,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpacing.margin),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: AppSpacing.xs,
+                                    children: [
+                                      Text(
+                                        seller.storeName,
+                                        style: textTheme.headlineSmall,
+                                      ),
+                                      if (seller.isOfficial)
+                                        const Icon(
+                                          Icons.verified,
+                                          color: AppColors.primary,
+                                        ),
+                                    ],
+                                  ),
+                                  if (seller.isOfficial)
+                                    Text(
+                                      'Tienda oficial verificada',
+                                      style: textTheme.labelMedium?.copyWith(
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  if (seller.city.isNotEmpty)
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.place_outlined,
+                                          size: 18,
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            '${seller.city}, Bolivia',
+                                            style: textTheme.bodySmall,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: MediaQuery.sizeOf(context).width * .4,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (seller.reviewsCount > 0) Wrap(
+                                    children: [
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        color: AppColors.star,
+                                      ),
+                                      Text(
+                                        formatRating(seller.rating),
+                                        style: textTheme.titleMedium,
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    seller.reviewsCount == 0
+                                        ? 'Sin reseñas'
+                                        : '${seller.reviewsCount} ${seller.reviewsCount == 1 ? 'reseña' : 'reseñas'}',
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (seller.about.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.sm),
+                            child: Text(seller.about),
+                          ),
+                        const SizedBox(height: AppSpacing.lg),
+                        if (large)
+                          Column(
+                            children: [
+                              stats[0],
+                              const Divider(),
+                              stats[1],
+                              const Divider(),
+                              stats[2],
+                            ],
+                          )
+                        else
+                          IntrinsicHeight(
+                            child: Row(
+                              children: [
+                                Expanded(child: stats[0]),
+                                const VerticalDivider(),
+                                Expanded(child: stats[1]),
+                                const VerticalDivider(),
+                                Expanded(child: stats[2]),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: AppSpacing.md),
+                        if (large)
+                          ...actions
+                        else
+                          Row(
+                            children: [
+                              Expanded(child: actions.first),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(child: actions.last),
+                            ],
+                          ),
+                        if (seller.businesses.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          pair(
+                            Text(
+                              'Nuestros negocios',
+                              style: textTheme.titleMedium,
+                            ),
+                            Text(
+                              'Explora nuestras tiendas',
+                              style: textTheme.bodySmall,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final b in <StoreBusiness?>[
+                                  null,
+                                  ...seller.businesses,
+                                ])
+                                  Semantics(
+                                    selected: b?.id == selected?.id,
+                                    button: true,
+                                    child: JotaPressable(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(() {
+                                          businessId = b?.id;
+                                          tab = 0;
+                                        });
+                                      },
+                                      child: Container(
+                                        width: large ? 144 : 88,
+                                        padding: const EdgeInsets.all(
+                                          AppSpacing.xs,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            bottom: BorderSide(
+                                              width: 2,
+                                              color: b?.id == selected?.id
+                                                  ? AppColors.primary
+                                                  : AppColors.surface,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            if (b == null)
+                                              const CircleAvatar(
+                                                radius: 24,
+                                                backgroundColor:
+                                                    AppColors.secondary,
+                                                child: Icon(
+                                                  Icons.apps,
+                                                  color: AppColors.textInverse,
+                                                ),
+                                              )
+                                            else
+                                              BusinessAvatar(b),
+                                            const SizedBox(
+                                              height: AppSpacing.xs,
+                                            ),
+                                            Text(
+                                              b?.name ?? 'Todos',
+                                              textAlign: TextAlign.center,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.labelMedium,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (AppFeatures.livesEnabled)
+                    StoreLiveSections(
+                      sellerId: sellerId,
+                      filterName: selected?.name ??
+                          (seller.businesses.isEmpty ? '' : 'Todos los negocios'),
+                      onUpcoming: () => select(3),
+                    ),
+                ],
+              ),
+            ),
+            PinnedHeaderSliver(
+              child: Material(
+                key: tabsKey,
+                color: AppColors.secondary,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: MediaQuery.sizeOf(context).width,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        for (int i = 0; i < labels.length; i++)
+                          Semantics(
+                            selected: tab == i,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    width: 3,
+                                    color: tab == i
+                                        ? AppColors.primaryOnDark
+                                        : AppColors.secondary,
+                                  ),
+                                ),
+                              ),
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                  foregroundColor: tab == i
+                                      ? AppColors.textInverse
+                                      : AppColors.textInverseMuted,
+                                ),
+                                onPressed: () => select(i),
+                                child: Text(labels[i]),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.all(AppSpacing.margin),
+              sliver: SliverToBoxAdapter(
+                child: switch (tab) {
+                  1 => StoreVideosTab(
+                    sellerId: sellerId,
+                    businessId: selected?.id,
+                  ),
+                  2 => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${formatRating(seller.rating)} · ${seller.reviewsCount} reseñas',
+                        style: textTheme.titleMedium,
+                      ),
+                      RatingStars(rating: seller.rating, size: 18),
+                      const Divider(),
+                      if (AppEnv.useMock)
+                        ReviewsListWidget(
+                          reviews: ref.watch(sellerReviewsProvider(sellerId)),
+                          showProduct: true,
+                        )
+                      else
+                        for (int page = 1; page <= reviewPage; page++)
+                          ref
+                              .watch(
+                                storeReviewPageProvider((
+                                  id: sellerId,
+                                  page: page,
+                                )),
+                              )
+                              .when(
+                                loading: () => const ListRowSkeleton(),
+                                error: (e, _) => ErrorState.fromError(
+                                  e,
+                                  onRetry: () => ref.invalidate(
+                                    storeReviewPageProvider((
+                                      id: sellerId,
+                                      page: page,
+                                    )),
+                                  ),
+                                ),
+                                data: (data) => Column(
+                                  children: [
+                                    ReviewsListWidget(
+                                      reviews: data.items,
+                                      showProduct: true,
+                                    ),
+                                    if (page == reviewPage && data.more)
+                                      OutlinedButton(
+                                        onPressed: () =>
+                                            setState(() => reviewPage++),
+                                        child: const Text('Ver más reseñas'),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                    ],
+                  ),
+                  3 => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: AppSpacing.sm,
+                    children: [
+                      Text('Sobre la tienda', style: textTheme.titleMedium),
+                      if (seller.about.isNotEmpty) Text(seller.about),
+                      if (seller.city.isNotEmpty)
+                        Text('${seller.city}, Bolivia'),
+                      if (seller.address.isNotEmpty) Text(seller.address),
+                      if (seller.categories.isNotEmpty)
+                        Text(
+                          'Rubros · ${seller.categories.map((c) => c.name).join(', ')}',
+                        ),
+                      if (seller.createdAt != null)
+                        Text('En Jast desde ${formatDate(seller.createdAt!)}'),
+                      if (AppFeatures.livesEnabled)
+                        StoreLiveSections(sellerId: sellerId),
+                    ],
+                  ),
+                  _ => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      pair(
+                        Text(
+                          'Todos los productos',
+                          style: textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${count ?? products.length} productos',
+                          style: textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _CatalogByDay(
+                        key: ValueKey((selected?.id, version)),
+                        products: products,
+                        sellerId: sellerId,
+                        businessId: selected?.id,
+                      ),
+                    ],
+                  ),
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// Catálogo agrupado por fecha de publicación
+/// Catálogo de la tienda, lo más reciente primero
 /// (`GET /stores/:sellerId/catalog?groupBy=day&cursor=`).
 /// Con la API se piden más páginas con «Ver más productos».
 class _CatalogByDay extends ConsumerStatefulWidget {
-  const _CatalogByDay({required this.products, required this.sellerId});
+  const _CatalogByDay({
+    super.key,
+    this.businessId,
+    required this.products,
+    required this.sellerId,
+  });
+  final String? businessId;
   final List<Product> products;
   final String sellerId;
 
@@ -418,7 +790,17 @@ class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
   final _ids = <String>{};
   String? _cursor;
 
-  bool get _filtered => _query.isNotEmpty || _category != null || _sub != null;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.businessId != null) _search();
+  }
+
+  bool get _filtered =>
+      widget.businessId != null ||
+      _query.isNotEmpty ||
+      _category != null ||
+      _sub != null;
 
   @override
   void dispose() {
@@ -452,15 +834,19 @@ class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
       _loading = true;
     });
     try {
-      final result = await ref.read(catalogRepositoryProvider).search(
-        sellerId: widget.sellerId,
-        q: _query.isEmpty ? null : _query,
-        categoryId: _category,
-        subcategoryId: _sub,
-        page: _page + 1,
-        limit: 30,
-        cursor: _cursor,
-      ).timeout(kCatalogTimeout);
+      final result = await ref
+          .read(catalogRepositoryProvider)
+          .search(
+            sellerId: widget.sellerId,
+            businessId: widget.businessId,
+            q: _query.isEmpty ? null : _query,
+            categoryId: _category,
+            subcategoryId: _sub,
+            page: _page + 1,
+            limit: 30,
+            cursor: _cursor,
+          )
+          .timeout(kCatalogTimeout);
       if (!mounted || version != _version) return;
       ref.read(productsProvider.notifier).upsertAll(result.items);
       setState(() {
@@ -468,7 +854,9 @@ class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
         _ids.addAll(result.items.map((p) => p.id));
         final cursor = result.nextCursor;
         _cursor = cursor != null && cursor.startsWith('m:') ? cursor : null;
-        _more = result.items.isNotEmpty && (_cursor != null || _page * 30 < result.total);
+        _more =
+            result.items.isNotEmpty &&
+            (_cursor != null || _page * 30 < result.total);
         _loading = false;
       });
     } catch (_) {
@@ -480,34 +868,25 @@ class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
     }
   }
 
-  String _dayLabel(DateTime d) {
-    final today = DateTime.now();
-    final a = DateTime(today.year, today.month, today.day);
-    final b = DateTime(d.year, d.month, d.day);
-    final diff = a.difference(b).inDays;
-    if (diff == 0) return 'Hoy';
-    if (diff == 1) return 'Ayer';
-    return formatDate(d);
-  }
-
   @override
   Widget build(BuildContext context) {
     final sellerId = widget.sellerId;
-    final products = !_filtered ? widget.products : widget.products.where((p) {
-      if (AppEnv.useApi && !(_loading && _page == 0)) return _ids.contains(p.id);
-      return matchesStoreProduct(p, _query, _category, _sub);
-    }).toList();
+    final products = !_filtered
+        ? widget.products
+        : widget.products.where((p) {
+            if (AppEnv.useApi) return _ids.contains(p.id);
+            return (widget.businessId == null ||
+                    p.businessId == widget.businessId) &&
+                matchesStoreProduct(p, _query, _category, _sub);
+          }).toList();
     final pager = ref.watch(storeCatalogPagerProvider(sellerId));
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-    final sorted = [...products]..sort((a, b) => (b.publishedAt ?? epoch).compareTo(a.publishedAt ?? epoch));
-    final groups = <String, List<Product>>{};
-    for (final p in sorted) {
-      groups.putIfAbsent(p.publishedAt == null ? 'Antes' : _dayLabel(p.publishedAt!), () => []).add(p);
-    }
-    final textTheme = Theme.of(context).textTheme;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.margin),
+    final sorted = [...products]
+      ..sort(
+        (a, b) => (b.publishedAt ?? epoch).compareTo(a.publishedAt ?? epoch),
+      );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         StoreFilters(
           controller: _searchText,
@@ -524,76 +903,52 @@ class _CatalogByDayState extends ConsumerState<_CatalogByDay> {
             _search();
           },
         ),
-        if (_loading) const LinearProgressIndicator(),
+        if (_loading) const ListRowSkeleton(),
         if (_failed)
-          TextButton(onPressed: _load, child: const Text('No se pudo buscar. Reintentar'))
-        else if (!_loading && groups.isEmpty)
-          const Text('No hay productos con estos filtros.'),
-        for (final entry in groups.entries) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: Text(
-              '${groups.length > 1 ? 'Publicación: ${entry.key} · ' : ''}'
-              '${entry.value.length} ${entry.value.length == 1 ? 'producto' : 'productos'}',
-              style: textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
-            ),
+          TextButton(
+            onPressed: _load,
+            child: const Text('No se pudo buscar. Reintentar'),
+          )
+        else if (!_loading && sorted.isEmpty)
+          Text(
+            _filtered
+                ? 'No hay productos con estos filtros.'
+                : 'Sin productos activos',
           ),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: productGridDelegate(context),
-            itemCount: entry.value.length,
-            itemBuilder: (context, index) {
-              final p = entry.value[index];
-              return ProductCard(
-                product: p,
-                heroPrefix: 'store',
-                onTap: () => context.push('/product/${p.id}', extra: 'store'),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.lg),
-        ],
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: productGridDelegate(context),
+          itemCount: sorted.length,
+          itemBuilder: (context, index) {
+            final p = sorted[index];
+            return ProductCard(
+              product: p,
+              heroPrefix: 'store',
+              onTap: () => context.push('/product/${p.id}', extra: 'store'),
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.lg),
         if (_filtered && _more && !_loading && !_failed)
-          OutlinedButton(onPressed: _load, child: const Text('Ver más productos')),
+          OutlinedButton(
+            onPressed: _load,
+            child: const Text('Ver más productos'),
+          ),
         if (!_filtered && pager.hasMore)
           Center(
             child: pager.loading
-                ? const Padding(padding: EdgeInsets.all(AppSpacing.md), child: CircularProgressIndicator())
+                ? const Padding(
+                    padding: EdgeInsets.all(AppSpacing.md),
+                    child: CircularProgressIndicator(),
+                  )
                 : OutlinedButton(
-                    onPressed: () => ref.read(storeCatalogPagerProvider(sellerId).notifier).loadMore(),
+                    onPressed: () => ref
+                        .read(storeCatalogPagerProvider(sellerId).notifier)
+                        .loadMore(),
                     child: const Text('Ver más productos'),
                   ),
           ),
-      ],
-    );
-  }
-}
-
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.icon});
-  final String value;
-  final String label;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 14, color: AppColors.star),
-              const SizedBox(width: 2),
-            ],
-            Text(value, style: textTheme.labelLarge?.copyWith(color: AppColors.textInverse)),
-          ],
-        ),
-        Text(label, style: textTheme.bodySmall?.copyWith(color: AppColors.textInverseMuted, fontSize: 11)),
       ],
     );
   }

@@ -82,17 +82,23 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final backButton = GoRouter.maybeOf(context)?.canPop() == false
+        ? BackButton(onPressed: () => context.go('/home'))
+        : null;
     final product = ref.watch(productByIdProvider(widget.productId));
     // API: GET /products/:id refresca stock/oferta y abre enlaces directos.
     final detail = AppEnv.useApi ? ref.watch(productDetailProvider(widget.productId)) : null;
     final error = detail?.error;
     final pausedMessage = error is AppException && error.isStorePausedNotFound ? error.message : null;
     if (product == null && detail != null && detail.isLoading && pausedMessage == null) {
-      return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        appBar: AppBar(leading: backButton),
+        body: const Center(child: CircularProgressIndicator()),
+      );
     }
     if (product == null || pausedMessage != null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: backButton),
         body: EmptyState(
           icon: Icons.inventory_2_outlined,
           title: 'Producto no disponible',
@@ -118,6 +124,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        leading: backButton,
         backgroundColor: AppColors.surface,
         actions: [
           if (shareLink != null)

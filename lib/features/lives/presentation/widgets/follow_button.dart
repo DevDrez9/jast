@@ -16,18 +16,22 @@ class FollowButton extends ConsumerWidget {
     super.key,
     required this.sellerId,
     this.followersCount,
+    this.filled = false,
     this.onDark = false,
     this.compact = false,
     this.followLabel = 'Seguir',
     this.followBackStatus,
+    this.initialStatus,
   });
 
   final String sellerId;
   final int? followersCount;
+  final bool filled;
   final bool onDark;
   final bool compact;
   final String followLabel;
   final FollowStatusDto? followBackStatus;
+  final FollowStatusDto? initialStatus;
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, FollowStatusDto before) async {
     final container = ProviderScope.containerOf(context, listen: false);
@@ -60,14 +64,17 @@ class FollowButton extends ConsumerWidget {
     final query = followStatusProvider(sellerId);
     final status = signedIn && followBackStatus == null ? ref.watch(query) : null;
     final update = signedIn ? ref.watch(followUpdatesProvider)[sellerId] : null;
-    final current = update?.status ?? status?.asData?.value ?? followBackStatus;
+    final current = update?.status ?? status?.asData?.value ?? followBackStatus ?? initialStatus;
     final count = current?.followersCount ?? followersCount;
     if (own) {
       return count == null ? const SizedBox.shrink() : Text(followerLabel(count),
           style: onDark ? Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.textInverse) : null);
     }
     return OutlinedButton(
-      style: onDark ? OutlinedButton.styleFrom(
+      style: filled ? OutlinedButton.styleFrom(
+        backgroundColor: AppColors.primary, foregroundColor: AppColors.textInverse,
+        side: BorderSide.none, minimumSize: const Size(0,52),
+      ) : onDark ? OutlinedButton.styleFrom(
         side: compact ? const BorderSide(color: AppColors.primary) : null,
         shape: compact ? const StadiumBorder() : null,
         minimumSize: compact ? const Size(0, 32) : null,
@@ -87,7 +94,7 @@ class FollowButton extends ConsumerWidget {
         else if (current?.isFollowing == true) 'Siguiendo'
         else if (followBackStatus != null) 'Seguir de vuelta'
         else followLabel,
-        if (!compact && followBackStatus == null && count != null) '$count',
+        if (!filled && !compact && followBackStatus == null && count != null) '$count',
       ].join(' · ')),
     );
   }

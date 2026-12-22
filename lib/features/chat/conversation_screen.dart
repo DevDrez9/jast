@@ -30,10 +30,15 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/status_labels.dart';
 import '../../core/widgets/jota_pressable.dart';
+import '../videos/application/video_uploader.dart';
+import '../videos/application/videos_providers.dart';
 import 'chat_avatar.dart';
+import 'chat_video_uploads.dart';
+import 'chat_video_widgets.dart';
 import 'domain/models/chat_session_model.dart';
 import '../../core/network/dto/payment_qr.dart';
 import '../catalog/presentation/screens/store_payment_qr_screen.dart';
+import '../reviews/presentation/screens/leave_review_screen.dart';
 import 'payment_qr_widgets.dart';
 import '../../core/network/dto/app_config.dart';
 import '../../core/network/dto/sale_offer.dart';
@@ -68,6 +73,30 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   bool _offerBusy = false;
   bool _moderationBusy = false;
   bool _paymentBusy = false;
+  bool _reviewScreenOpen = false;
+  String? _reviewedChatId;
+
+  Future<void> _openChatReview(String name, String? productTitle) async {
+    if (_reviewScreenOpen) return;
+    final chatId = widget.chatId;
+    _reviewScreenOpen = true;
+    try {
+      final reviewId = await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => LeaveReviewScreen.chat(
+          chatId: chatId,
+          storeName: name,
+          productTitle: productTitle,
+        ),
+      ));
+      if (!mounted || widget.chatId != chatId || reviewId == null) return;
+      setState(() => _reviewedChatId = chatId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gracias por tu reseña')),
+      );
+    } finally {
+      _reviewScreenOpen = false;
+    }
+  }
 
   Future<void> _sendPaymentProof() async {
     if (_paymentBusy) return;
@@ -238,7 +267,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ref.read(saleOfferActionsProvider).syncMock(widget.chatId);
           return;
         }
+        unawaited(ref.read(chatVideoUploadsProvider.notifier).refresh(widget.chatId));
         ref.invalidate(chatOffersProvider(widget.chatId));
+        ref.invalidate(chatSessionDetailProvider(widget.chatId));
         final explicit = GoRouterState.of(context).uri.queryParameters['orderId'];
         final orderId = explicit ?? ref.read(chatByIdProvider(widget.chatId))?.orderId;
         if (orderId != null) await ref.read(ordersProvider.notifier).loadOrder(orderId);
@@ -306,6 +337,30 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 
   bool _sharingLocation = false;
+  bool _pickingVideo = false;
+
+  Future<void> _pickVideo() async {
+    if (_pickingVideo) return;
+    final chatId = widget.chatId;
+    final scope = ref.read(sessionScopeProvider);
+    setState(() => _pickingVideo = true);
+    try {
+      final video = await ref.read(videoUploaderProvider).pick(
+        ImageSource.gallery,
+        limit: VideoUploader.chatMaxDuration,
+      );
+      if (!mounted || widget.chatId != chatId || video == null ||
+          ref.read(sessionScopeProvider) != scope) return;
+      unawaited(ref.read(chatVideoUploadsProvider.notifier).send(chatId, video));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(chatVideoErrorMessage(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _pickingVideo = false);
+    }
+  }
 
   Future<void> _shareLocation() async {
     if (_sharingLocation) return;
@@ -341,7 +396,24 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final isSeller = authState is AuthAuthenticated &&
         (authState.activeRole == AppRole.seller || authState.activeRole == AppRole.storeManager);
     final chat = ref.watch(chatByIdProvider(widget.chatId));
+    final detailProvider = chatSessionDetailProvider(widget.chatId);
+    final detailState = ref.watch(detailProvider);
+    final detail = detailState.value;
+    final buyerUserId = detail?.buyerUserId;
+    final isChatBuyer = chat?.myRole != ChatRole.seller &&
+        (buyerUserId == null ? chat?.myRole == ChatRole.buyer : buyerUserId == Session.userId);
+    final reviewed = isChatBuyer && (_reviewedChatId == widget.chatId || detail?.reviewId != null);
+    final canReview = isChatBuyer && !reviewed && detail?.canReview == true;
     final messages = ref.watch(conversationMessagesProvider(widget.chatId));
+    final chatId = widget.chatId;
+    final uploads = ref.watch(chatVideoUploadsProvider)
+        .where((upload) => upload.chatId == chatId).toList();
+    final uploadCount = chatVideoUploadsProvider.select(
+      (uploads) => uploads.where((upload) => upload.chatId == chatId).length,
+    );
+    ref.listen(uploadCount, (previous, next) {
+      if (next > (previous ?? 0)) _scrollToBottom();
+    });
     final counterpartKind = chat?.myRole == ChatRole.seller ? MessageKind.buyer : MessageKind.seller;
     final counterpartUserId = chat?.counterpartUserId ?? messages.reversed
         .where((message) => !message.isMine && message.kind == counterpartKind)
@@ -365,6 +437,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final query = GoRouterState.of(context).uri.queryParameters;
     final orderId = query['orderId'] ?? chat?.orderId;
     final sellerView = chat == null ? query['as'] == 'seller' || isSeller : asStore;
+    final buyerIdentity = !sellerView && authState is AuthAuthenticated ? authState : null;
     final handoffRole = sellerView ? HandoffRole.seller : HandoffRole.buyer;
     final paused = ref.watch(storePausedProvider) && handoffRole == HandoffRole.seller;
     // La sesión solo identifica la primera orden; el servidor valida si hay
@@ -384,6 +457,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               event is PaymentConfirmedEvent || event is NewPaidOrderEvent)) {
         ref.invalidate(chatOffersProvider(widget.chatId));
         if (event is! ChatInboxEvent || event.kind == MessageKind.system) {
+          ref.invalidate(chatSessionDetailProvider(widget.chatId));
           unawaited(ref.read(chatSessionsProvider.notifier).load());
         }
       }
@@ -403,6 +477,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       if (AppEnv.useApi && newAtEnd &&
           (next.last.kind == MessageKind.saleOffer || next.last.kind == MessageKind.system)) {
         ref.invalidate(chatOffersProvider(widget.chatId));
+        if (next.last.kind == MessageKind.system &&
+            next.last.meta?['type'] == ChatMessage.reviewRequestType) {
+          ref.invalidate(chatSessionDetailProvider(widget.chatId));
+        }
       }
       if ((prev?.length ?? 0) < next.length && newAtEnd) {
         _scrollToBottom();
@@ -496,6 +574,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               title: chat!.productTitle,
               onTap: () => context.push('/product/${chat.productId}', extra: 'chat'),
             ),
+          if (canReview)
+            TextButton.icon(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: () => _openChatReview(name, chat?.productTitle),
+              icon: const Icon(Icons.star_outline_rounded),
+              label: const Text('Dejar reseña'),
+            ),
           if (!paused && chat?.productId != null && order?.isCoordinated != true)
             Padding(
               padding: const EdgeInsets.all(AppSpacing.sm),
@@ -538,7 +623,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 child: const Text('Crear tarjeta de venta'),
               ),
           Expanded(
-            child: messages.isEmpty
+            child: messages.isEmpty && uploads.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.xl),
@@ -553,10 +638,54 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(AppSpacing.md),
-                    itemCount: messages.length,
+                    itemCount: messages.length + uploads.length,
                     itemBuilder: (context, index) {
+                      if (index >= messages.length) {
+                        final upload = uploads[index - messages.length];
+                        return PendingChatVideoBubble(
+                          key: ValueKey(upload.id),
+                          upload: upload,
+                          onRetry: blockReply || blocked ? null : () =>
+                              ref.read(chatVideoUploadsProvider.notifier).retry(upload.id),
+                          onDismiss: () =>
+                              ref.read(chatVideoUploadsProvider.notifier).dismiss(upload.id),
+                        );
+                      }
                       final m = messages[index];
+                      if (m.kind == MessageKind.system &&
+                          m.meta?['type'] == ChatMessage.reviewRequestType) {
+                        return _ReviewRequestCard(
+                          text: isChatBuyer && !reviewed
+                              ? m.text
+                              : 'Este pedido se marcó como pagado.',
+                          reviewed: reviewed,
+                          onReview: canReview ? () => _openChatReview(name, chat?.productTitle) : null,
+                          onRetry: isChatBuyer && detail == null && detailState.hasError
+                              ? () => ref.invalidate(detailProvider) : null,
+                        );
+                      }
                       Widget withAvatar(Widget bubble) {
+                        if (m.isMine) {
+                          if (buyerIdentity == null || m.kind == MessageKind.system ||
+                              ChatFilter.isHidden(m.text)) {
+                            return bubble;
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(child: bubble),
+                              const SizedBox(width: AppSpacing.sm),
+                              Tooltip(
+                                message: buyerIdentity.name,
+                                child: ChatAvatar(
+                                  name: buyerIdentity.name,
+                                  url: buyerIdentity.profilePictureUrl,
+                                  radius: 14,
+                                ),
+                              ),
+                            ],
+                          );
+                        }
                         final incoming = switch (m.kind) {
                           MessageKind.system => false,
                           MessageKind.buyer || MessageKind.paymentProof => sellerView,
@@ -565,7 +694,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                               : !m.isMine,
                           _ => !sellerView,
                         };
-                        if (!incoming || m.isMine) return bubble;
+                        if (!incoming) return bubble;
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
@@ -599,7 +728,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                         text: m.text,
                         isMine: m.isMine || (handoffRole == HandoffRole.seller && m.kind == MessageKind.autoReply),
                         time: _time(m.sentAt), kind: m.kind,
-                        senderName: m.senderName, meta: m.meta, showDisclaimer: m.showDisclaimer,
+                        meta: m.meta, showDisclaimer: m.showDisclaimer, video: m.video,
                       ));
                     },
                   ),
@@ -632,8 +761,66 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               ),
             )
           else
-            _InputArea(controller: _messageController, onSend: _sendMessage, onShareLocation: _sharingLocation ? null : _shareLocation),
+            _InputArea(
+              controller: _messageController,
+              onSend: _sendMessage,
+              onShareLocation: _sharingLocation ? null : _shareLocation,
+              onPickVideo: _pickingVideo || blocked ? null : _pickVideo,
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReviewRequestCard extends StatelessWidget {
+  const _ReviewRequestCard({
+    required this.text,
+    required this.reviewed,
+    this.onReview,
+    this.onRetry,
+  });
+
+  final String text;
+  final bool reviewed;
+  final VoidCallback? onReview;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.surface,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text, style: textTheme.bodyMedium),
+            if (reviewed) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text('Ya calificaste esta compra', style: textTheme.labelLarge),
+            ],
+            if (onReview != null)
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: onReview,
+                child: const Text('Calificar a la tienda'),
+              ),
+            if (onRetry != null)
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: onRetry,
+                child: const Text('Reintentar carga de la reseña'),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -673,19 +860,19 @@ class _ProductHeader extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.text, required this.isMine, required this.time, this.kind = MessageKind.buyer, this.senderName, this.meta, this.showDisclaimer = false});
+  const _Bubble({required this.text, required this.isMine, required this.time, this.kind = MessageKind.buyer, this.meta, this.showDisclaimer = false, this.video});
   final String text;
   final bool isMine;
   final String time;
   final MessageKind kind;
-  final String? senderName;
   final Map<String, dynamic>? meta;
   final bool showDisclaimer;
+  final ChatVideo? video;
 
   /// Etiqueta de autor: respuesta automática o encargado de la tienda.
   String? get _author => switch (kind) {
         MessageKind.autoReply => 'Respuesta automática',
-        MessageKind.staff => senderName == null ? 'Encargado de la tienda' : 'Encargado · $senderName',
+        MessageKind.staff => 'Encargado de la tienda',
         MessageKind.system => 'Jast',
         _ => null,
       };
@@ -743,7 +930,9 @@ class _Bubble extends StatelessWidget {
                   ),
                 ),
               ),
-            if (kind == MessageKind.paymentProof)
+            if (!hidden && video != null)
+              ChatVideoPreview(video: video!)
+            else if (kind == MessageKind.paymentProof)
               PaymentProofMessage(
                 imageUrl: meta?['imageUrl']?.toString(),
                 foreground: isMine ? AppColors.textInverse : AppColors.textPrimary,
@@ -808,11 +997,19 @@ class _Bubble extends StatelessWidget {
   }
 }
 
+enum _Attachment { location, video }
+
 class _InputArea extends StatelessWidget {
-  const _InputArea({required this.controller, required this.onSend, this.onShareLocation});
+  const _InputArea({
+    required this.controller,
+    required this.onSend,
+    this.onShareLocation,
+    this.onPickVideo,
+  });
   final TextEditingController controller;
   final VoidCallback onSend;
   final VoidCallback? onShareLocation;
+  final VoidCallback? onPickVideo;
 
   @override
   Widget build(BuildContext context) {
@@ -826,10 +1023,30 @@ class _InputArea extends StatelessWidget {
         top: false,
         child: Row(
           children: [
-            IconButton(
-              tooltip: 'Compartir ubicación',
-              icon: const Icon(Icons.add_location_alt_outlined),
-              onPressed: onShareLocation,
+            PopupMenuButton<_Attachment>(
+              tooltip: 'Adjuntar',
+              icon: const Icon(Icons.attach_file),
+              enabled: onShareLocation != null || onPickVideo != null,
+              onSelected: (item) {
+                switch (item) {
+                  case _Attachment.location:
+                    onShareLocation?.call();
+                  case _Attachment.video:
+                    onPickVideo?.call();
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: _Attachment.location,
+                  enabled: onShareLocation != null,
+                  child: const Text('Compartir ubicación'),
+                ),
+                PopupMenuItem(
+                  value: _Attachment.video,
+                  enabled: onPickVideo != null,
+                  child: const Text('Video (máx. 15 s)'),
+                ),
+              ],
             ),
             Expanded(
               child: TextField(

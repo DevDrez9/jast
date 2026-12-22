@@ -24,6 +24,33 @@ class ApiEndpoint {
 }
 
 abstract final class ApiEndpoints {
+  // Videos (1.0.6). El PUT usa la URL absoluta devuelta en el ticket.
+  static const videoUploads = ApiEndpoint(HttpMethod.post, '/videos/uploads');
+  static ApiEndpoint chatVideoUploads(String sessionId) => ApiEndpoint(
+    HttpMethod.post, '/chat/sessions/${Uri.encodeComponent(sessionId)}/videos/uploads',
+  );
+  static ApiEndpoint videoUploadContent(String uploadUrl) =>
+      ApiEndpoint(HttpMethod.put, uploadUrl);
+  static const videosMine = ApiEndpoint(HttpMethod.get, '/videos/mine');
+  static ApiEndpoint videoDetail(String id) =>
+      ApiEndpoint(HttpMethod.get, '/videos/${Uri.encodeComponent(id)}', requiresAuth: false);
+  static ApiEndpoint storeVideos(String sellerId) => ApiEndpoint(
+    HttpMethod.get, '/stores/${Uri.encodeComponent(sellerId)}/videos', requiresAuth: false,
+  );
+  static ApiEndpoint videoDelete(String id) =>
+      ApiEndpoint(HttpMethod.delete, '/videos/${Uri.encodeComponent(id)}');
+  static ApiEndpoint videoView(String id) =>
+      ApiEndpoint(HttpMethod.post, '/videos/${Uri.encodeComponent(id)}/view', requiresAuth: false);
+  static ApiEndpoint videoLike(String id) =>
+      ApiEndpoint(HttpMethod.post, '/videos/${Uri.encodeComponent(id)}/like');
+  static ApiEndpoint videoUnlike(String id) =>
+      ApiEndpoint(HttpMethod.delete, '/videos/${Uri.encodeComponent(id)}/like');
+  static ApiEndpoint videoShare(String id) =>
+      ApiEndpoint(HttpMethod.post, '/videos/${Uri.encodeComponent(id)}/share', requiresAuth: false);
+  static ApiEndpoint videoSharePage(String id) =>
+      ApiEndpoint(HttpMethod.get, '/v/${Uri.encodeComponent(id)}', requiresAuth: false);
+  static const feed = ApiEndpoint(HttpMethod.get, '/feed', requiresAuth: false);
+
   // ── Addresses ─────────────────────────────────────────────────────────
   /// GET /users/me/addresses — Mis direcciones de entrega
   static const addressesList = ApiEndpoint(HttpMethod.get, '/users/me/addresses');
@@ -91,6 +118,8 @@ abstract final class ApiEndpoints {
   // ── ContactChange ─────────────────────────────────────────────────────
   /// POST /users/me/contact-change — Pedir el cambio de correo o celular (envía un código de 6 dígitos)
   static const contactChangeRequest = ApiEndpoint(HttpMethod.post, '/users/me/contact-change');
+  /// POST /users/me/contact-change/cancel — Cancelar el cambio pendiente.
+  static const contactChangeCancel = ApiEndpoint(HttpMethod.post, '/users/me/contact-change/cancel');
   /// POST /users/me/contact-change/{changeId}/confirm — Confirmar el cambio de correo o celular con el código
   static ApiEndpoint contactChangeConfirm(String changeId) => ApiEndpoint(HttpMethod.post, '/users/me/contact-change/$changeId/confirm');
   // ── Storage ───────────────────────────────────────────────────────────
@@ -142,6 +171,8 @@ abstract final class ApiEndpoints {
   static const storesGetSubscriptionPlans = ApiEndpoint(HttpMethod.get, '/stores/subscription/plans', requiresAuth: false);
   /// PATCH /stores/profile — Editar el perfil público de mi tienda
   static const storesUpdateStoreProfile = ApiEndpoint(HttpMethod.patch, '/stores/profile');
+  static const storesWall = ApiEndpoint(HttpMethod.get, '/stores/wall', requiresAuth: false);
+  static const storesMap = ApiEndpoint(HttpMethod.get, '/stores/map', requiresAuth: false);
   /// GET /stores/{sellerId}/catalog — Catálogo de una tienda por fecha de publicación
   static ApiEndpoint storesGetCatalog(String sellerId) => ApiEndpoint(HttpMethod.get, '/stores/$sellerId/catalog', requiresAuth: false);
   /// GET /stores/{sellerId} — Perfil público de una tienda
@@ -226,6 +257,8 @@ abstract final class ApiEndpoints {
   static const chatCreateSession = ApiEndpoint(HttpMethod.post, '/chat/sessions');
   /// GET /chat/sessions — Listar mis conversaciones
   static const chatGetMySessions = ApiEndpoint(HttpMethod.get, '/chat/sessions');
+  static ApiEndpoint chatGetSession(String sessionId) =>
+      ApiEndpoint(HttpMethod.get, '/chat/sessions/$sessionId');
   /// GET /chat/sessions/counts — Contadores de conversaciones por etapa (badges de pestañas)
   static const chatGetMySessionCounts = ApiEndpoint(HttpMethod.get, '/chat/sessions/counts');
   /// GET /chat/unread-count — Total de mensajes no leídos (badge)
@@ -415,6 +448,8 @@ abstract final class ApiEndpoints {
   // ── Reviews ───────────────────────────────────────────────────────────
   /// POST /reviews/order/{orderId} — Reseñar una compra
   static ApiEndpoint reviewsCreateReview(String orderId) => ApiEndpoint(HttpMethod.post, '/reviews/order/$orderId');
+  static ApiEndpoint reviewsCreateChatReview(String sessionId) =>
+      ApiEndpoint(HttpMethod.post, '/reviews/chat/$sessionId');
   /// GET /reviews/product/{productId} — Reseñas de un producto + promedio
   static ApiEndpoint reviewsGetProductReviews(String productId) => ApiEndpoint(HttpMethod.get, '/reviews/product/$productId', requiresAuth: false);
   /// GET /reviews/seller/{sellerId} — Reseñas de una tienda (vendedor) + promedio

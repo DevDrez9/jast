@@ -127,13 +127,16 @@ class ChangePasswordDto {
 class ForgotPasswordDto {
   const ForgotPasswordDto({
     required this.email,
+    this.phone,
   });
 
   /// Ej.: `user@market.com`.
   final String email;
+  final String? phone;
 
   Json toJson() => {
         'email': email,
+        if (phone != null) 'phone': phone,
       };
 }
 

@@ -146,6 +146,7 @@ class SocketService extends Notifier<SocketStatus> {
     socket.on('newMessage', (data) => _onMessage(data, joined: true));
     socket.on('inboxMessage', (data) => _onMessage(data, forStore: false));
     socket.on('storeMessage', (data) => _onMessage(data, forStore: true));
+    socket.on('chatVideoFailed', _onChatVideoFailed);
     socket.on('newChatSession', _onNewSession);
     socket.on('paymentConfirmed', _onPaymentConfirmed);
     socket.on('newPaidOrder', _onNewPaidOrder);
@@ -302,6 +303,19 @@ class SocketService extends Notifier<SocketStatus> {
     final id = asString(asJson(data)['id']);
     ref.read(chatSessionsProvider.notifier).load();
     _bus.emit(NewChatSessionEvent(chatSessionId: id));
+  }
+
+  void _onChatVideoFailed(dynamic data) {
+    if (!ref.mounted) return;
+    final json = asJson(data);
+    final sessionId = asString(json['sessionId']);
+    final videoId = asString(json['videoId']);
+    if (sessionId.isEmpty || videoId.isEmpty) return;
+    _bus.emit(ChatVideoFailedEvent(
+      sessionId: sessionId,
+      videoId: videoId,
+      reason: asStringOrNull(json['reason']),
+    ));
   }
 
   Future<void> _onPaymentConfirmed(dynamic data) async {

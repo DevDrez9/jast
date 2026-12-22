@@ -14,6 +14,7 @@ import '../../../../core/auth/require_login.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
+import '../../../../core/providers/store_discovery_provider.dart';
 import '../../../../core/utils/status_labels.dart';
 import '../../../../core/providers/home_location_provider.dart';
 import '../widgets/home_city_button.dart';
@@ -29,6 +30,7 @@ import '../../../../core/widgets/product_card.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../offers_ranking/presentation/widgets/featured_stores_widget.dart';
 import '../widgets/home_featured_widget.dart';
+import '../widgets/home_store_wall.dart';
 import '../../../../core/widgets/image_viewer.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../models/catalog_models.dart';
@@ -46,6 +48,7 @@ class HomeCatalogScreen extends ConsumerStatefulWidget {
 class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   final _searchController = TextEditingController();
   Timer? _debounce;
+  Timer? _viewsRefresh;
   bool _drawerOpen = false;
 
   /// Índices que ya hicieron su entrada: los reciclados por scroll no re-animan.
@@ -55,26 +58,50 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   void initState() {
     super.initState();
     _searchController.text = ref.read(searchQueryProvider);
+    final memory = ref.read(homeScrollProvider);
+    _scroll = ScrollController(initialScrollOffset: memory.offset, keepScrollOffset: false)
+      ..addListener(() => memory.offset = _scroll.offset);
     if (AppEnv.useApi) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final loadedAt = ref.read(catalogLoadedAtProvider);
-        if (loadedAt == null ||
-            DateTime.now().difference(loadedAt) < const Duration(seconds: 30)) {
-          return;
-        }
-        if (!ref.read(catalogFeedProvider).isLoading) {
+      _viewsRefresh = Timer.periodic(const Duration(minutes: 5), (_) {
+        if (!mounted || !_scroll.hasClients || _scroll.offset > 0 ||
+            ModalRoute.isCurrentOf(context) != true ||
+            WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+        ref.invalidate(homeFeaturedProductsProvider);
+        if (ref.read(catalogSortProvider) == CatalogSort.popular &&
+            ref.read(catalogPagerProvider).page == 1 &&
+            !ref.read(catalogFeedProvider).isLoading) {
           ref.invalidate(catalogFeedProvider);
         }
+      });
+    }
+  }
+
+  late final ScrollController _scroll;
+  Future<void> _refresh() async {
+    try {
+      _alreadyAnimated.clear();
+      // Si las categorías no llegaron al abrir la app, se piden de nuevo.
+      ref.read(categoriesProvider.notifier).reloadIfEmpty();
+      ref.invalidate(catalogFeedProvider);
+      ref.invalidate(homeStoreWallProvider);
+      if (AppEnv.useApi) {
         ref.invalidate(homeFeaturedProductsProvider);
         ref.invalidate(homeFeaturedStoresProvider);
-      });
+      }
+      await Future.wait<void>([
+        ref.read(catalogFeedProvider.future),
+        if (AppEnv.useApi) ref.read(homeFeaturedProductsProvider.future),
+      ]);
+    } catch (_) {
+      // El proveedor muestra el error con reintento.
     }
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _viewsRefresh?.cancel();
+    _scroll.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -141,6 +168,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   }
 
   Widget _grid(List<Product> products, {required int offset}) {
+    final popular = ref.watch(catalogSortProvider) == CatalogSort.popular;
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
       sliver: SliverGrid(
@@ -153,7 +181,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
               key: ValueKey(product.id),
               enabled: index < 8 && _alreadyAnimated.add(index),
               delay: AppMotion.stagger * (index < 8 ? index : 0),
-              child: ProductCard(product: product, onTap: () => _openProduct(product)),
+              child: ProductCard(product: product, showViews: popular, onTap: () => _openProduct(product)),
             );
           },
           childCount: products.length,
@@ -164,6 +192,10 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(homeReselectProvider, (_, _) {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      unawaited(_refresh());
+    });
     final catalog = ref.watch(filteredCatalogProvider);
     final auth = ref.watch(authProvider);
     final sellerMode = auth is AuthAuthenticated && auth.activeRole == AppRole.seller;
@@ -195,20 +227,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
       ),
       body: RefreshIndicator(
         color: AppColors.primary,
-        onRefresh: () async {
-          _alreadyAnimated.clear();
-          // Si las categorías no llegaron al abrir la app, se piden de nuevo.
-          ref.read(categoriesProvider.notifier).reloadIfEmpty();
-          ref.invalidate(catalogFeedProvider);
-          if (AppEnv.useApi) {
-            ref.invalidate(homeFeaturedProductsProvider);
-            ref.invalidate(homeFeaturedStoresProvider);
-          }
-          await Future.wait<void>([
-            ref.read(catalogFeedProvider.future),
-            if (AppEnv.useApi) ref.read(homeFeaturedProductsProvider.future),
-          ]);
-        },
+        onRefresh: _refresh,
         child: NotificationListener<ScrollNotification>(
           // Scroll infinito: pide la siguiente página cerca del final.
           onNotification: (n) {
@@ -218,6 +237,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
             return false;
           },
           child: CustomScrollView(
+          controller: _scroll,
           slivers: [
             const SliverToBoxAdapter(child: _CategoryFilters()),
             if (canShowSellerInvitation(auth))
@@ -231,6 +251,8 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
             if (AppFeatures.livesEnabled && sellerMode) const SliverToBoxAdapter(child: SellerLiveAccess()),
             if (isBrowsing && catalog.hasValue)
               const SliverToBoxAdapter(child: HomeFeaturedProducts()),
+            if (isBrowsing)
+              const SliverToBoxAdapter(child: HomeStoreWall()),
             if (isBrowsing && catalog.hasValue)
               const SliverToBoxAdapter(child: FeaturedStoresWidget()),
             if (query.isNotEmpty)

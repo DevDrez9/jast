@@ -86,6 +86,18 @@ class ChatWarningEvent extends RealtimeEvent {
   final String? chatSessionId;
 }
 
+class ChatVideoFailedEvent extends RealtimeEvent {
+  const ChatVideoFailedEvent({
+    required this.sessionId,
+    required this.videoId,
+    this.reason,
+  });
+
+  final String sessionId;
+  final String videoId;
+  final String? reason;
+}
+
 // ── v4 (2026-10-14): rastreo del repartidor ───────────────────────────
 
 /// `riderLocationUpdated`: posición del repartidor cuando la parada de la

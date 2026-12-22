@@ -1,3 +1,4 @@
+import 'businesses_screen.dart';
 import '../../../../core/config/app_features.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,7 +35,9 @@ class ProductFormScreen extends ConsumerStatefulWidget {
 }
 
 class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
-  static const _maxImages = 5;
+  static const _maxImages = 10;
+  double? _progress;
+  String? _businessId;
   static const _maxVariants = 100;
   static const _maxStoredPrice = 99999999.99;
   static final _variantId = RegExp(
@@ -67,6 +70,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   void initState() {
     super.initState();
     final p = widget.productToEdit;
+    _businessId=p?.businessId;
     _titleCtrl = TextEditingController(text: p?.title ?? '');
     _priceCtrl = TextEditingController(text: p == null ? '' : _plainNumber(p.price));
     _descCtrl = TextEditingController(text: p?.description ?? '');
@@ -103,7 +107,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   late final String _initialSnapshot;
   String _snapshot() => [
         _titleCtrl.text, _priceCtrl.text, _descCtrl.text, _greetingCtrl.text, _cityCtrl.text, _stockCtrl.text,
-        _costCtrl.text, _images.join('|'), _categoryId, _subcategoryId ?? '', _department.name,
+        _costCtrl.text, _images.join('|'), _businessId ?? '', _categoryId, _subcategoryId ?? '', _department.name,
         _audience ?? '',
         _measurements?.sizes.toString() ?? '', _measurements?.notes ?? '',
         for (final variant in _variants) ...[variant.size.text, variant.price.text, variant.stock.text],
@@ -143,9 +147,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   bool _uploading = false;
 
-  /// Mock: imagen de ejemplo. API: elegir foto → POST /storage/upload
-  /// (context=products) → se guarda la URL (máx. 5 por producto).
-  Future<void> _pickMockImage() async {
+  Future<void> _pickImages() async {
     if (_images.length >= _maxImages || _uploading) return;
     HapticFeedback.lightImpact();
     if (AppEnv.useMock) {
@@ -156,17 +158,18 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
     setState(() => _uploading = true);
     try {
-      final file = await pickPhoto();
-      if (file == null || !mounted) return;
-      final url = await ref.read(storageRepositoryProvider).upload(file, UploadContext.products);
-      if (mounted) setState(() => _images.add(url));
-    } catch (e) {
-      if (mounted) {
-        // 413: "File too large" (máx. 5 MB) · 429: demasiadas subidas.
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-      }
+      final remaining=_maxImages-_images.length;
+      final files=await pickProductPhotos(remaining);
+      if(!mounted || files.isEmpty)return;
+      final storage=ref.read(storageRepositoryProvider);
+      final errors=await uploadProductPhotos(files,remaining:remaining,
+        send:(batch)=>storage.uploadMany(batch,UploadContext.products),
+        progress:(urls,done,total){if(mounted)setState((){_images.addAll(urls);_progress=done/total;});});
+      if(mounted && errors.isNotEmpty)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(errors.toSet().join(' '))));
+    } catch (_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudieron elegir las fotos. Vuelve a intentarlo.')));
     } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (mounted) setState(() { _uploading=false; _progress=null; });
     }
   }
 
@@ -276,6 +279,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       title: _titleCtrl.text.trim(),
       price: _parsePrice(_priceCtrl.text)!,
       imageUrls: List.of(_images),
+      businessId:_businessId,
+      clearBusiness:existing?.businessId!=null && _businessId==null,
       sellerId: existing?.sellerId ?? CatalogMockData.currentSellerId,
       categoryId: _categoryId,
       audience: _audience,
@@ -346,6 +351,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Widget build(BuildContext context) {
     final product = widget.productToEdit;
     final isEditing = product != null;
+    final businesses=ref.watch(businessesProvider).value ?? const <StoreBusiness>[];
     if (ref.watch(storePausedProvider)) {
       return StorePausedScreen(
         title: isEditing ? 'Editar producto' : 'Publicar producto',
@@ -414,7 +420,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             ),
             const SizedBox(height: AppSpacing.md),
             SizedBox(
-              height: 96,
+              height: 144,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _images.length < _maxImages ? _images.length + 1 : _images.length,
@@ -425,7 +431,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                       button: true,
                       label: 'Agregar foto',
                       child: InkWell(
-                        onTap: _pickMockImage,
+                        onTap: _uploading || _saving ? null : _pickImages,
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         child: Ink(
                           width: 96,
@@ -446,16 +452,21 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                       ),
                     );
                   }
-                  return Stack(
+                  return SizedBox(width:96,child:Stack(
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         child: AppNetworkImage(url: _images[index], width: 96, height: 96, iconSize: 24),
                       ),
+                      Positioned(bottom:0,left:0,child:Row(children:[
+                        IconButton(tooltip:'Mover a la izquierda',onPressed:index==0 || _saving || _uploading?null:()=>setState(()=>_images.insert(index-1,_images.removeAt(index))),icon:const Icon(Icons.arrow_back)),
+                        IconButton(tooltip:'Mover a la derecha',onPressed:index==_images.length-1 || _saving || _uploading?null:()=>setState(()=>_images.insert(index+1,_images.removeAt(index))),icon:const Icon(Icons.arrow_forward)),
+                      ])),
+                      if(index>0)Positioned(left:0,top:0,child:IconButton.filled(tooltip:'Elegir portada',onPressed:_saving || _uploading?null:()=>setState(()=>_images.insert(0,_images.removeAt(index))),icon:const Icon(Icons.star_outline))),
                       if (index == 0)
                         Positioned(
                           left: AppSpacing.xs,
-                          bottom: AppSpacing.xs,
+                          bottom: 48 + AppSpacing.xs,
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
@@ -473,7 +484,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         right: 0,
                         child: IconButton(
                           tooltip: 'Quitar foto',
-                          onPressed: () => setState(() => _images.removeAt(index)),
+                          onPressed: _saving || _uploading ? null : () => setState(() => _images.removeAt(index)),
                           icon: Container(
                             padding: const EdgeInsets.all(2),
                             decoration: const BoxDecoration(color: AppColors.scrim, shape: BoxShape.circle),
@@ -482,10 +493,18 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         ),
                       ),
                     ],
-                  );
+                  ));
                 },
               ),
             ),
+            if(_uploading)LinearProgressIndicator(value:_progress,semanticsLabel:'Subiendo fotos'),
+            if(businesses.isNotEmpty)...[
+              label('Negocio'),
+              DropdownButtonFormField<String>(isExpanded:true,
+                initialValue:businesses.any((b)=>b.id==_businessId)?_businessId:'',
+                items:[const DropdownMenuItem(value:'',child:Text('Sin negocio')),for(final b in businesses)DropdownMenuItem(value:b.id,child:Text(b.name,overflow:TextOverflow.ellipsis))],
+                onChanged:(id)=>setState(()=>_businessId=id==''?null:id)),
+            ],
             const SizedBox(height: AppSpacing.xl),
             label('Título (obligatorio)'),
             TextFormField(

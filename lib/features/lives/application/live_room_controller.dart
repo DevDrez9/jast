@@ -20,6 +20,8 @@ import '../../../core/network/dto/dto.dart';
 import '../../../core/providers/orders_provider.dart';
 import '../data/mock_live_room.dart';
 import '../data/socket_live_room_client.dart';
+import '../domain/live_comment_identity.dart';
+import '../domain/live_comment_text.dart';
 import '../domain/live_room_client.dart';
 import '../domain/live_room_event.dart';
 import '../domain/live_room_state.dart';
@@ -81,6 +83,18 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   }) : _onLikesPending = onLikesPending,
        super(initialLiveRoomState) {
     _ref.onCancel(_leaveViewer);
+    _ref.onResume(() {
+      if (!_roomClosed || state.ended || state.kicked || state.isOwner) return;
+      final detail = state.detail;
+      if (detail == null || detail.status != 'LIVE') return;
+      _roomClosed = false;
+      final session = _session;
+      scheduleMicrotask(() {
+        if (!mounted || session != _session) return;
+        state = initialLiveRoomState;
+        unawaited(_open(Future.value(detail)));
+      });
+    });
     ready = _open(detail);
   }
 
@@ -115,7 +129,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
 
   // Called synchronously when the feed first watches the adjacent provider.
   void preload() {
-    if (state.detail == null && !state.isOwner) _hidden = true;
+    if ((state.detail == null ||
+            _client == null && _access == null && _openSocket == null) &&
+        !state.isOwner)
+      _hidden = true;
   }
 
   void activate() {
@@ -166,6 +183,12 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     if (state.detail?.isOwner == false) _closeRoom();
   }
 
+  /// Releases a viewer even when the app stops drawing frames in background.
+  void suspendViewer() {
+    if (!mounted || _roomClosed || state.isOwner || _starting) return;
+    _closeRoom();
+  }
+
   void _stageViewer(LiveRoomClient Function() create) {
     if (_hidden) {
       _deferredStage = () => _stageViewer(create);
@@ -206,6 +229,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
         state.kicked ||
         (_access == null && _openSocket == null))
       return;
+    _attempts = 0;
+    _retryVideo?.cancel();
     if (!state.videoReady) state = state.copyWith(videoReady: true);
     _startChat();
   }
@@ -280,7 +305,9 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
       });
       _ref.read(sellerLiveMockProvider).save(live);
       _applyDetail(live, true);
-      _connect(MockLiveRoom(live, isOwner: true));
+      _connect(
+        MockLiveRoom(live, isOwner: true, commentIdentity: _commentIdentity),
+      );
       _ref.invalidate(myLivesProvider);
       return null;
     }
@@ -340,7 +367,13 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
       if (AppEnv.useMock && viewerClient == null) {
         _interactionAllowed = _ref.read(authProvider) is AuthAuthenticated;
         state = state.copyWith(canInteract: _interactionAllowed);
-        _stageViewer(() => MockLiveRoom(detail, isOwner: false));
+        _stageViewer(
+          () => MockLiveRoom(
+            detail,
+            isOwner: false,
+            commentIdentity: _commentIdentity,
+          ),
+        );
       } else {
         final access = await _getAccess();
         if (!mounted || session != _session || state.ended || state.kicked) {
@@ -436,6 +469,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     if (!mounted || state.ended || state.kicked) return;
     switch (event) {
       case LiveSnapshot():
+        _commentRevision++;
         if (event.liveId != liveId) return;
         _batch.clear();
         _topVisibilityRevision++;
@@ -462,8 +496,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
           media: () => hasMedia ? media : state.media,
         );
         if (hasMedia) {
-          _setViewerMedia(media);
           _mediaRevision++;
+          _setViewerMedia(media);
           _loadingMedia = false;
         } else if (state.isOwner || (state.media == null && !_loadingMedia)) {
           final revision = ++_mediaRevision;
@@ -503,6 +537,7 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
               : null,
         );
       case LiveCommentPinned():
+        _commentRevision++;
         state = state.copyWith(pinnedComment: () => event.comment);
       case LiveLikes():
         state = state.copyWith(likesCount: event.likesCount);
@@ -582,12 +617,51 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     }
   }
 
+  Timer? _retryVideo;
+  int _attempts = 0;
+
+  void _retryViewer(int revision) {
+    if (!mounted ||
+        revision != _mediaRevision ||
+        _hidden ||
+        state.ended ||
+        state.kicked ||
+        state.isOwner ||
+        _access == null)
+      return;
+    _retryVideo?.cancel();
+    if (_attempts >= 3) {
+      state = state.copyWith(
+        error: () => const LiveRoomError('VIDEO_FAILED'),
+        media: () => null,
+      );
+      return;
+    }
+    _retryVideo = Timer(Duration(seconds: 1 << _attempts++), () {
+      if (!mounted ||
+          revision != _mediaRevision ||
+          state.ended ||
+          state.kicked ||
+          _access == null)
+        return;
+      viewerSession?.close();
+      viewerSession = null;
+      state = state.copyWith(media: () => null, videoReady: false);
+      unawaited(_loadMedia(_access!, ++_mediaRevision));
+    });
+  }
+
   void _setViewerMedia(MediaTokenDto media) {
     if (state.isOwner) return;
     viewerSession?.close();
+    final revision = _mediaRevision;
     viewerSession = _ref
         .read(viewerRoomsProvider)
-        .open(media, visible: !_hidden);
+        .open(
+          media,
+          visible: !_hidden,
+          onFailure: () => _retryViewer(revision),
+        );
   }
 
   Future<void> _loadMedia(LiveSocketAccess access, int revision) async {
@@ -617,7 +691,10 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     } catch (_) {
       // El widget conserva la portada si el servicio de medios no responde.
     } finally {
-      if (revision == _mediaRevision) _loadingMedia = false;
+      if (mounted && revision == _mediaRevision) {
+        _loadingMedia = false;
+        if (viewerSession == null) _retryViewer(revision);
+      }
     }
   }
 
@@ -651,12 +728,72 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
     error: LiveCommentError.notAllowed,
   );
 
+  ({String name, String? avatarUrl}) _commentIdentity() {
+    final auth = _ref.read(authProvider);
+    return liveCommentIdentity(
+      user: auth is AuthAuthenticated ? auth : null,
+      hostStore: state.detail?.store,
+      isHost: state.isOwner,
+    );
+  }
+
   Future<LiveCommentResult> comment(String text, {String? replyTo}) async {
     if (state.muted) {
       return (ok: false, id: null, error: LiveCommentError.muted);
     }
-    if (!state.canInteract) return _denied;
-    return await _client?.sendComment(text, replyTo: replyTo) ?? _denied;
+    final client = _client;
+    if (!state.canInteract || client == null) return _denied;
+    if (client is MockLiveRoom) {
+      return client.sendComment(text, replyTo: replyTo);
+    }
+
+    final userId = Session.userId;
+    final isHost = state.isOwner;
+    final identity = _commentIdentity();
+    final storeId = isHost ? state.detail?.store.id : null;
+    final parent = state.comments
+        .where((comment) => comment.id == replyTo)
+        .firstOrNull;
+    final result = await client.sendComment(text, replyTo: replyTo);
+    final id = result.id;
+    if (!mounted ||
+        !identical(client, _client) ||
+        state.ended ||
+        state.kicked ||
+        !result.ok ||
+        id == null ||
+        id.isEmpty ||
+        userId == null ||
+        _batch.hasComment(id) ||
+        state.comments.any((comment) => comment.id == id)) {
+      return result;
+    }
+
+    // El eco del servidor reemplaza este comentario por el mismo id.
+    final event = LiveCommentAdded((
+      id: id,
+      userId: userId,
+      name: identity.name,
+      avatarUrl: identity.avatarUrl,
+      isSeller: isHost,
+      sellerId: storeId,
+      replyTo: parent == null
+          ? null
+          : (
+              commentId: parent.id,
+              userId: parent.userId,
+              name: parent.name,
+              text: parent.text,
+            ),
+      text: normalizeLiveComment(text),
+      at: DateTime.now(),
+    ));
+    if (isHost) {
+      handleRoomEvent(event);
+    } else {
+      _batch.add(event, state.comments);
+    }
+    return result;
   }
 
   void share() {
@@ -677,8 +814,31 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
   Future<LiveCommentResult> report(String commentId, String reason) async =>
       await _client?.report(commentId, reason) ?? _denied;
 
-  Future<LiveCommentResult> pinComment(String? commentId) async =>
-      state.isOwner ? await _client?.pinComment(commentId) ?? _denied : _denied;
+  int _commentRevision = 0;
+  Future<LiveCommentResult> pinComment(String? commentId) async {
+    final client = _client;
+    if (!state.isOwner || client == null) return _denied;
+    final revision = ++_commentRevision;
+    try {
+      final result = await client
+          .pinComment(commentId)
+          .timeout(const Duration(seconds: 6));
+      if (mounted &&
+          result.ok &&
+          revision == _commentRevision &&
+          identical(client, _client)) {
+        final comment = state.comments
+            .where((c) => c.id == commentId)
+            .firstOrNull;
+        if (commentId == null || comment != null) {
+          state = state.copyWith(pinnedComment: () => comment);
+        }
+      }
+      return result;
+    } catch (_) {
+      return _denied;
+    }
+  }
 
   Future<LiveCommentResult> deleteComment(String commentId) async =>
       state.isOwner
@@ -1018,6 +1178,8 @@ class LiveRoomController extends StateNotifier<LiveRoomState> {
 
   void _closeRoom() {
     _roomClosed = true;
+    _retryVideo?.cancel();
+    _attempts = 0;
     viewerSession?.close();
     viewerSession = null;
     _joinExpiry = null;

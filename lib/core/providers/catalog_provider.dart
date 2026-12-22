@@ -31,10 +31,9 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
   void upsertAll(List<Product> products) {
     if (products.isEmpty) return;
     final current = {for (final p in state) p.id: p};
-    final merged = [for (final p in products) _keepDetail(p, current[p.id])];
-    final byId = {for (final p in merged) p.id: p};
+    final byId = {for (final p in products) p.id: _keepDetail(p, current[p.id])};
     final kept = [for (final p in state) if (!byId.containsKey(p.id)) p];
-    state = [...merged, ...kept];
+    state = [...byId.values, ...kept];
   }
 
   /// Una tarjeta del listado no trae descripción ni medidas: si ya teníamos
@@ -126,7 +125,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
 
   void _refreshHomeProducts() {
     if (AppEnv.useMock) return;
-    _ref.read(catalogPagerProvider.notifier).reset(hasMore: false);
+    if (_ref.read(homeScrollProvider).offset > 0) return;
     _ref.invalidate(catalogFeedProvider);
     _ref.invalidate(homeFeaturedProductsProvider);
   }
@@ -420,6 +419,16 @@ enum CatalogSort { recent, popular }
 
 final catalogSortProvider = StateProvider<CatalogSort>((ref) => CatalogSort.recent);
 
+class HomeScrollMemory {
+  double offset = 0;
+  (String, String, String?, CatalogSort, String?)? loadedFilters;
+}
+final homeScrollProvider = Provider((ref) => HomeScrollMemory());
+final homeReselectProvider = StateProvider<int>((ref) => 0);
+
+List<String> mergeCatalogIds(List<String> ids, Iterable<String> incoming) =>
+    {...ids, ...incoming}.toList();
+
 final catalogLoadedAtProvider = StateProvider<DateTime?>((ref) => null);
 
 /// Carga del catálogo. Mock: simula la latencia. API: `GET /products` con
@@ -438,6 +447,8 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
       : ref.watch(categoriesProvider.select(
           (categories) => categories.where((c) => c.name == selected).firstOrNull?.id,
         ));
+  final memory = ref.read(homeScrollProvider);
+  final filters = (q, selected, audience, sort, categoryId);
   if (q.isNotEmpty) {
     await Future<void>.delayed(const Duration(milliseconds: 350)); // debounce
     if (!ref.mounted) return;
@@ -455,8 +466,10 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
     return;
   }
   if (!ref.mounted) return;
+  if (memory.offset > 0 && memory.loadedFilters == filters) return;
+  memory.loadedFilters = filters;
   ref.read(productsProvider.notifier).upsertAll(result.items);
-  ref.read(catalogIdsProvider.notifier).state = [for (final p in result.items) p.id];
+  ref.read(catalogIdsProvider.notifier).state = mergeCatalogIds(const [], result.items.map((p) => p.id));
   ref.read(catalogPagerProvider.notifier).reset(hasMore: result.hasMore, cursor: result.nextCursor);
   ref.read(catalogLoadedAtProvider.notifier).state = DateTime.now();
 });
@@ -479,19 +492,17 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
   final Ref _ref;
   int _generation = 0;
 
-  /// `nextCursor` de la última página. Solo se usa el de MeiliSearch
-  /// (`m:<offset>`); el listado sin búsqueda sigue por `page`.
   String? _cursor;
 
   void reset({required bool hasMore, String? cursor}) {
     _generation++;
-    _cursor = cursor;
-    state = (page: 1, hasMore: hasMore, loading: false);
+    _cursor = cursor?.isEmpty == true ? null : cursor;
+    state = (page: 1, hasMore: hasMore || _cursor != null, loading: false);
   }
 
   /// GET /products con los mismos filtros, página siguiente.
   Future<void> loadMore() async {
-    if (AppEnv.useMock || !state.hasMore || state.loading) return;
+    if (AppEnv.useMock || _ref.read(catalogFeedProvider).isLoading || !state.hasMore || state.loading) return;
     final generation = _generation;
     final next = state.page + 1;
     state = (page: state.page, hasMore: true, loading: true);
@@ -512,17 +523,20 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
             sort: _ref.read(catalogSortProvider).name,
             page: next,
             limit: kCatalogPageSize,
-            cursor: (_cursor?.startsWith('m:') ?? false) ? _cursor : null,
+            cursor: _cursor,
           )
           .timeout(kCatalogTimeout);
       if (!mounted || generation != _generation) return; // cambiaron los filtros
       _ref.read(productsProvider.notifier).upsertAll(result.items);
       final ids = _ref.read(catalogIdsProvider);
-      final known = ids.toSet();
-      _ref.read(catalogIdsProvider.notifier).state = [...ids, for (final p in result.items) if (!known.contains(p.id)) p.id];
-      _cursor = result.nextCursor;
-      final more = (_cursor?.startsWith('m:') ?? false) || result.hasMore;
+      final merged = mergeCatalogIds(ids, result.items.map((p) => p.id));
+      _ref.read(catalogIdsProvider.notifier).state = merged;
+      final previous = _cursor;
+      _cursor = result.nextCursor?.isEmpty == true ? null : result.nextCursor;
+      final more = previous == null ? _cursor != null || result.hasMore :
+          _cursor != null && _cursor != previous;
       state = (page: next, hasMore: more && result.items.isNotEmpty, loading: false);
+      if (merged.length == ids.length && state.hasMore) await loadMore();
     } catch (error) {
       if (!mounted || generation != _generation) return;
       state = (page: state.page, hasMore: true, loading: false);

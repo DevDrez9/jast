@@ -27,6 +27,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/network/storage_repository.dart';
 import '../../core/error/app_exception.dart';
 import '../catalog/presentation/screens/store_banner_crop_screen.dart';
+import '../support/presentation/support_whatsapp.dart';
 
 /// Perfil: datos del usuario, modo (comprar / mi tienda / encargado /
 /// repartidor) y accesos por rol. Con «Modo pruebas» se ven todas las
@@ -61,6 +62,7 @@ class AccountScreen extends ConsumerWidget {
     final isSellerMode = user?.activeRole == AppRole.seller;
     final canSell = user?.isSeller ?? false;
     final textTheme = Theme.of(context).textTheme;
+    final whatsapp = ref.watch(supportWhatsappUriProvider);
     // «Modo pruebas» (cambiar de rol sin tenerlo, botones «Simular…») solo
     // existe en el modo demo: con el servidor cada rol sale de `/users/me`.
     final demo = AppEnv.isDemo;
@@ -91,6 +93,11 @@ class AccountScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(isSellerMode ? ref.watch(storeProfileProvider).storeName : user?.name ?? 'Invitado', style: textTheme.headlineMedium),
+                      if (isSellerMode || user?.activeRole == AppRole.buyer)
+                        Text(
+                          isSellerMode ? 'Este logo lo ven tus clientes' : 'Esta foto la ven las tiendas',
+                          style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
+                        ),
                       const SizedBox(height: 2),
                       Text(
                         formatBoPhone(user?.phone),
@@ -105,19 +112,11 @@ class AccountScreen extends ConsumerWidget {
               ],
             ),
           ),
-          if (canSell) ...[
+          if (canSell)
             ListTile(
               title: Text('Perfil de comprador · ${user?.name ?? ''}'),
-              subtitle: const Text('Esta foto se muestra cuando compras o comentas en lives de otras tiendas'),
               trailing: const Icon(Icons.edit_outlined),
               onTap: () => context.push('/account/data'),
-            ),
-            if (isSellerMode) Center(child: _ProfilePhoto(user: user)),
-          ],
-          if (canSell)
-            TextButton(
-              onPressed: () => context.push('/store/profile'),
-              child: const Text('Cambiar logo de la tienda'),
             ),
           if (AppFeatures.paymentsEnabled && user?.activeRole == AppRole.buyer)
             Padding(
@@ -140,7 +139,7 @@ class AccountScreen extends ConsumerWidget {
                 _Tile(
                   icon: Icons.storefront_outlined,
                   title: 'Tiendas que sigo',
-                  subtitle: 'Sus lives aparecen en Lives → Seguidos',
+                  subtitle: 'Sus lives y videos están en Lives, pestaña Siguiendo',
                   onTap: () => context.push('/account/following'),
                 ),
               ],
@@ -218,7 +217,7 @@ class AccountScreen extends ConsumerWidget {
               _Tile(
                 icon: Icons.person_outline,
                 title: 'Mis datos',
-                subtitle: 'Nombre visible y contraseña',
+                subtitle: 'Nombre, correo, celular y contraseña',
                 onTap: () => context.push('/account/data'),
               ),
               if (deliveryEnabled)
@@ -256,6 +255,12 @@ class AccountScreen extends ConsumerWidget {
           _Section(
             title: 'Ayuda',
             children: [
+              if (whatsapp != null)
+                _Tile(
+                  icon: Icons.chat_outlined,
+                  title: supportWhatsappLabel,
+                  onTap: () => openSupportWhatsapp(context, whatsapp),
+                ),
               _Tile(icon: Icons.support_agent_outlined, title: 'Reportar un problema con un pedido', onTap: () => context.push('/support/report')),
               _Tile(
                 icon: Icons.help_outline,
@@ -350,6 +355,7 @@ class _Section extends StatelessWidget {
         else
           const SizedBox(height: AppSpacing.md),
         Container(
+          width: double.infinity,
           decoration: const BoxDecoration(
             color: AppColors.surface,
             border: Border.symmetric(horizontal: BorderSide(color: AppColors.border)),
@@ -497,7 +503,7 @@ class _ProfilePhotoState extends ConsumerState<_ProfilePhoto> {
                 style: Theme.of(context).textTheme.headlineLarge?.copyWith(color: AppColors.primaryDark),
               ),
             ),
-            if (_busy)
+            if (_busy && !widget.asStore)
               const Positioned.fill(
                 child: CircleAvatar(
                   backgroundColor: AppColors.scrimLight,
@@ -506,7 +512,12 @@ class _ProfilePhotoState extends ConsumerState<_ProfilePhoto> {
               ),
           ],
         ),
-        if (widget.user != null && store == null && AppEnv.useApi)
+        if (widget.asStore)
+          TextButton(
+            onPressed: () => context.push('/store/profile'),
+            child: const Text('Cambiar logo'),
+          )
+        else if (widget.user != null && AppEnv.useApi)
           TextButton(
             onPressed: _busy ? null : () => _change(url.isNotEmpty),
             child: const Text('Cambiar foto'),

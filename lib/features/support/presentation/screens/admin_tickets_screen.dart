@@ -56,6 +56,7 @@ class _AdminTicketsScreenState extends ConsumerState<AdminTicketsScreen> {
         SupportEntityType.user => 'Usuarios',
         SupportEntityType.product => 'Publicaciones',
         SupportEntityType.live => 'Lives',
+        SupportEntityType.video => 'Videos',
       };
 
   Future<void> _loadMore() async {

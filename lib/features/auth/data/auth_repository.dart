@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api/auth_api.dart';
+import '../../../core/network/api/contact_change_api.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/network/dto/dto.dart';
@@ -86,8 +88,12 @@ class AuthRepository {
       _api.post('/users/upgrade-to-seller', data: {'ci': ci});
 
 
-  /// Siempre responde OK (no revela si el correo existe).
-  Future<void> forgotPassword(String email) => _api.post('/auth/forgot-password', data: {'email': email});
+  /// La respuesta es la misma aunque los datos no coincidan con una cuenta.
+  Future<void> forgotPassword(String email, {String? phone}) async {
+    await AuthApi(_api).forgotPassword(
+      ForgotPasswordDto(email: email, phone: phone),
+    );
+  }
 
   Future<void> resetPassword({required String token, required String password}) =>
       _api.post('/auth/reset-password', data: {'token': token, 'password': password});
@@ -108,6 +114,10 @@ class AuthRepository {
       'currentPassword': currentPassword,
     }));
     return ContactChangeRequest.fromJson(data);
+  }
+
+  Future<void> cancelContactChange() async {
+    await ContactChangeApi(_api).cancel();
   }
 
   /// POST /users/me/contact-change/:changeId/confirm → el perfil (igual que

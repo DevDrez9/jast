@@ -65,8 +65,19 @@ class AuthApi {
   /// Solicitar email de recuperación de contraseña (enlace + código de 6 dígitos)
   ///
   /// `POST /auth/forgot-password` — acceso: público (sin token).
+  /// El celular es opcional en [ForgotPasswordDto].
   /// Respuesta: `MessageResponseDto`.
-  Future<MessageResponseDto> forgotPassword(ForgotPasswordDto body, {Options? options}) async => MessageResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.authForgotPassword, data: body.toJson(), options: options)));
+  Future<MessageResponseDto> forgotPassword(
+    ForgotPasswordDto body, {
+    Options? options,
+  }) async {
+    final data = await _api.send(
+      ApiEndpoints.authForgotPassword,
+      data: body.toJson(),
+      options: options,
+    );
+    return MessageResponseDto.fromJson(asJson(data));
+  }
 
   /// Cambiar mi contraseña (con sesión iniciada)
   ///

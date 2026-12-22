@@ -333,7 +333,8 @@ CreateOfferDto createOfferDtoFrom(Offer o) => CreateOfferDto(
 extension PublicStoreDtoMapper on PublicStoreDto {
   /// [pickup]: dirección de recojo (la ficha pública no la trae). Trae
   /// `description` («Sobre la tienda») y `viewCount` (visitas).
-  SellerData toDomain({StorePickup? pickup}) => SellerData(
+  SellerData toDomain({StorePickup? pickup, List<StoreBusiness> businesses = const []}) => SellerData(
+        businesses: businesses,
         sellerId: id,
         storeName: storeName,
         storeIconUrl: logoUrl ?? '',

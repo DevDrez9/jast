@@ -98,10 +98,11 @@ void main() {
     store.setFromSession(storeName: 'Mercado', logoUrl: logo);
     await tester.pump();
     expect(tester.widget<CircleAvatar>(avatar).foregroundImage, const NetworkImage(logo));
-    expect(find.text('Cambiar foto'), findsOneWidget);
-    expect(tester.widget<CircleAvatar>(personal).foregroundImage, const NetworkImage(_url));
-    expect(find.textContaining('cuando compras'), findsOneWidget);
-    await tester.tap(find.text('Cambiar logo de la tienda'));
+    // En modo tienda solo se ve la identidad de la tienda.
+    expect(find.text('Cambiar foto'), findsNothing);
+    expect(personal, findsNothing);
+    expect(find.text('Este logo lo ven tus clientes'), findsOneWidget);
+    await tester.tap(find.text('Cambiar logo'));
     await tester.pumpAndSettle();
     expect(find.text('Editor'), findsOneWidget);
     expect(calls.where((path) => path.contains('users/me') || path.contains('storage')), isEmpty);

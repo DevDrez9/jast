@@ -11,21 +11,19 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/bolivian_phone_formatter.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/primary_button.dart';
 import '../auth/data/auth_repository.dart';
 
-/// Cambiar el correo o el celular con la sesión iniciada (guía back
+/// Cambiar el celular con la sesión iniciada (guía back
 /// 15-10-2026 §2), en dos pasos:
-/// 1. `POST /users/me/contact-change { email | phone, currentPassword }` →
-///    código de 6 dígitos (10 min). El del correo llega al correo nuevo; el
-///    del celular, por ahora, al correo de la cuenta (`channel: EMAIL`).
+/// 1. `POST /users/me/contact-change { phone, currentPassword }` →
+///    código de 6 dígitos (10 min). Por ahora llega
+///    al correo de la cuenta (`channel: EMAIL`).
 /// 2. `POST /users/me/contact-change/:changeId/confirm { code }` → perfil +
 ///    `accessToken` nuevo (el back cierra las demás sesiones).
 class ChangeContactScreen extends ConsumerStatefulWidget {
-  const ChangeContactScreen({super.key, required this.phone});
-
-  /// true: cambiar celular. false: cambiar correo.
-  final bool phone;
+  const ChangeContactScreen({super.key});
 
   @override
   ConsumerState<ChangeContactScreen> createState() => _ChangeContactScreenState();
@@ -48,10 +46,21 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
   Timer? _timer;
   int _secondsLeft = 0;
 
-  bool get _isPhone => widget.phone;
+  /// Valor que se manda: `+591` + 8 dígitos.
+  String get _newValue => '+591${_value.text.trim()}';
 
-  /// Valor que se manda: `+591` + 8 dígitos o el correo.
-  String get _newValue => _isPhone ? '+591${_value.text.trim()}' : _value.text.trim();
+  @override
+  void initState() {
+    super.initState();
+    final pending = ref.read(pendingContactChangeProvider);
+    if (pending != null &&
+        pending.isPhone &&
+        pending.request.expiresAt.isAfter(DateTime.now())) {
+      _value.text = pending.value.substring('+591'.length);
+      _request = pending.request;
+      _startCountdown(pending.request.expiresAt);
+    }
+  }
 
   @override
   void dispose() {
@@ -64,18 +73,20 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
 
   void _startCountdown(DateTime expiresAt) {
     _timer?.cancel();
-    void tick() {
-      final left = expiresAt.difference(DateTime.now()).inSeconds;
-      if (!mounted) return;
-      setState(() => _secondsLeft = left < 0 ? 0 : left);
-      if (left <= 0) _timer?.cancel();
-    }
-
-    tick();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    int secondsLeft() => expiresAt.difference(DateTime.now()).inSeconds;
+    _secondsLeft = secondsLeft();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() => _secondsLeft = secondsLeft());
+      if (_secondsLeft <= 0) timer.cancel();
+    });
   }
 
   Future<void> _requestCode() async {
+    if (_busy) return;
+    if (_request != null && _password.text.isEmpty) {
+      _editRequest();
+      return;
+    }
     setState(() {
       _valueError = null;
       _passwordError = null;
@@ -84,8 +95,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
     if (_request == null && !(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _busy = true);
     final result = await ref.read(authProvider.notifier).requestContactChange(
-          email: _isPhone ? null : _newValue,
-          phone: _isPhone ? _newValue : null,
+          phone: _newValue,
           currentPassword: _password.text,
         );
     if (!mounted) return;
@@ -101,7 +111,10 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
         }
       });
       // Volvemos al paso 1 para corregir el dato o la contraseña.
-      if (_request != null) setState(() => _request = null);
+      if (_request != null) {
+        _timer?.cancel();
+        setState(() => _request = null);
+      }
       if (_passwordError == null && _valueError == null) _snack(error);
       return;
     }
@@ -113,7 +126,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
 
   Future<void> _confirm() async {
     final request = _request;
-    if (request == null) return;
+    if (request == null || _busy || _secondsLeft <= 0) return;
     final code = _code.text.trim();
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
       setState(() => _codeError = 'El código debe tener 6 dígitos');
@@ -142,18 +155,14 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
     }
     _timer?.cancel();
     HapticFeedback.lightImpact();
-    if (_isPhone) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Celular actualizado'),
-          content: Text('Desde ahora inicias sesión con ${_prettyPhone(_newValue)}.'),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
-        ),
-      );
-    } else {
-      _snack('Listo, tu correo ahora es $_newValue');
-    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Celular actualizado'),
+        content: Text('Desde ahora inicias sesión con ${_prettyPhone(_newValue)}.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido'))],
+      ),
+    );
     if (mounted) context.pop();
   }
 
@@ -161,6 +170,14 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
     final d = phone.replaceAll(RegExp(r'[^0-9]'), '');
     final local = d.length > 8 ? d.substring(d.length - 8) : d;
     return '+591 $local';
+  }
+
+  void _editRequest() {
+    _timer?.cancel();
+    setState(() {
+      _request = null;
+      _codeError = null;
+    });
   }
 
   void _snack(String text) => ScaffoldMessenger.of(context)
@@ -173,16 +190,16 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
     final user = auth is AuthAuthenticated ? auth : null;
     final textTheme = Theme.of(context).textTheme;
     final request = _request;
-    final current = _isPhone ? (user?.phone ?? '') : (user?.email ?? '');
+    final current = user?.phone ?? '';
 
     return Scaffold(
-      appBar: AppBar(title: Text(_isPhone ? 'Cambiar celular' : 'Cambiar correo')),
+      appBar: AppBar(title: const Text('Cambiar celular')),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.margin),
           children: [
-            Text(_isPhone ? 'Celular actual' : 'Correo actual', style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
+            Text('Celular actual', style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
             Text(current.isEmpty ? 'Sin dato' : current, style: textTheme.bodyLarge),
             const SizedBox(height: AppSpacing.lg),
             if (request == null) ..._step1(textTheme) else ..._step2(textTheme, request),
@@ -193,28 +210,21 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
   }
 
   List<Widget> _step1(TextTheme textTheme) => [
-        Text(_isPhone ? 'Celular nuevo' : 'Correo nuevo', style: textTheme.labelLarge),
+        Text('Celular nuevo', style: textTheme.labelLarge),
         const SizedBox(height: AppSpacing.sm),
         TextFormField(
           controller: _value,
-          keyboardType: _isPhone ? TextInputType.number : TextInputType.emailAddress,
+          keyboardType: TextInputType.number,
           autocorrect: false,
-          inputFormatters: _isPhone ? const [BolivianPhoneFormatter()] : null,
+          inputFormatters: const [BolivianPhoneFormatter()],
           decoration: InputDecoration(
-            hintText: _isPhone ? '70123456' : 'nuevo@correo.com',
-            prefixText: _isPhone ? '+591 ' : null,
-            prefixIcon: Icon(_isPhone ? Icons.smartphone_outlined : Icons.mail_outline),
+            hintText: '70123456',
+            prefixText: '+591 ',
+            prefixIcon: const Icon(Icons.smartphone_outlined),
             errorText: _valueError,
             errorMaxLines: 3,
           ),
-          validator: (v) {
-            final t = (v ?? '').trim();
-            if (t.isEmpty) return 'Requerido';
-            if (_isPhone) {
-              return RegExp(r'^[567]\d{7}$').hasMatch(t) ? null : 'Celular boliviano de 8 dígitos';
-            }
-            return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t) ? null : 'Correo no válido';
-          },
+          validator: validateBolivianPhone,
         ),
         const SizedBox(height: AppSpacing.lg),
         Text('Contraseña actual', style: textTheme.labelLarge),
@@ -236,9 +246,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          _isPhone
-              ? 'Te enviaremos un código para confirmar. El celular es con el que inicias sesión.'
-              : 'Te enviaremos un código al correo nuevo para confirmar que es tuyo.',
+          'Te enviaremos un código para confirmar. El celular es con el que inicias sesión.',
           style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -264,7 +272,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
           ],
         ),
       ),
-      if (_isPhone && !request.bySms) ...[
+      if (!request.bySms) ...[
         const SizedBox(height: AppSpacing.sm),
         Text(
           'Por ahora el código del celular llega al correo de tu cuenta.',
@@ -300,15 +308,7 @@ class _ChangeContactScreenState extends ConsumerState<ChangeContactScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           TextButton(
-            onPressed: _busy
-                ? null
-                : () {
-                    _timer?.cancel();
-                    setState(() {
-                      _request = null;
-                      _codeError = null;
-                    });
-                  },
+            onPressed: _busy ? null : _editRequest,
             child: const Text('Cambiar el dato'),
           ),
           TextButton.icon(

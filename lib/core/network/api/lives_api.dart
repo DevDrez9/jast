@@ -19,6 +19,12 @@ class LivesApi {
 
   final ApiClient _api;
 
+  Future<Json> participant(String liveId, String userId) async {
+    final data = asJson(await _api.get('/lives/${Uri.encodeComponent(liveId)}/users/${Uri.encodeComponent(userId)}'));
+    if (data['userId'] != userId) throw const FormatException('Perfil no disponible');
+    return data;
+  }
+
   Future<List<String>> blockedWords() async {
     final json = asJson(await _api.send(ApiEndpoints.getLiveWords));
     final words = json['words'];

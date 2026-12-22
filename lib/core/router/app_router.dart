@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../features/lives/presentation/widgets/live_discovery_widgets.dart';
 import '../../features/lives/presentation/seller/live_schedule_screen.dart';
 import '../network/dto/live_programming.dart';
@@ -25,8 +27,15 @@ import '../../features/offers_ranking/presentation/screens/create_offer_screen.d
 
 // Catalog Screens
 import '../../features/catalog/presentation/screens/my_products_screen.dart';
+import '../../features/catalog/presentation/models/catalog_mock_data.dart';
+import '../../features/videos/application/shared_video_service.dart';
+import '../../features/videos/presentation/my_videos_screen.dart';
+import '../../features/videos/presentation/video_player_screen.dart';
+import 'video_links.dart';
 import '../../features/catalog/presentation/screens/bank_details_screen.dart';
 import '../../features/catalog/presentation/screens/store_profile_screen.dart';
+import '../../features/catalog/presentation/screens/store_map_screen.dart';
+import '../../features/catalog/presentation/screens/store_wall_screen.dart';
 import '../../features/catalog/presentation/screens/store_followers_screen.dart';
 import '../../features/catalog/presentation/screens/store_payment_qr_screen.dart';
 import '../../features/catalog/presentation/screens/category_management_screen.dart';
@@ -110,6 +119,7 @@ import '../constants/enum_codec.dart';
 import '../providers/logistics_provider.dart' show currentRiderProvider;
 import '../../features/subscriptions/presentation/screens/my_subscription_screen.dart';
 import '../v4/store_paused_widgets.dart';
+import '../v4/live_services.dart' show rootMessengerKey;
 import '../v4/v4_providers.dart' show mySubscriptionProvider;
 import '../../features/featured/featured_credits_screen.dart';
 
@@ -134,9 +144,13 @@ bool _isPublicLocation(String location) =>
     location.startsWith('/lives/') ||
     location.startsWith('/product/') ||
     location.startsWith('/store-profile/') ||
+    location == '/stores' ||
+    location == '/stores/map' ||
     location.startsWith('/p/') ||
     location.startsWith('/t/') ||
     location.startsWith('/l/') ||
+    location.startsWith('/v/') ||
+    location.startsWith('/videos/') ||
     (location.startsWith('/auth') && location != '/auth/kyc') ||
     location == '/reset-password';
 
@@ -160,6 +174,110 @@ Page<void> _tab(GoRouterState state, Widget child) =>
 
 class _RouterRefresh extends ChangeNotifier {
   void refresh() => notifyListeners();
+}
+
+String _roleHome(Ref ref, AppRole role) {
+  final home = deliveryRedirect(
+    role.home,
+    deliveryEnabled: ref.read(AppFeatures.deliveryEnabled),
+  ) ?? role.home;
+  if (home == '/rider' && (ref.read(currentRiderProvider)?.isStandard ?? false)) {
+    return '/rider/runs';
+  }
+  return home;
+}
+
+class AppBackButtonDispatcher extends RootBackButtonDispatcher {
+  AppBackButtonDispatcher(this.router, this.roleHome);
+
+  final GoRouter router;
+  final String? Function() roleHome;
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (await super.didPopRoute()) return true;
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    if (path == '/home' || _isStartingRoute(path) || path == roleHome()) {
+      return false;
+    }
+    router.go('/home');
+    return true;
+  }
+}
+
+final appBackButtonDispatcherProvider = Provider<AppBackButtonDispatcher>((ref) {
+  return AppBackButtonDispatcher(ref.watch(routerProvider), () {
+    final auth = ref.read(authProvider);
+    return auth is AuthAuthenticated ? _roleHome(ref, auth.activeRole) : null;
+  });
+});
+
+bool _isStartingRoute(String path) =>
+    path == '/splash' || path == '/auth/2fa-verification';
+
+Uri? _shortContentLinkDestination(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length != 2 || segments.last.isEmpty) return null;
+  final id = Uri.encodeComponent(segments.last);
+  final path = switch (segments.first) {
+    'p' => '/product/$id',
+    't' => '/store-profile/$id',
+    'l' => '/lives/$id',
+    'v' => videoDeepLinkLocation(uri),
+    _ => null,
+  };
+  if (path == null) return null;
+  return Uri.parse(path).replace(
+    query: uri.hasQuery ? uri.query : null,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  );
+}
+
+class _ContentLinkObserver with WidgetsBindingObserver {
+  _ContentLinkObserver(this.router);
+
+  final GoRouter router;
+  static const _prefixes = [
+    '/p/',
+    '/t/',
+    '/l/',
+    '/v/',
+    '/product/',
+    '/store-profile/',
+    '/lives/',
+    '/videos/',
+  ];
+
+  bool _isLiveRoom(String path) =>
+      path.startsWith('/lives/') && path != '/lives/coins';
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    final uri = routeInformation.uri;
+    if (!_prefixes.any(uri.path.startsWith) ||
+        router.routerDelegate.currentConfiguration.isEmpty) {
+      return false;
+    }
+
+    // La configuración base conserva su URI cuando hay una pantalla apilada.
+    final current = router.state.uri;
+    if (_isStartingRoute(current.path)) return false;
+    final target = _shortContentLinkDestination(uri) ?? uri;
+    if (current.path == target.path &&
+        current.query == target.query &&
+        current.fragment == target.fragment) {
+      return true;
+    }
+
+    // Deja que go_router reemplace el feed al abrir otra sala en directo.
+    if (_isLiveRoom(target.path) &&
+        (current.path == '/lives' || _isLiveRoom(current.path))) {
+      return false;
+    }
+
+    unawaited(router.push<void>(uri.toString()));
+    return true;
+  }
 }
 
 /// Router de la app. Escucha [authProvider] para redirigir:
@@ -186,7 +304,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     refresh.dispose();
   });
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     observers: [UnfocusOnPushObserver()],
     initialLocation: '/splash',
@@ -201,8 +319,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           deliveryRedirect(state.uri.path, deliveryEnabled: deliveryEnabled);
       if (blocked != null) return blocked;
       if (state.uri.path == '/') return '/home';
-      String roleHome(AppRole role) =>
-          deliveryRedirect(role.home, deliveryEnabled: deliveryEnabled) ?? role.home;
+      String roleHome(AppRole role) => _roleHome(ref, role);
       if (auth is AuthUnauthenticated && loggedOut) {
         loggedOut = false;
         return '/home';
@@ -234,9 +351,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (auth is AuthAuthenticated && location == '/home' && roleHome(auth.activeRole) != '/' && auth.activeRole != AppRole.buyer && auth.activeRole != AppRole.seller) {
         return roleHome(auth.activeRole);
       }
-      if ((location == '/store/followers' || location == '/store/lives' || location.startsWith('/store/lives/')) &&
+      if ((location == '/store/followers' ||
+              location == '/store/videos' ||
+              location == '/store/lives' ||
+              location.startsWith('/store/lives/')) &&
           auth is AuthAuthenticated &&
-          (!auth.isSeller || auth.activeRole != AppRole.seller)) {
+          (!auth.isSeller ||
+              (auth.activeRole != AppRole.seller &&
+                  !(location == '/store/videos' && state.extra is SharedVideo)))) {
         return roleHome(auth.activeRole);
       }
       // Herramientas internas: solo ADMIN (o modo pruebas activo).
@@ -302,15 +424,32 @@ final routerProvider = Provider<GoRouter>((ref) {
       // configure el dominio): /p/:id → producto, /t/:id → tienda, /l/:id → live.
       GoRoute(
         path: '/l/:liveId',
-        redirect: (_, state) => '/lives/${Uri.encodeComponent(state.pathParameters['liveId']!)}',
+        redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString(),
+      ),
+      GoRoute(
+        path: '/v/:id',
+        redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString() ?? '/home',
+      ),
+      GoRoute(
+        path: '/videos/:id',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) {
+          final id = state.pathParameters['id']!;
+          final extra = state.extra;
+          return VideoPlayerScreen(
+            key: ValueKey(id),
+            id: id,
+            playlist: extra is StoreVideoPlaylist ? extra : null,
+          );
+        },
       ),
       GoRoute(
         path: '/p/:productId',
-        redirect: (_, state) => '/product/${Uri.encodeComponent(state.pathParameters['productId']!)}',
+        redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString(),
       ),
       GoRoute(
         path: '/t/:sellerId',
-        redirect: (_, state) => '/store-profile/${Uri.encodeComponent(state.pathParameters['sellerId']!)}',
+        redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString(),
       ),
       // Enlace del correo de recuperación: FRONTEND_URL/reset-password?token=…
       GoRoute(
@@ -547,11 +686,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/account/data', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AccountDataScreen()),
       GoRoute(path: '/account/password', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const ChangePasswordScreen()),
-      // Cambiar correo o celular (`?type=email|phone`).
+      // Cambiar celular. El correo no se puede cambiar.
       GoRoute(
         path: '/account/contact',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => ChangeContactScreen(phone: state.uri.queryParameters['type'] == 'phone'),
+        builder: (context, state) => const ChangeContactScreen(),
       ),
       GoRoute(
         path: '/account/addresses',
@@ -638,15 +777,42 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const StorePaymentQrScreen(),
       ),
+      GoRoute(
+        path: '/store/videos',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => MyVideosScreen(
+          sharedVideo: state.extra is SharedVideo ? state.extra as SharedVideo : null,
+        ),
+      ),
       GoRoute(path: '/store/followers', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const StoreFollowersScreen()),
       GoRoute(path: '/store/profile', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const StoreProfileScreen()),
+      GoRoute(
+        path: '/stores',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) {
+          final city = state.uri.queryParameters['city']?.trim();
+          final department = enumFromApiOrNull(
+            BolivianDepartment.values,
+            state.uri.queryParameters['department'],
+          );
+          return StoreWallScreen(
+            key: ValueKey((city, department)),
+            filter: city == null || city.isEmpty ? null : (city: city, department: department),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/stores/map',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const StoreMapScreen(),
+      ),
       GoRoute(path: '/store/categories', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const CategoryManagementScreen()),
       GoRoute(
         path: '/store-profile/:id',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => PublicStoreProfileScreen(
           sellerId: state.pathParameters['id'] ?? '',
-          initialTab: state.uri.queryParameters['tab'] == 'reviews' ? 1 : 0,
+          initialTab: switch (state.uri.queryParameters['tab']) { 'videos' => 1, 'reviews' => 2, 'about' => 3, _ => 0 },
         ),
       ),
       GoRoute(path: '/notifications', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const NotificationHistoryScreen()),
@@ -768,6 +934,53 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  final binding = WidgetsBinding.instance;
+  final contentLinks = _ContentLinkObserver(router);
+  binding.addObserver(contentLinks);
+  ref.onDispose(() => binding.removeObserver(contentLinks));
+
+  if (canReceiveSharedVideos) {
+    String location() => router.routerDelegate.currentConfiguration.uri.path;
+    bool atLogin(String path) => path.startsWith('/auth/') || path == '/reset-password';
+    final service = SharedVideoService(
+      auth: () => authListenable.value,
+      hasStore: (auth) => auth.isSeller && CatalogMockData.currentSellerId.isNotEmpty,
+      isReady: () {
+        final path = location();
+        return rootNavigatorKey.currentState != null &&
+            path.isNotEmpty &&
+            path != '/splash' &&
+            !(authListenable.value is AuthAuthenticated &&
+                const ['/auth/login', '/auth/register', '/auth/2fa-verification'].contains(path));
+      },
+      login: () {
+        if (!atLogin(location())) router.go('/auth/login');
+      },
+      showNoStore: () => rootMessengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text('Necesitas una tienda para publicar videos.')),
+      ),
+      openUpload: (video) => Future.any<void>([
+        router.push<void>('/store/videos', extra: video),
+        video.sheetClosed,
+      ]),
+    );
+    var wasAtLogin = atLogin(location());
+    void onNavigation() {
+      final isAtLogin = atLogin(location());
+      if (wasAtLogin && !isAtLogin) service.cancelLogin();
+      wasAtLogin = isAtLogin;
+      scheduleMicrotask(service.resume);
+    }
+
+    router.routerDelegate.addListener(onNavigation);
+    ref.listen(authProvider, (_, _) => scheduleMicrotask(service.resume));
+    ref.onDispose(() {
+      router.routerDelegate.removeListener(onNavigation);
+      service.dispose();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(service.start()));
+  }
+  return router;
 });
 
 

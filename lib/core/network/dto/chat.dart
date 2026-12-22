@@ -4,6 +4,24 @@ part of 'dto.dart';
 
 // Chat.
 
+class ChatSessionDetailDto {
+  const ChatSessionDetailDto({
+    this.buyerUserId,
+    this.canReview = false,
+    this.reviewId,
+  });
+
+  factory ChatSessionDetailDto.fromJson(Json json) => ChatSessionDetailDto(
+        buyerUserId: asStringOrNull(asJson(json['buyer'])['userId']),
+        canReview: asBool(json['canReview']),
+        reviewId: asStringOrNull(json['reviewId']),
+      );
+
+  final String? buyerUserId;
+  final bool canReview;
+  final String? reviewId;
+}
+
 class ChatLastMessageDto {
   const ChatLastMessageDto({
     required this.content,

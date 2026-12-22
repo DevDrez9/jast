@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -35,6 +36,19 @@ import 'auth_state.dart';
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   return AuthNotifier(ref);
+});
+
+typedef PendingContactChange = ({
+  ContactChangeRequest request,
+  String value,
+  bool isPhone,
+});
+
+// El backend no expone una consulta del cambio pendiente.
+final _pendingContactChange = StateProvider<PendingContactChange?>((ref) => null);
+final pendingContactChangeProvider = Provider<PendingContactChange?>((ref) {
+  final auth = ref.watch(authProvider);
+  return auth is AuthAuthenticated ? ref.watch(_pendingContactChange) : null;
 });
 
 /// Usuario con sesión, para los providers con datos **del usuario**
@@ -207,6 +221,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           description: seller.description,
           autoReplyEnabled: seller.autoReplyEnabled,
           autoReplyTemplate: seller.autoReplyTemplate,
+          mapSettings: seller.mapSettings,
           // v4: recojo = zona + pin (sin dirección escrita).
           pickup: seller.pickupZone == null && seller.pickupLat == null
               ? null
@@ -658,14 +673,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// POST /auth/forgot-password. Siempre "revisa tu correo". El correo trae
   /// un código de 6 dígitos (y el enlace) que vence en 15 minutos; pedir
   /// otro anula el anterior.
-  Future<String?> forgotPassword(String email) async {
+  Future<String?> forgotPassword(String email, {String? phone}) async {
     if (AppEnv.useMock) {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       _mockReset = (email: email.trim().toLowerCase(), expiresAt: DateTime.now().add(const Duration(minutes: 15)), attempts: 0);
       return null;
     }
     try {
-      await _repo.forgotPassword(email);
+      await _repo.forgotPassword(email, phone: phone);
       return null;
     } catch (e) {
       return _message(e);
@@ -722,6 +737,38 @@ class AuthNotifier extends StateNotifier<AuthState> {
   _MockContactChange? _mockChange;
   final List<DateTime> _contactChangeRequests = [];
   int _mockChangeSeq = 1;
+  Timer? _contactChangeExpiry;
+
+  void _setPendingContactChange(PendingContactChange? pending) {
+    _contactChangeExpiry?.cancel();
+    final notifier = ref.read(_pendingContactChange.notifier);
+    notifier.state = pending;
+    if (pending != null) {
+      final remaining = pending.request.expiresAt.difference(DateTime.now());
+      _contactChangeExpiry = Timer(remaining, () => notifier.state = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _contactChangeExpiry?.cancel();
+    super.dispose();
+  }
+
+  Future<String?> cancelContactChange() async {
+    if (state is! AuthAuthenticated) return 'Inicia sesión de nuevo';
+    try {
+      if (AppEnv.useApi) {
+        await _repo.cancelContactChange();
+      } else {
+        _mockChange = null;
+      }
+      if (mounted) _setPendingContactChange(null);
+      return null;
+    } catch (e) {
+      return _message(e);
+    }
+  }
 
   /// Paso 1: pide el código. Mandar solo [email] o [phone] (`+591` + 8
   /// dígitos). Devuelve la solicitud o el error del back tal cual.
@@ -732,16 +779,34 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }) async {
     final current = state;
     if (current is! AuthAuthenticated) return (request: null, error: 'Inicia sesión de nuevo');
+    if ((email == null) == (phone == null)) {
+      return (request: null, error: 'Envía el correo o el celular nuevo (uno a la vez)');
+    }
+    final userId = Session.userId;
+    void remember(ContactChangeRequest request) {
+      if (!mounted || state is! AuthAuthenticated || Session.userId != userId) {
+        return;
+      }
+      _setPendingContactChange((
+        request: request,
+        value: phone ?? email!.trim().toLowerCase(),
+        isPhone: phone != null,
+      ));
+    }
+
     if (AppEnv.useApi) {
       try {
         final r = await _repo.requestContactChange(email: email, phone: phone, currentPassword: currentPassword);
+        remember(r);
         return (request: r, error: null);
       } catch (e) {
         return (request: null, error: _message(e));
       }
     }
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    if ((email == null) == (phone == null)) return (request: null, error: 'Envía el correo o el celular nuevo (uno a la vez)');
+    if (!mounted || state is! AuthAuthenticated) {
+      return (request: null, error: 'Inicia sesión de nuevo');
+    }
     if (currentPassword.isEmpty || (_mockPassword != null && currentPassword != _mockPassword)) {
       return (request: null, error: ContactChangeMessages.wrongPassword);
     }
@@ -776,10 +841,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       expiresAt: now.add(const Duration(minutes: 10)),
     );
     _mockChange = change;
-    return (
-      request: ContactChangeRequest(changeId: change.id, channel: 'EMAIL', sentTo: maskEmail(to), expiresAt: change.expiresAt),
-      error: null,
+    final request = ContactChangeRequest(
+      changeId: change.id,
+      channel: 'EMAIL',
+      sentTo: maskEmail(to),
+      expiresAt: change.expiresAt,
     );
+    remember(request);
+    return (request: request, error: null);
   }
 
   /// Paso 2: confirma con el código. El back cierra **todas** las sesiones
@@ -793,12 +862,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
         final r = await _repo.confirmContactChange(changeId, code.trim());
         await ref.read(secureStorageServiceProvider).saveToken(r.accessToken);
         state = _authFromMe(r.me, keepRole: current.activeRole);
+        _setPendingContactChange(null);
         // El socket abierto usa el token viejo (el back lo cierra): se
         // vuelve a conectar con el nuevo.
         ref.invalidate(socketServiceProvider);
         return null;
       } catch (e) {
-        return _message(e);
+        final message = _message(e);
+        if (mounted &&
+            ref.read(_pendingContactChange)?.request.changeId == changeId &&
+            (message == ContactChangeMessages.notCurrent ||
+                message == ContactChangeMessages.notFound)) {
+          _setPendingContactChange(null);
+        }
+        return message;
       }
     }
     await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -813,6 +890,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
     change.used = true;
     state = current.copyWith(email: change.email, phone: change.phone);
+    _setPendingContactChange(null);
     _me = state as AuthAuthenticated;
     return null;
   }
@@ -822,6 +900,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> logout() async {
     final current = state;
     if (AppEnv.useMock && current is AuthAuthenticated) _me = current;
+    _mockChange = null;
+    _setPendingContactChange(null);
     // Sin pasar por devicesProvider: depende de sessionScopeProvider → authProvider
     // y leerlo desde aquí lanzaba CircularDependencyError (logout trabado).
     final pushToken = DevicesNotifier.thisDeviceToken;
@@ -850,6 +930,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// (p. ej. «Tu sesión expiró. Inicia sesión de nuevo.»).
   Future<void> sessionExpired([String? message]) async {
     if (state is! AuthAuthenticated) return;
+    _setPendingContactChange(null);
     await ref.read(secureStorageServiceProvider).deleteToken();
     _me = null;
     Session.clear();

@@ -4,7 +4,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../domain/live_room_event.dart';
 import '../widgets/live_chat.dart';
-import '../widgets/live_glass.dart';
 
 class LiveHostChat extends StatefulWidget {
   const LiveHostChat({
@@ -15,6 +14,7 @@ class LiveHostChat extends StatefulWidget {
     required this.send,
     required this.moderate,
     this.profile,
+    this.pin,
     this.reply,
     this.cancelReply,
   });
@@ -24,7 +24,7 @@ class LiveHostChat extends StatefulWidget {
   final bool canComment;
   final Future<bool> Function(String) send;
   final ValueChanged<LiveComment> moderate;
-  final ValueChanged<LiveComment>? profile;
+  final ValueChanged<LiveComment>? profile, pin;
   final LiveComment? reply;
   final VoidCallback? cancelReply;
 
@@ -85,6 +85,9 @@ class _LiveHostChatState extends State<LiveHostChat> {
     final comments = widget.comments.reversed
         .where((item) => item.id != pinned?.id)
         .toList();
+    final indices = {
+      for (final (i, item) in comments.indexed) ValueKey(item.id): i,
+    };
     return Column(
       children: [
         if (pinned != null)
@@ -93,25 +96,16 @@ class _LiveHostChatState extends State<LiveHostChat> {
             child: SingleChildScrollView(child: _comment(pinned, pinned: true)),
           ),
         Expanded(
-          child: LiveGlass(
-            radius: AppRadius.lg,
-            blur: false,
-            child: comments.isEmpty && pinned == null
-                ? const Center(child: Text('Todavía no hay comentarios'))
-                : ListView.builder(
-                    padding: EdgeInsets.zero,
-                    reverse: true,
-                    controller: _scroll,
-                    itemCount: comments.length,
-                    findChildIndexCallback: (key) {
-                      final index = comments.indexWhere(
-                        (item) => ValueKey(item.id) == key,
-                      );
-                      return index < 0 ? null : index;
-                    },
-                    itemBuilder: (_, i) => _comment(comments[i]),
-                  ),
-          ),
+          child: comments.isEmpty && pinned == null
+              ? const Center(child: Text('Todavía no hay comentarios'))
+              : ListView.builder(
+                  padding: EdgeInsets.zero,
+                  reverse: true,
+                  controller: _scroll,
+                  itemCount: comments.length,
+                  findChildIndexCallback: (key) => indices[key],
+                  itemBuilder: (_, i) => _comment(comments[i]),
+                ),
         ),
         const SizedBox(height: AppSpacing.xs),
         LiveChatInput(
@@ -154,6 +148,7 @@ class _LiveHostChatState extends State<LiveHostChat> {
                               ?.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.textInverse,
+                                shadows: liveCommentShadows,
                               ),
                         ),
                         TextSpan(text: comment.text),
@@ -162,15 +157,19 @@ class _LiveHostChatState extends State<LiveHostChat> {
                     // Texto claro y grande: la tienda lee el chat a distancia.
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: AppColors.textInverse,
+                      shadows: liveCommentShadows,
                     ),
                   ),
                 ),
               ),
-              if (pinned)
-                const Icon(
-                  Icons.push_pin,
-                  size: 16,
-                  color: AppColors.primaryOnDark,
+              if (widget.pin != null)
+                IconButton(
+                  tooltip: pinned ? 'Desanclar' : 'Anclar',
+                  onPressed: () => widget.pin!(comment),
+                  icon: Icon(
+                    pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    shadows: liveCommentShadows,
+                  ),
                 ),
             ],
           ),

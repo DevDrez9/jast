@@ -1,3 +1,4 @@
+import '../error/app_exception.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -47,3 +48,56 @@ class StorageRepository {
 /// Elegir una foto ya reducida (el backend acepta hasta 5 MB).
 Future<XFile?> pickPhoto({ImageSource source = ImageSource.gallery, double? maxHeight}) =>
     ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: maxHeight, imageQuality: 80);
+
+Future<List<XFile>> pickProductPhotos(int remaining) async {
+  if(remaining<=0)return [];
+  if(remaining==1){
+    final file=await pickPhoto();
+    return [if(file!=null)file];
+  }
+  return ImagePicker().pickMultiImage(limit:remaining,maxWidth:1600,imageQuality:80);
+}
+
+Future<List<String>> uploadProductPhotos(List<XFile> selection,{
+ required int remaining,
+ required Future<List<String>> Function(List<XFile>) send,
+ required void Function(List<String> urls,int done,int total) progress,
+})async{
+ final files=selection.take(remaining.clamp(0,10)).toList();
+ final issues=<String>[];
+ if(selection.length>files.length)issues.add('Solo caben ${files.length} fotos más.');
+ final valid=<XFile>[];
+ for(final file in files){
+   try{
+     if(await file.length()<=5*1024*1024){valid.add(file);}
+     else{issues.add('${file.name} supera los 5 MB.');}
+   }catch(_){issues.add('No se pudo leer ${file.name}.');}
+ }
+ var done=0;
+ Future<bool> batch(List<XFile> group)async{
+   List<String> urls;
+   try{
+     urls=await send(group);
+   }catch(e){
+     if(e is AppException && e.statusCode==429){
+       issues.add('Demasiados intentos. Espera un minuto e inténtalo de nuevo.');
+       return false;
+     }
+     if(group.length>1){
+       for(final file in group){if(!await batch([file]))return false;}
+       return true;
+     }
+     issues.add('No se pudo subir ${group.first.name}.');
+     urls=[];
+   }
+   final added=urls.where((url)=>url.isNotEmpty).take(group.length).toList();
+   if(added.length<group.length && urls.isNotEmpty)issues.add('Faltan fotos en la respuesta. Vuelve a elegirlas.');
+   done+=group.length;
+   progress(added,done,valid.length);
+   return true;
+ }
+ for(var i=0;i<valid.length;i+=5){
+   if(!await batch(valid.skip(i).take(5).toList()))break;
+ }
+ return issues;
+}

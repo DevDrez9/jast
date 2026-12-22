@@ -45,15 +45,13 @@ class _LiveEffectsState extends State<LiveEffects> {
     if (widget.likes <= oldWidget.likes || AppMotion.reduced(context)) return;
     final box = context.findRenderObject() as RenderBox?;
     final style = BuyerLiveStyle.of(context);
-    final limit = style == null ? null : (style.lowRam ? 6 : 10);
+    final limit = style?.lowRam == true ? 6 : 10;
     for (
-      var i = limit == null
-          ? oldWidget.likes + 1
-          : max(oldWidget.likes + 1, widget.likes - limit + 1);
+      var i = max(oldWidget.likes + 1, widget.likes - limit + 1);
       i <= widget.likes;
       i++
     ) {
-      while (limit != null && _hearts.length >= limit) {
+      while (_hearts.length >= limit) {
         _hearts.remove(_hearts.keys.first);
       }
       final tap = widget.tapOrigins[i];

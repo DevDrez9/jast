@@ -17,6 +17,7 @@ import '../../constants/app_enums.dart';
 import '../../constants/enum_codec.dart';
 import '../json_utils.dart';
 import 'sale_offer.dart';
+import 'store_discovery.dart';
 
 export '../json_utils.dart' show Json;
 export 'lives.dart';

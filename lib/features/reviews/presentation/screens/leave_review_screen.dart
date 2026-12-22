@@ -6,6 +6,7 @@ import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/auth_state.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/constants/app_enums.dart';
+import '../../../../core/network/api_call.dart';
 import '../../../../core/providers/orders_provider.dart';
 import '../../../../core/providers/reviews_provider.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -18,9 +19,20 @@ import '../../domain/review_model.dart';
 
 /// Dejar o editar la reseña de un pedido entregado.
 class LeaveReviewScreen extends ConsumerStatefulWidget {
-  const LeaveReviewScreen({super.key, required this.orderId});
+  const LeaveReviewScreen({super.key, required String orderId})
+      : orderId = orderId, chatId = null, storeName = null, productTitle = null;
 
-  final String orderId;
+  const LeaveReviewScreen.chat({
+    super.key,
+    required String chatId,
+    required this.storeName,
+    this.productTitle,
+  }) : orderId = null, chatId = chatId;
+
+  final String? orderId;
+  final String? chatId;
+  final String? storeName;
+  final String? productTitle;
 
   @override
   ConsumerState<LeaveReviewScreen> createState() => _LeaveReviewScreenState();
@@ -38,6 +50,23 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
   void dispose() {
     _commentController.dispose();
     super.dispose();
+  }
+
+  Future<void> _submitChat(String chatId) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final reviewId = await ref.read(reviewsProvider.notifier).createChatReview(
+        chatId, _stars, _commentController.text,
+      );
+      if (mounted) Navigator.of(context).pop(reviewId);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(apiErrorText(error))),
+      );
+    }
   }
 
   Future<void> _submit(Order order, Review? existing) async {
@@ -76,10 +105,31 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(orderLoaderProvider(widget.orderId)); // API: GET /orders/:id
-    final order = ref.watch(orderByIdProvider(widget.orderId));
-    final existing = ref.watch(reviewForOrderProvider(widget.orderId));
-    final textTheme = Theme.of(context).textTheme;
+    final chatId = widget.chatId;
+    if (chatId != null) {
+      return PopScope<String>(
+        canPop: !_saving,
+        child: _form(
+          title: 'Calificar a la tienda',
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.storeName ?? '', style: Theme.of(context).textTheme.titleMedium),
+              if (widget.productTitle case final title? when title.isNotEmpty)
+                Text(title, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+          maxCommentLength: 500,
+          submitText: 'Publicar reseña',
+          onSubmit: () => _submitChat(chatId),
+        ),
+      );
+    }
+
+    final orderId = widget.orderId!;
+    ref.watch(orderLoaderProvider(orderId)); // API: GET /orders/:id
+    final order = ref.watch(orderByIdProvider(orderId));
+    final existing = ref.watch(reviewForOrderProvider(orderId));
 
     if (!_prefilled && existing != null) {
       _prefilled = true;
@@ -101,30 +151,48 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
     }
 
     final product = order.items.first.product;
+    final textTheme = Theme.of(context).textTheme;
 
+    return _form(
+      title: existing == null ? 'Dejar reseña' : 'Editar reseña',
+      maxCommentLength: 400,
+      submitText: existing == null ? 'Publicar reseña' : 'Guardar cambios',
+      onSubmit: () => _submit(order, existing),
+      header: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            child: AppNetworkImage(url: product.coverImage, width: 56, height: 56, iconSize: 20),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(product.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: textTheme.labelLarge),
+                Text(order.sellerName, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _form({
+    required String title,
+    required Widget header,
+    required int maxCommentLength,
+    required String submitText,
+    required VoidCallback onSubmit,
+  }) {
+    final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: Text(existing == null ? 'Dejar reseña' : 'Editar reseña')),
+      appBar: AppBar(title: Text(title)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.margin),
         children: [
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                child: AppNetworkImage(url: product.coverImage, width: 56, height: 56, iconSize: 20),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(product.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: textTheme.labelLarge),
-                    Text(order.sellerName, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          header,
           const SizedBox(height: AppSpacing.xl),
           Text('¿Qué te pareció?', style: textTheme.headlineMedium, textAlign: TextAlign.center),
           const SizedBox(height: AppSpacing.md),
@@ -135,7 +203,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
                 IconButton(
                   tooltip: '$i ${i == 1 ? 'estrella' : 'estrellas'}',
                   iconSize: 40,
-                  onPressed: () {
+                  onPressed: _saving ? null : () {
                     HapticFeedback.selectionClick();
                     setState(() => _stars = i);
                   },
@@ -165,7 +233,8 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
           TextField(
             controller: _commentController,
             maxLines: 4,
-            maxLength: 400,
+            maxLength: maxCommentLength,
+            enabled: !_saving,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               hintText: '¿Llegó como esperabas? ¿Cómo fue la atención del vendedor?',
@@ -182,9 +251,9 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
         child: SafeArea(
           top: false,
           child: PrimaryButton(
-            text: existing == null ? 'Publicar reseña' : 'Guardar cambios',
+            text: submitText,
             isLoading: _saving,
-            onPressed: _stars > 0 ? () => _submit(order, existing) : null,
+            onPressed: _stars > 0 ? onSubmit : null,
           ),
         ),
       ),

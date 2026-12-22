@@ -3,6 +3,14 @@ import 'package:flutter/material.dart';
 /// Paleta de Jast (rojo oscuro #78011E + rojo claro #E31445). Única fuente de color de la app (skill jota-design-taste §2.1).
 /// Fuera de lib/core/theme/ no se usan Color(0x...) ni Colors.*.
 class AppColors {
+  static const businessColors = {
+    'berry': Color(0xFF921642), 'pink': Color(0xFFAE205F),
+    'purple': Color(0xFF6941A5), 'brown': Color(0xFF784530),
+    'teal': Color(0xFF006963), 'blue': Color(0xFF2457A7),
+    'orange': Color(0xFFAB4108),
+  };
+  static Color business(String key) => businessColors[key] ?? businessColors['berry']!;
+
   static const liveCommentNames = <Color>[
     Color(0xFF92E6FF),
     Color(0xFFACF5C4),

@@ -5,16 +5,23 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_network_image.dart';
 
+const storeBannerAspectRatio = 16 / 9;
+
 class StoreBanner extends StatelessWidget {
-  const StoreBanner({super.key, required this.url});
+  const StoreBanner({
+    super.key,
+    required this.url,
+    this.aspectRatio = storeBannerAspectRatio,
+  });
 
   final String? url;
+  final double aspectRatio;
 
   @override
   Widget build(BuildContext context) {
     final source = url;
     return AspectRatio(
-      aspectRatio: 3,
+      aspectRatio: aspectRatio,
       child: switch (source) {
         null || '' => const DecoratedBox(
           decoration: BoxDecoration(

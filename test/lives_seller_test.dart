@@ -286,7 +286,7 @@ void main() {
       matching: find.byType(LiveLikeFlower),
     );
     expect(tester.widget<LiveLikeFlower>(flower).size, 18);
-    final initial = find.descendant(of: likes, matching: find.text('1,233'));
+    final initial = find.descendant(of: likes, matching: find.text('1.233'));
     expect(initial, findsOneWidget);
 
     room.setCounts(43, 1234);
@@ -294,7 +294,7 @@ void main() {
     expect(find.text('42'), findsNothing);
     expect(find.text('43'), findsOneWidget);
     expect(initial, findsNothing);
-    final count = find.descendant(of: likes, matching: find.text('1,234'));
+    final count = find.descendant(of: likes, matching: find.text('1.234'));
     expect(tester.widget<Text>(count).semanticsLabel, '1234 me gusta');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -343,6 +343,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byTooltip('Productos'), findsOneWidget);
+      expect(find.byTooltip('Compartir tienda'), findsOneWidget);
+      expect(find.byTooltip('Calidad de transmisión'), findsOneWidget);
       Future<void> swipe(String key, double dx) async {
         await tester.drag(find.byKey(ValueKey(key)), Offset(dx, 0));
         await tester.pump();

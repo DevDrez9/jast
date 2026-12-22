@@ -10,6 +10,8 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/error_state.dart';
+import '../../core/widgets/skeleton.dart';
 import 'chat_avatar.dart';
 import 'domain/models/chat_session_model.dart';
 import '../../core/widgets/app_drawer.dart';
@@ -19,10 +21,15 @@ class ChatScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(chatSessionsLoaderProvider); // API: GET /chat/sessions al abrir
     final authState = ref.watch(authProvider);
     final isSeller = authState is AuthAuthenticated &&
         (authState.activeRole == AppRole.seller || authState.activeRole == AppRole.storeManager);
+    final buyer = authState is AuthAuthenticated && authState.activeRole == AppRole.buyer
+        ? authState : null;
+    final title = Text(
+      'Mensajes',
+      style: AppTypography.textTheme.headlineMedium?.copyWith(color: AppColors.textPrimary),
+    );
 
     return Scaffold(
       drawer: const AppDrawer(),
@@ -37,9 +44,25 @@ class ChatScreen extends ConsumerWidget {
             label: const Text('Archivados'),
           ),
         ],
-        title: Text(
-          'Mensajes',
-          style: AppTypography.textTheme.headlineMedium?.copyWith(color: AppColors.textPrimary),
+        title: buyer == null ? title : Row(
+          children: [
+            ChatAvatar(name: buyer.name, url: buyer.profilePictureUrl, radius: 16),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  title,
+                  Text(
+                    buyer.name,
+                    style: AppTypography.textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         backgroundColor: AppColors.surface,
         elevation: 0,
@@ -52,7 +75,44 @@ class ChatScreen extends ConsumerWidget {
           ),
         ),
       ),
-      body: _ChatStageView(asStore: isSeller),
+      body: Column(
+        children: [
+          const _StoreChatsNotice(),
+          Expanded(child: _ChatStageView(asStore: isSeller)),
+        ],
+      ),
+    );
+  }
+}
+
+/// En modo «Comprar» los chats de la tienda no se listan: aviso para ir a ellos.
+class _StoreChatsNotice extends ConsumerWidget {
+  const _StoreChatsNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final store = ref.watch(hiddenStoreChatsProvider);
+    if (store == null) return const SizedBox.shrink();
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: AppColors.primaryLight,
+      child: ListTile(
+        leading: const Icon(Icons.storefront_outlined, color: AppColors.primaryDark),
+        title: Text(
+          'Mensajes de tu tienda',
+          style: textTheme.titleMedium?.copyWith(color: AppColors.primaryDark),
+        ),
+        subtitle: Text(
+          switch (store.unread) {
+            0 => 'Cambia a modo tienda para verlos',
+            1 => 'Tienes 1 chat sin leer',
+            final n => 'Tienes $n chats sin leer',
+          },
+          style: textTheme.bodyMedium?.copyWith(color: AppColors.primaryDark),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: AppColors.primaryDark),
+        onTap: () => ref.read(authProvider.notifier).setRole(store.role),
+      ),
     );
   }
 }
@@ -108,6 +168,20 @@ class _SellerChatList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chats = ref.watch(sellerChatsByTabProvider(tab));
+    final loader = ref.watch(chatSessionsLoaderProvider); // API: GET /chat/sessions al abrir
+
+    if (chats.isEmpty && loader.isLoading) {
+      return ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        children: const [ListRowSkeleton(), ListRowSkeleton(), ListRowSkeleton()],
+      );
+    }
+    if (chats.isEmpty && loader.hasError) {
+      return ErrorState.fromError(
+        loader.error!,
+        onRetry: () => ref.invalidate(chatSessionsLoaderProvider),
+      );
+    }
 
     if (chats.isEmpty && !asStore && tab == SellerChatTab.nuevos) {
       return EmptyState(

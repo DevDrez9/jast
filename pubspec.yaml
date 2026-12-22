@@ -47,6 +47,7 @@ dependencies:
   # ios/Runner/GoogleService-Info.plist (ver lib/core/push/push_service.dart).
   firebase_core: ^4.1.0
   firebase_messaging: ^16.0.0
+  video_player: ^2.10.1
 
 # `image` (lo usan pdf/printing) llama a ZLibDecoder.decodeLazy, que no
 # existe en archive 4.0.9: se fuerza una versión de archive que lo tiene.

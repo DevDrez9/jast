@@ -61,11 +61,11 @@
 		<key>NSPhotoLibraryAddUsageDescription</key>
 		<string>Jast guarda el código QR de la tienda en tu galería.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Jast usa tus fotos para publicar productos y verificar tu identidad.</string>
+		<string>Jast usa tus fotos y videos para publicar contenido en tu tienda y tus fotos para verificar tu identidad.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Jast usa la cámara para fotografiar productos, verificar tu identidad con una foto del carnet y una selfie, y transmitir en vivo.</string>
+		<string>Jast usa la cámara para fotografiar productos, grabar videos para tu tienda, verificar tu identidad y transmitir en vivo.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Jast usa el micrófono para transmitir tu voz durante los lives.</string>
+		<string>Jast usa el micrófono para grabar el audio de tus videos y transmitir tu voz durante los lives.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Jast usa tu ubicación para sugerir un punto en el mapa cuando eliges compartir el lugar de entrega por chat.</string>
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

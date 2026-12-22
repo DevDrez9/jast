@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/widgets/share_store_sheet.dart';
+import '../../../../core/providers/share_provider.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/config/app_features.dart';
 import '../../application/lives_providers.dart';
@@ -15,6 +17,7 @@ import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../application/live_publisher_controller.dart';
+import '../widgets/live_quality_selector.dart';
 import '../../application/live_room_controller.dart';
 import '../../application/seller_live_mock.dart';
 import '../../domain/live_room_event.dart';
@@ -46,6 +49,7 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   final _display = LiveImmersive();
   LiveComment? _reply;
   bool _mirror = false;
+  LiveVideoView? _video;
   bool _ending = false;
   bool _pinning = false;
   bool _confirming = false;
@@ -156,13 +160,16 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
         LiveCommentError.muted => 'El chat está silenciado.',
         LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
         LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
-        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+        LiveCommentError.duplicate =>
+          'Ya enviaste este comentario en el último minuto.',
         LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
         LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
-        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+        LiveCommentError.duplicate =>
+          'Ya enviaste este comentario en el último minuto.',
         LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
         LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
-        LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+        LiveCommentError.duplicate =>
+          'Ya enviaste este comentario en el último minuto.',
         LiveCommentError.filtered => 'Revisa el contenido de tu comentario.',
         _ => 'No se pudo enviar el comentario.',
       });
@@ -170,22 +177,44 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
     return result.ok;
   }
 
-  Future<void> _moderate(LiveComment comment) async {
-    final action = await _sheet<String>([
-      ...liveCommentActions(
-        comment,
-        owner: true,
-        pinned:
-            ref.read(liveRoomProvider(widget.id)).pinnedComment?.id ==
-            comment.id,
-      ),
-      ('delete', 'Borrar', Icons.delete_outline),
-      if (!comment.isSeller) ...[
-        ('mute', 'Silenciar usuario', Icons.volume_off_outlined),
-        ('unmute', 'Quitar silencio', Icons.volume_up_outlined),
-        ('kick', 'Expulsar', Icons.person_remove_outlined),
-      ],
-    ]);
+  Future<void> _shareStore(LiveStoreDto store) async {
+    await ref.read(shareConfigProvider.future);
+    if (!mounted) return;
+    if (ref.read(shareLinkProvider((productId: null, sellerId: store.id))) ==
+        null) {
+      showSellerLiveError(
+        context,
+        'No se pudo obtener el enlace de tu tienda. Inténtalo de nuevo.',
+      );
+      return;
+    }
+    await showShareStoreSheet(
+      context,
+      ref,
+      sellerId: store.id,
+      storeName: store.storeName,
+      logoUrl: store.logoUrl,
+    );
+  }
+
+  Future<void> _moderate(LiveComment comment, {String? direct}) async {
+    final action =
+        direct ??
+        await _sheet<String>([
+          ...liveCommentActions(
+            comment,
+            owner: true,
+            pinned:
+                ref.read(liveRoomProvider(widget.id)).pinnedComment?.id ==
+                comment.id,
+          ),
+          ('delete', 'Borrar', Icons.delete_outline),
+          if (!comment.isSeller) ...[
+            ('mute', 'Silenciar usuario', Icons.volume_off_outlined),
+            ('unmute', 'Quitar silencio', Icons.volume_up_outlined),
+            ('kick', 'Expulsar', Icons.person_remove_outlined),
+          ],
+        ]);
     if (!mounted || action == null) return;
     if (action == 'reply') {
       setState(() => _reply = comment);
@@ -213,7 +242,12 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
           ? await _room.pinComment(action == 'pin' ? comment.id : null)
           : await _room.deleteComment(comment.id);
       if (mounted && !result.ok) {
-        showSellerLiveError(context, 'No se pudo moderar el comentario.');
+        showSellerLiveError(
+          context,
+          action == 'delete'
+              ? 'No se pudo borrar el comentario.'
+              : 'No se pudo cambiar el anclaje. Inténtalo de nuevo.',
+        );
       }
       return;
     }
@@ -358,6 +392,9 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = liveRoomProvider(widget.id);
+    if (_video?.liveId != widget.id || _video?.flipCamera != _mirror) {
+      _video = LiveVideoView(liveId: widget.id, flipCamera: _mirror);
+    }
     final state = ref.watch(provider);
     final publisher = ref.watch(livePublisherProvider(widget.id));
     if (!identical(_observedPublisher, publisher)) {
@@ -387,7 +424,7 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
           fit: StackFit.expand,
           children: [
             LiveKeepAwake(active: !state.ended && !state.kicked),
-            LiveVideoView(liveId: widget.id, flipCamera: _mirror),
+            RepaintBoundary(child: _video),
             const ColoredBox(color: AppColors.scrimLight),
             SafeArea(
               child: Padding(
@@ -667,7 +704,18 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                                       (id) => context.push<void>(
                                         '/store-profile/${Uri.encodeComponent(id)}',
                                       ),
+                                      liveId: widget.id,
                                     ),
+                                    pin: owner
+                                        ? (comment) => _moderate(
+                                            comment,
+                                            direct:
+                                                state.pinnedComment?.id ==
+                                                    comment.id
+                                                ? 'unpin'
+                                                : 'pin',
+                                          )
+                                        : null,
                                     moderate: (comment) {
                                       if (owner) unawaited(_moderate(comment));
                                     },
@@ -695,6 +743,25 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
                                     'Cambiar cámara',
                                     owner ? publisher.switchCamera : null,
                                   ),
+                                  if (owner)
+                                    LiveHostControl(
+                                      Icons.hd_outlined,
+                                      'Calidad de transmisión',
+                                      () => showModalBottomSheet<void>(
+                                        context: context,
+                                        useSafeArea: true,
+                                        showDragHandle: true,
+                                        builder: (_) => SafeArea(
+                                          child: LiveQualitySelector(publisher),
+                                        ),
+                                      ),
+                                    ),
+                                  if (owner && detail != null)
+                                    LiveHostControl(
+                                      Icons.share_outlined,
+                                      'Compartir tienda',
+                                      () => _shareStore(detail.store),
+                                    ),
                                   if (owner && publisher.canFilter)
                                     LiveHostFilterControl(publisher),
                                   LiveHostControl(

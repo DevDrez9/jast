@@ -154,6 +154,13 @@ abstract final class CatalogFixtures {
     return '';
   }
 
+  /// Negocios de la tienda demo (`businesses` de `GET /stores/:id`).
+  static const List<Json> businesses = [
+    {'id': 'biz_1', 'name': 'TechZone Celulares', 'color': 'blue', 'icon': 'phone', 'productsCount': 1},
+    {'id': 'biz_2', 'name': 'TechZone Audio', 'color': 'purple', 'icon': 'sparkles', 'productsCount': 2},
+  ];
+  static const Map<String, int> _businessOf = {'p1': 0, 'p3': 1, 'p5': 1};
+
   static final List<Json> stores = [
     _store('seller_1', 'TechZone Bolivia', 'https://images.unsplash.com/photo-1573804633927-bfcbcd909acd?w=100&h=100&fit=crop',
         'SANTA_CRUZ', 'Santa Cruz', verified: true, rating: 4.7, reviews: 124, products: 3, views: 3851, createdAt: ago(days: 420), categoryId: 'c1'),
@@ -267,6 +274,7 @@ abstract final class CatalogFixtures {
         'city': city,
         'status': status,
         'sellerId': sellerId,
+        if (_businessOf[id] != null) 'business': businesses[_businessOf[id]!],
         'subcategoryId': subcategoryId,
         'createdAt': publishedAt,
         'updatedAt': publishedAt,

@@ -73,6 +73,27 @@ class LiveBuyerOverlay extends ConsumerStatefulWidget {
 }
 
 class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay> {
+  LiveComments? _chat;
+  LiveComments _commentList(LiveRoomState room) {
+    final chat = _chat;
+    if (chat != null &&
+        identical(chat.comments, room.comments) &&
+        chat.pinned == room.pinnedComment &&
+        (chat.profile == null) == (widget.profile == null) &&
+        (chat.menu == null) == (widget.menu == null) &&
+        (chat.onStoreTap == null) == (widget.onStoreTap == null))
+      return chat;
+    return _chat = LiveComments(
+      room.comments,
+      pinned: room.pinnedComment,
+      profile: widget.profile == null ? null : (c) => widget.profile?.call(c),
+      menu: widget.menu == null ? null : (c) => widget.menu?.call(c),
+      onStoreTap: widget.onStoreTap == null
+          ? null
+          : () => widget.onStoreTap?.call(),
+    );
+  }
+
   bool get _canBuy =>
       !widget.room.isOwner && widget.room.detail?.isOwner != true;
 
@@ -302,28 +323,8 @@ class _LiveBuyerOverlayState extends ConsumerState<LiveBuyerOverlay> {
                                             width: width,
                                             height: box.maxHeight * .35,
                                             child: slide(
-                                              DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    begin: Alignment.topCenter,
-                                                    end: Alignment.bottomCenter,
-                                                    colors: [
-                                                      AppColors.liveBackdrop
-                                                          .withValues(alpha: 0),
-                                                      AppColors.liveGlass,
-                                                    ],
-                                                  ),
-                                                ),
-                                                child: RepaintBoundary(
-                                                  child: LiveComments(
-                                                    room.comments,
-                                                    pinned: room.pinnedComment,
-                                                    profile: widget.profile,
-                                                    menu: widget.menu,
-                                                    onStoreTap:
-                                                        widget.onStoreTap,
-                                                  ),
-                                                ),
+                                              RepaintBoundary(
+                                                child: _commentList(room),
                                               ),
                                             ),
                                           ),

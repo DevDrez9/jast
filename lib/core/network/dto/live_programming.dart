@@ -1,10 +1,12 @@
 import '../json_utils.dart';
 
 class FollowStatusDto {
-  const FollowStatusDto(this.isFollowing, this.followersCount);
+  const FollowStatusDto(this.isFollowing, this.followersCount, [this.notifyLives = true]);
+  final bool notifyLives;
+  FollowStatusDto withNotifications(bool enabled)=>FollowStatusDto(isFollowing,followersCount,enabled);
 
   factory FollowStatusDto.fromJson(Json json) =>
-      FollowStatusDto(asBool(json['isFollowing']), asIntOrNull(json['followersCount']));
+      FollowStatusDto(asBool(json['isFollowing']), asIntOrNull(json['followersCount']), json['notifyLives'] != false);
 
   final bool isFollowing;
   final int? followersCount;

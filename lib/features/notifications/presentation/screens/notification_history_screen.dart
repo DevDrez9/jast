@@ -162,8 +162,10 @@ class _NotificationHistoryScreenState extends ConsumerState<NotificationHistoryS
     ];
     final items = all.where((n) {
       if (!AppFeatures.paymentsEnabled && n.type == NotificationType.finance) return false;
+      final purchase = n.title == 'Compra realizada' &&
+          (n.link?.startsWith('/chat/') == true || n.link?.startsWith('/orders/') == true);
       if (!deliveryEnabled &&
-          (n.type == NotificationType.logistics || n.type == NotificationType.delivery)) return false;
+          ((n.type == NotificationType.logistics && !purchase) || n.type == NotificationType.delivery)) return false;
       if (n.link != null) {
         final uri = Uri.tryParse(appRouteForLink(n.link!));
         if (uri != null && sellerIdentityRedirect(uri, requiredForSeller: identityRequired) != null) return false;

@@ -79,10 +79,14 @@ class MyApp extends ConsumerWidget {
       ref.read(devicesProvider.notifier).registerThisDevice();
     });
     final restriction = ref.watch(accountRestrictionProvider);
+    final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Jast',
       theme: AppTheme.lightTheme,
-      routerConfig: ref.watch(routerProvider),
+      routerDelegate: router.routerDelegate,
+      routeInformationParser: router.routeInformationParser,
+      routeInformationProvider: router.routeInformationProvider,
+      backButtonDispatcher: ref.watch(appBackButtonDispatcherProvider),
       debugShowCheckedModeBanner: false,
       // Sin esto los tooltips y diálogos del sistema salían en inglés
       // («Back», «Open navigation menu»).

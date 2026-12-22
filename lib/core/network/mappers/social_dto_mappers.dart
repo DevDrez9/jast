@@ -202,7 +202,7 @@ extension SupportTicketEntityMapper on SupportTicketEntity {
       imageUrls: imageUrls,
       isGeneral: entityType == 'GENERAL',
       reportedEntityType: enumFromApiOrNull(
-        const [SupportEntityType.user, SupportEntityType.product, SupportEntityType.live],
+        const [SupportEntityType.user, SupportEntityType.product, SupportEntityType.live, SupportEntityType.video],
         entityType,
       ),
       topic: topic,

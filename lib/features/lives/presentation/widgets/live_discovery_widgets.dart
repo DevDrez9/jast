@@ -260,10 +260,14 @@ class _RecommendationCardState extends State<_RecommendationCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AppNetworkImage(url: widget.live.coverUrl ?? widget.live.store.bannerUrl,
-              width: 204, height: 80),
+            Expanded(
+              child: AppNetworkImage(
+                url: widget.live.coverUrl ?? widget.live.store.bannerUrl,
+                width: 204,
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              padding: const EdgeInsets.all(AppSpacing.sm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -363,8 +367,12 @@ class _LiveAvatarRingState extends State<_LiveAvatarRing>
   );
 }
 
+/// Con [filterName], solo la franja «en vivo» de la tienda. Sin él, sus
+/// próximos lives y horarios («Acerca de»).
 class StoreLiveSections extends ConsumerStatefulWidget {
-  const StoreLiveSections({super.key, required this.sellerId});
+  const StoreLiveSections({super.key, required this.sellerId, this.filterName, this.onUpcoming});
+  final String? filterName;
+  final VoidCallback? onUpcoming;
   final String sellerId;
 
   @override
@@ -372,8 +380,6 @@ class StoreLiveSections extends ConsumerStatefulWidget {
 }
 
 class _StoreLiveSectionsState extends ConsumerState<StoreLiveSections> {
-  final _upcomingKey = GlobalKey();
-
   @override
   Widget build(BuildContext context) {
     final lives = storeLiveNowProvider(widget.sellerId);
@@ -385,71 +391,52 @@ class _StoreLiveSectionsState extends ConsumerState<StoreLiveSections> {
     final next = upcomingState.value
         ?.where((live) => live.scheduledAt?.isAfter(now) == true).firstOrNull
         ?.scheduledAt;
+    final filterName = widget.filterName;
+    if (filterName != null) {
+      // Si falla la consulta, la tienda sigue siendo útil sin esta franja.
+      final state = ref.watch(lives);
+      if (!state.hasValue) return const SizedBox.shrink();
+      final active = state.value?.firstOrNull;
+      return ColoredBox(
+        color: AppColors.primaryLight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin, vertical: AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                children: [
+                  if (active == null)
+                    Text('No está en vivo ahora', style: theme.bodySmall?.copyWith(color: AppColors.primaryDark))
+                  else
+                    TextButton.icon(
+                      onPressed: () => context.push('/lives/${active.id}'),
+                      icon: const Icon(Icons.sensors),
+                      label: const Text('En vivo ahora'),
+                    ),
+                  if (filterName.isNotEmpty) Text(filterName, style: theme.labelMedium),
+                ],
+              ),
+              if (active == null && next != null)
+                TextButton(
+                  onPressed: widget.onUpcoming,
+                  child: Text('Próximo live: ${formatDateTime(next.toUtc().subtract(const Duration(hours: 4)))}'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ref.watch(lives).when(
-          loading: () => const Center(child: liveRowsSkeleton),
-          error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(lives)),
-          data: (items) {
-            final active = items.firstOrNull;
-            if (active == null) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.margin, AppSpacing.md, AppSpacing.margin, 0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'No está en vivo ahora',
-                      style: theme.bodySmall?.copyWith(color: AppColors.textTertiary),
-                    ),
-                    if (next != null)
-                      TextButton(
-                        onPressed: () {
-                          final target = _upcomingKey.currentContext;
-                          if (target != null) {
-                            unawaited(Scrollable.ensureVisible(
-                              target,
-                              duration: AppMotion.of(context, AppMotion.base),
-                              curve: AppMotion.easeOut,
-                            ));
-                          }
-                        },
-                        child: Text('Próximo live: ${formatDateTime(next.toUtc().subtract(const Duration(hours: 4)))}'),
-                      ),
-                  ],
-                ),
-              );
-            }
-            return Card(
-              color: AppColors.primaryLight,
-              margin: const EdgeInsets.all(AppSpacing.margin),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.margin),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('En vivo ahora', style: theme.labelLarge?.copyWith(color: AppColors.primaryDark)),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(active.title, style: theme.titleMedium),
-                    _LiveAudience(active),
-                    const SizedBox(height: AppSpacing.sm),
-                    FilledButton(
-                      onPressed: () => context.push('/lives/${active.id}'),
-                      child: const Text('Entrar al live'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
         upcomingState.when(
           loading: () => const Center(child: liveRowsSkeleton),
           error: (error, _) => ErrorState.fromError(error, onRetry: () => ref.invalidate(upcoming)),
-          data: (items) => LiveRows(key: _upcomingKey, title: 'Próximos lives', lives: items),
+          data: (items) => LiveRows(title: 'Próximos lives', lives: items),
         ),
         ref.watch(schedules).when(
           loading: () => const Center(child: liveRowsSkeleton),

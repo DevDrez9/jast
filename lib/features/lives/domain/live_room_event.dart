@@ -113,6 +113,7 @@ sealed class LiveRoomEvent {
       'activity.batch' when !viewer => LiveActivityBatch.fromJson(json),
       'comment.new' => LiveCommentAdded(_comment(json)),
       'comment.deleted' => LiveCommentDeleted(asString(json['id'])),
+      'comment.unpinned' => const LiveCommentPinned(null),
       'comment.pinned' => LiveCommentPinned(
         json['comment'] is Map ? _comment(asJson(json['comment'])) : null,
       ),

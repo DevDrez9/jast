@@ -8,6 +8,11 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../../domain/live_room_event.dart';
 import 'live_glass.dart';
 
+const liveCommentShadows = [
+  Shadow(color: AppColors.liveBackdrop, blurRadius: 3, offset: Offset(0, 1)),
+  Shadow(color: AppColors.liveBackdrop, blurRadius: 5),
+];
+
 Color liveCommentNameColor(String userId) {
   final sum = userId.codeUnits.fold<int>(0, (sum, unit) => sum + unit);
   return AppColors.liveCommentNames[sum % AppColors.liveCommentNames.length];
@@ -114,24 +119,12 @@ class _LiveCommentsState extends State<LiveComments> {
                     }
                     return false;
                   },
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (bounds) => LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        AppColors.textInverse.withValues(alpha: 0),
-                        AppColors.textInverse,
-                      ],
-                      stops: [0, .12],
-                    ).createShader(bounds),
-                    child: ListView.builder(
-                      controller: _scroll,
-                      reverse: true,
-                      padding: EdgeInsets.zero,
-                      itemCount: comments.length,
-                      itemBuilder: (_, index) => _comment(comments[index]),
-                    ),
+                  child: ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: comments.length,
+                    itemBuilder: (_, index) => _comment(comments[index]),
                   ),
                 ),
               if (_unread > 0)
@@ -158,48 +151,51 @@ class _LiveCommentsState extends State<LiveComments> {
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-            child: LiveGlass(
-              radius: AppRadius.lg,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (pinned)
-                      const Icon(Icons.push_pin_outlined, size: 14)
-                    else
-                      LiveAvatar(
-                        url: comment.avatarUrl,
-                        name: comment.name,
-                        size: 23,
-                      ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Flexible(
-                      child: QuotedLiveText(
-                        comment,
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '${comment.name}  ',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: comment.isSeller
-                                      ? null
-                                      : liveCommentNameColor(comment.userId),
-                                ),
-                              ),
-                              TextSpan(text: comment.text),
-                            ],
-                          ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (pinned)
+                    const Icon(Icons.push_pin_outlined, size: 14)
+                  else
+                    LiveAvatar(
+                      url: comment.avatarUrl,
+                      name: comment.name,
+                      size: 23,
+                    ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: QuotedLiveText(
+                      comment,
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${comment.name}  ',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    shadows: liveCommentShadows,
+                                    color: comment.isSeller
+                                        ? AppColors.textInverse
+                                        : liveCommentNameColor(comment.userId),
+                                  ),
+                            ),
+                            TextSpan(text: comment.text),
+                          ],
+                        ),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppColors.textInverse,
+                          shadows: liveCommentShadows,
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -224,8 +220,8 @@ class QuotedLiveText extends StatelessWidget {
           '↪ ${reply.name}: ${reply.text}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 11,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            shadows: liveCommentShadows,
             color: AppColors.textInverseMuted,
           ),
         ),
@@ -297,6 +293,7 @@ class LiveChatInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LiveGlass(
+    blur: false,
     radius: reply == null ? AppRadius.full : AppRadius.lg,
     child: Column(
       mainAxisSize: MainAxisSize.min,

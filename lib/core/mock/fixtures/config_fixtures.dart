@@ -12,4 +12,5 @@ const appConfigFixture = {
   ],
   'qrTtlMinutes': {'checkout': 5, 'coins': 10, 'featured': 10, 'subscription': 10},
   'giftPayoutMinBs': 1000,
+  'supportWhatsapp': null,
 };

@@ -12,7 +12,7 @@ import 'live_glass.dart';
 import 'live_like_icon.dart';
 
 String liveCount(int count) => count < 10000
-    ? NumberFormat('#,##0', 'en').format(count)
+    ? NumberFormat('#,##0', 'es_BO').format(count)
     : '${NumberFormat('0.#', 'es_BO').format(count / 1000)} mil';
 
 class LiveViewerCount extends StatelessWidget {

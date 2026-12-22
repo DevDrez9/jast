@@ -9,8 +9,10 @@ import '../domain/live_room_client.dart';
 import '../domain/live_room_event.dart';
 
 class MockLiveRoom implements LiveRoomClient {
-  MockLiveRoom(this.live, {required this.isOwner})
-    : _random = Random(
+  MockLiveRoom(this.live, {
+    required this.isOwner,
+    required this.commentIdentity,
+  }) : _random = Random(
         live.id.codeUnits.fold<int>(
           0,
           (seed, unit) => (seed * 31 + unit) & 0x7fffffff,
@@ -21,6 +23,7 @@ class MockLiveRoom implements LiveRoomClient {
 
   final LiveDetailDto live;
   final bool isOwner;
+  final ({String name, String? avatarUrl}) Function() commentIdentity;
   final Random _random;
   final _events = StreamController<LiveRoomEvent>.broadcast();
   final _clock = Stopwatch()..start();
@@ -121,15 +124,17 @@ class MockLiveRoom implements LiveRoomClient {
     String name,
     String text, {
     String? replyTo,
+    String? avatarUrl,
   }) {
     final parent = _comments[replyTo];
     final id = '${live.id}-comentario-${++_sequence}';
+    final isSeller = userId == 'user_1' && isOwner;
     final comment = (
       id: id,
       userId: userId,
       name: name,
-      avatarUrl: null,
-      sellerId: null,
+      avatarUrl: avatarUrl,
+      sellerId: isSeller ? live.store.id : null,
       replyTo: parent == null
           ? null
           : (
@@ -138,7 +143,7 @@ class MockLiveRoom implements LiveRoomClient {
               name: parent.name,
               text: parent.text,
             ),
-      isSeller: userId == 'user_1' && isOwner,
+      isSeller: isSeller,
       text: text,
       at: DateTime.now(),
     );
@@ -165,7 +170,16 @@ class MockLiveRoom implements LiveRoomClient {
       return (ok: false, id: null, error: LiveCommentError.rateLimited);
     }
     _lastComment = now;
-    return _ok(_addComment('user_1', 'Tú', text, replyTo: replyTo));
+    final identity = commentIdentity();
+    return _ok(
+      _addComment(
+        'user_1',
+        identity.name,
+        text,
+        replyTo: replyTo,
+        avatarUrl: identity.avatarUrl,
+      ),
+    );
   }
 
   @override

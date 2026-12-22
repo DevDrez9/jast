@@ -1,0 +1,357 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:jota_store/core/error/app_exception.dart';
+import 'package:jota_store/features/videos/application/video_feedback.dart';
+import 'package:jota_store/features/videos/application/video_uploader.dart';
+import 'package:jota_store/features/videos/data/video_models.dart';
+import 'package:jota_store/features/videos/data/videos_repository.dart';
+
+const _video = {
+  'id': 'video-1',
+  'caption': 'Nuevos bolsos',
+  'videoUrl': 'https://example.test/media/v/video-1.mp4',
+  'posterUrl': 'https://example.test/media/v/video-1.jpg',
+  'width': 720,
+  'height': 1280,
+  'durationMs': 12450,
+  'publishedAt': '2026-12-21T12:00:00Z',
+  'expiresAt': '2026-12-28T12:00:00Z',
+  'viewCount': 125,
+  'likesCount': 17,
+  'sharesCount': 3,
+  'liked': true,
+  'isOwner': false,
+  'status': 'READY',
+  'seller': {
+    'id': 'seller-1',
+    'userId': 'user-1',
+    'storeName': 'Tejidos Illimani',
+    'logoUrl': null,
+    'isVerified': true,
+    'isFollowing': true,
+  },
+  'business': {
+    'id': 'business-1',
+    'name': 'Accesorios',
+    'color': 'teal',
+    'icon': 'bag',
+    'logoUrl': null,
+  },
+  'product': {
+    'id': 'product-1',
+    'title': 'Bolso de lona',
+    'price': 87.50,
+    'imageUrl': 'https://example.test/product.jpg',
+  },
+};
+
+Map<String, dynamic> _pending(String id, String status) => {
+  'id': id,
+  'status': status,
+  'seller': _video['seller'],
+};
+
+void main() {
+  test('parsea la página pública con las referencias y métricas del video', () {
+    final page = VideoPage.fromJson({
+      'items': [_video],
+      'nextCursor': 'video-1',
+    }, StoreVideo.fromJson);
+    expect(page.nextCursor, 'video-1');
+    final video = page.items.single;
+    expect(video.id, 'video-1');
+    expect(video.caption, 'Nuevos bolsos');
+    expect(video.videoUrl, _video['videoUrl']);
+    expect(video.posterUrl, _video['posterUrl']);
+    expect((video.width, video.height, video.durationMs), (720, 1280, 12450));
+    expect(video.publishedAt?.toUtc(), DateTime.utc(2026, 12, 21, 12));
+    expect(video.expiresAt?.toUtc(), DateTime.utc(2026, 12, 28, 12));
+    expect(
+      (video.viewCount, video.likesCount, video.sharesCount),
+      (125, 17, 3),
+    );
+    expect(
+      (video.liked, video.isOwner, video.status),
+      (true, false, VideoStatus.ready),
+    );
+    expect(video.seller.userId, 'user-1');
+    expect(video.seller.isFollowing, isTrue);
+    expect(video.business?.color, 'teal');
+    expect(video.business?.icon, 'bag');
+    expect(video.product?.price, 87.50);
+    expect(video.product?.imageUrl, 'https://example.test/product.jpg');
+  });
+
+  test('parsea reservas y fallos de la página privada con campos nulos', () {
+    final page = VideoPage.fromJson({
+      'items': [
+        _pending('uploading', 'UPLOADING'),
+        {..._pending('failed', 'FAILED'), 'failReason': 'INVALID'},
+      ],
+      'nextCursor': null,
+    }, PrivateVideo.fromJson);
+    final video = page.items.first;
+    expect(page.nextCursor, isNull);
+    expect(video.status, VideoStatus.uploading);
+    expect([
+      video.videoUrl,
+      video.posterUrl,
+      video.expiresAt,
+      video.product,
+      video.business,
+      video.width,
+      video.height,
+      video.durationMs,
+      video.failReason,
+    ], everyElement(isNull));
+    expect(page.items.last.failReason, VideoFailReason.invalid);
+  });
+
+  test('traduce los cuatro motivos privados', () {
+    const expected = {
+      'TOO_LONG': 'Dura más de 30 s',
+      'TOO_BIG': 'Pesa demasiado',
+      'INVALID': 'Formato no válido',
+      'PROCESSING_ERROR': 'No se pudo procesar',
+    };
+    for (final entry in expected.entries) {
+      expect(VideoFailReason.fromJson(entry.key)?.label, entry.value);
+    }
+    expect(VideoFailReason.fromJson(null), isNull);
+  });
+
+  test('parsea un ticket de subida con sus límites y vencimiento', () {
+    final ticket = VideoUploadTicket.fromJson({
+      'videoId': 'video-1',
+      'uploadUrl': 'https://example.test/videos-api/v1/uploads/video-1',
+      'token': 'ticket-token',
+      'maxBytes': 314572800,
+      'maxDurationSec': 30,
+      'expiresAt': '2026-12-21T04:00:00Z',
+    });
+    expect(ticket.videoId, 'video-1');
+    expect(ticket.uploadUrl, endsWith('/videos-api/v1/uploads/video-1'));
+    expect(ticket.token, 'ticket-token');
+    expect(ticket.maxBytes, 314572800);
+    expect(ticket.maxDurationSec, 30);
+    expect(ticket.expiresAt, DateTime.utc(2026, 12, 21, 4));
+  });
+
+  test(
+    'redondea los días restantes y limita el resultado a cero al vencer',
+    () {
+      final now = DateTime.utc(2026, 12, 21, 12);
+      expect(videoDaysRemaining(null, now), isNull);
+      expect(videoDaysRemaining(now.subtract(const Duration(days: 1)), now), 0);
+      expect(videoDaysRemaining(now, now), 0);
+      expect(videoDaysRemaining(now.add(const Duration(seconds: 1)), now), 1);
+      expect(
+        videoDaysRemaining(now.add(const Duration(days: 2, seconds: 1)), now),
+        3,
+      );
+      expect(videoDaysRemaining(now.add(const Duration(days: 3)), now), 3);
+    },
+  );
+
+  test('el cupo cuenta publicaciones vigentes y videos pendientes', () {
+    final now = DateTime.utc(2026, 12, 21, 12);
+    expect(PrivateVideo.fromJson(_video).countsTowardLimit(now), isTrue);
+    expect(
+      PrivateVideo.fromJson(
+        _video,
+      ).countsTowardLimit(DateTime.utc(2026, 12, 28, 12)),
+      isFalse,
+    );
+    expect(
+      PrivateVideo.fromJson(_pending('a', 'UPLOADING')).countsTowardLimit(now),
+      isTrue,
+    );
+    expect(
+      PrivateVideo.fromJson(_pending('b', 'PROCESSING')).countsTowardLimit(now),
+      isTrue,
+    );
+    expect(
+      PrivateVideo.fromJson(_pending('c', 'FAILED')).countsTowardLimit(now),
+      isFalse,
+    );
+  });
+
+  test('mapea VIDEO_LIMIT, 429 y 503 al texto mostrado en la app', () {
+    expect(
+      videoErrorMessage(
+        ServerException(
+          'Error',
+          statusCode: 409,
+          errorDetails: {'code': 'VIDEO_LIMIT'},
+        ),
+      ),
+      'Ya tienes diez videos activos. Borra uno para subir otro.',
+    );
+    expect(
+      videoErrorMessage(ServerException('Otro conflicto', statusCode: 409)),
+      'Otro conflicto',
+    );
+    expect(
+      videoErrorMessage(ThrottlingException('Error')),
+      'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
+    );
+    expect(
+      videoErrorMessage(ServerException('Error', statusCode: 503)),
+      'Los videos no están disponibles ahora.',
+    );
+  });
+
+  test(
+    'rechaza videos largos antes de reservar y libera un ticket sin subir si excede el tamaño',
+    () async {
+      final repository = _Repository(maxBytes: 2);
+      final dio = Dio();
+      addTearDown(() => dio.close(force: true));
+      final uploader = VideoUploader(repository, dio);
+      final file = XFile.fromData(
+        Uint8List.fromList([1, 2, 3]),
+        mimeType: 'video/mp4',
+      );
+      await expectLater(
+        uploader.send(
+          (file: file, bytes: 3, duration: const Duration(milliseconds: 30501)),
+          cancelToken: CancelToken(),
+          onProgress: (_) => fail('No debe subir bytes'),
+        ),
+        throwsA(
+          isA<ValidationException>().having(
+            (error) => error.message,
+            'mensaje',
+            'El video debe durar 30 segundos o menos',
+          ),
+        ),
+      );
+      expect(repository.reservations, 0);
+      await expectLater(
+        uploader.send(
+          (file: file, bytes: 3, duration: const Duration(seconds: 30)),
+          cancelToken: CancelToken(),
+          onProgress: (_) => fail('No debe subir bytes'),
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(repository.reservations, 1);
+      expect(repository.deleted, ['upload-1']);
+    },
+  );
+
+  test(
+    'envía un PUT crudo con el token y MIME del archivo e informa progreso',
+    () async {
+      final adapter = _UploadAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(() => dio.close(force: true));
+      final repository = _Repository(maxBytes: 3);
+      final uploader = VideoUploader(repository, dio);
+      final file = XFile.fromData(
+        Uint8List.fromList([1, 2, 3]),
+        mimeType: 'video/quicktime',
+      );
+      final progress = <double>[];
+      await uploader.send(
+        (file: file, bytes: 3, duration: const Duration(seconds: 30)),
+        caption: '  Nuevo  ',
+        productId: 'product-1',
+        businessId: 'business-1',
+        cancelToken: CancelToken(),
+        onProgress: progress.add,
+      );
+      expect(repository.metadata, ('Nuevo', 'product-1', 'business-1'));
+      expect(adapter.options.method, 'PUT');
+      expect(adapter.options.uri.path, '/videos-api/v1/uploads/upload-1');
+      expect(adapter.options.headers['Authorization'], 'Bearer upload-token');
+      expect(adapter.options.contentType, 'video/quicktime');
+      expect(adapter.body, [1, 2, 3]);
+      expect(progress.last, 1);
+    },
+  );
+
+  testWidgets(
+    'sondea todas las páginas hasta encontrar el resultado final del ticket',
+    (tester) async {
+      final repository = _Repository(maxBytes: 3);
+      final dio = Dio();
+      addTearDown(() => dio.close(force: true));
+      final result = VideoUploader(
+        repository,
+        dio,
+      ).waitForResult('upload-1', CancelToken());
+      await tester.pump(const Duration(seconds: 4));
+      expect(repository.cursors, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      expect(repository.cursors, [null, 'first']);
+      expect((await result)?.status, VideoStatus.failed);
+    },
+  );
+}
+
+class _Repository extends VideosRepository {
+  _Repository({required this.maxBytes});
+
+  final int maxBytes;
+  final deleted = <String>[];
+  final cursors = <String?>[];
+  int reservations = 0;
+  (String?, String?, String?)? metadata;
+
+  @override
+  Future<void> delete(String id) async => deleted.add(id);
+
+  @override
+  Future<VideoPage<PrivateVideo>> mine({String? cursor}) async {
+    cursors.add(cursor);
+    return cursor == null
+        ? VideoPage(
+            items: [PrivateVideo.fromJson(_pending('first', 'UPLOADING'))],
+            nextCursor: 'first',
+          )
+        : VideoPage(
+            items: [PrivateVideo.fromJson(_pending('upload-1', 'FAILED'))],
+          );
+  }
+
+  @override
+  Future<VideoUploadTicket> reserve({
+    String? caption,
+    String? productId,
+    String? businessId,
+  }) async {
+    reservations++;
+    metadata = (caption, productId, businessId);
+    return VideoUploadTicket(
+      videoId: 'upload-1',
+      uploadUrl: 'https://example.test/videos-api/v1/uploads/upload-1',
+      token: 'upload-token',
+      maxBytes: maxBytes,
+      maxDurationSec: 30,
+      expiresAt: DateTime.utc(2026, 12, 21),
+    );
+  }
+}
+
+class _UploadAdapter implements HttpClientAdapter {
+  late RequestOptions options;
+  late List<int> body;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    this.options = options;
+    body = await requestStream!.expand((bytes) => bytes).toList();
+    return ResponseBody.fromString('{"status":"PROCESSING"}', 202);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}

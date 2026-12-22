@@ -12,6 +12,17 @@ import 'package:jota_store/features/lives/presentation/widgets/live_glass.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_like_icon.dart';
 
 void main() {
+  testWidgets('el emisor limita las partículas incluso con ráfagas grandes', (
+    tester,
+  ) async {
+    Widget app(int likes) => MaterialApp(
+      home: LiveEffects(gift: null, consume: (_) {}, likes: likes),
+    );
+    await tester.pumpWidget(app(0));
+    await tester.pumpWidget(app(1000));
+    expect(find.byType(LiveLikeFlower), findsNWidgets(10));
+    await tester.pumpAndSettle();
+  });
   testWidgets('diez eventos en 100 ms producen una actualización', (
     tester,
   ) async {

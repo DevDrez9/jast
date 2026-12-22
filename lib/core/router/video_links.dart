@@ -1,0 +1,14 @@
+String videoLocation(String id) => '/videos/${Uri.encodeComponent(id)}';
+
+String? videoDeepLinkLocation(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length != 2 || segments.first != 'v' || segments.last.isEmpty) {
+    return null;
+  }
+  if (uri.hasScheme &&
+      uri.scheme != 'https' &&
+      !(uri.scheme == 'jast' && uri.host == 'open')) {
+    return null;
+  }
+  return videoLocation(segments.last);
+}

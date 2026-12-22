@@ -7,6 +7,7 @@ class Review {
   final String sellerId;
   final String authorId;
   final String authorName;
+  final String? authorAvatarUrl;
   final int rating;
   final String comment;
   final DateTime createdAt;
@@ -20,6 +21,7 @@ class Review {
     required this.sellerId,
     required this.authorId,
     required this.authorName,
+    this.authorAvatarUrl,
     required this.rating,
     required this.comment,
     required this.createdAt,
@@ -35,6 +37,7 @@ class Review {
       sellerId: sellerId,
       authorId: authorId,
       authorName: authorName,
+      authorAvatarUrl: authorAvatarUrl,
       rating: rating ?? this.rating,
       comment: comment ?? this.comment,
       createdAt: createdAt,

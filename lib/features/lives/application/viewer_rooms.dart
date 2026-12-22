@@ -18,13 +18,27 @@ abstract interface class ViewerTransport {
 
 // A slot remains occupied until native disconnect/dispose has completed.
 class ViewerRooms {
-  ViewerRooms(this.create);
+  ViewerRooms(
+    this.create, {
+    this.connectTimeout = const Duration(seconds: 15),
+    this.closeTimeout = const Duration(seconds: 5),
+  });
+  final Duration connectTimeout, closeTimeout;
   final ViewerTransport Function() create;
   int _used = 0;
   final _waiting = <ViewerSession>[];
+  final _closingVisible = <Future<void>>{};
 
-  ViewerSession open(MediaTokenDto media, {required bool visible}) {
-    final session = ViewerSession._(this, media, visible);
+  Future<void> waitForVisibleClosures() async {
+    await Future.wait(_closingVisible);
+  }
+
+  ViewerSession open(
+    MediaTokenDto media, {
+    required bool visible,
+    VoidCallback? onFailure,
+  }) {
+    final session = ViewerSession._(this, media, visible, onFailure);
     _waiting.add(session);
     _drain();
     return session;
@@ -39,7 +53,8 @@ class ViewerRooms {
 }
 
 class ViewerSession {
-  ViewerSession._(this._pool, this.media, this._visible);
+  ViewerSession._(this._pool, this.media, this._visible, this.onFailure);
+  final VoidCallback? onFailure;
   final ViewerRooms _pool;
   final MediaTokenDto media;
   final track = ValueNotifier<VideoTrack?>(null);
@@ -52,16 +67,21 @@ class ViewerSession {
   Future<void> _connect() async {
     try {
       final transport = _transport = _pool.create();
-      await transport.connect(media, (value) {
-        if (!_closed && _visible) track.value = value;
-      });
+      await transport
+          .connect(media, (value) {
+            if (!_closed && !failed && _visible) track.value = value;
+          })
+          .timeout(_pool.connectTimeout);
       if (_closed) return;
       _connected = true;
       if (_visible) transport.subscribe();
     } catch (_) {
       if (!_closed) {
         failed = true;
-        await _release();
+        _startRelease();
+        scheduleMicrotask(() {
+          if (!_closed) onFailure?.call();
+        });
       }
     }
   }
@@ -76,12 +96,25 @@ class ViewerSession {
     if (_closed) return;
     _closed = true;
     track.dispose();
-    if (!_pool._waiting.remove(this) && !failed) unawaited(_release());
+    if (_pool._waiting.remove(this) || failed) return;
+    _startRelease();
+  }
+
+  void _startRelease() {
+    final closing = _release();
+    if (_visible) {
+      _pool._closingVisible.add(closing);
+      unawaited(
+        closing.whenComplete(() {
+          _pool._closingVisible.remove(closing);
+        }),
+      );
+    }
   }
 
   Future<void> _release() async {
     try {
-      await _transport?.close();
+      await _transport?.close().timeout(_pool.closeTimeout);
     } catch (_) {
       // The native room may already be disconnected.
     } finally {
@@ -93,7 +126,9 @@ class ViewerSession {
 
 class _LiveKitViewer implements ViewerTransport {
   Future<void> _restoreMediaAudio() async {
-    if (_released || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (_released ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
     // LiveKit puede activar el modo de comunicación al iniciar el audio.
@@ -175,10 +210,10 @@ class _LiveKitViewer implements ViewerTransport {
     if (!_started) return;
     _room.removeListener(_sync);
     try {
-      await _events?.dispose();
-      await _room.disconnect();
+      await _events?.dispose().timeout(const Duration(seconds: 1));
+      await _room.disconnect().timeout(const Duration(seconds: 2));
     } finally {
-      await _room.dispose();
+      await _room.dispose().timeout(const Duration(seconds: 2));
     }
   }
 }

@@ -18,7 +18,7 @@ import '../models/catalog_models.dart';
 
 final homeFeaturedApiItemsProvider =
     Provider<List<({Product product, bool sponsored})>>((ref) {
-  final items = ref.watch(homeFeaturedProductsProvider).asData?.value ?? [];
+  final items = ref.watch(homeFeaturedProductsProvider).value ?? [];
   return [
     for (final item in items)
       if (!item.isStore && item.sponsored)
@@ -52,7 +52,7 @@ class HomeFeaturedProducts extends ConsumerWidget {
             child: Text('Destacados y más vistos', style: textTheme.headlineSmall),
           ),
           SizedBox(
-            height: 214,
+            height: 120 + 120 * MediaQuery.textScalerOf(context).scale(1),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
@@ -128,6 +128,7 @@ class _MiniCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text('${product.viewCount} vistas', maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.bodySmall),
                   Text(product.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: textTheme.bodySmall),
                   const SizedBox(height: 2),
                   Text(formatBs(product.finalPrice), style: AppTypography.priceSm.copyWith(color: AppColors.textPrimary)),

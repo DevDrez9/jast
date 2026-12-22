@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/primary_button.dart';
+import '../widgets/store_banner.dart';
 
 class StoreBannerCropScreen extends StatefulWidget {
   const StoreBannerCropScreen({
@@ -42,7 +43,7 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
       final boundary = _crop.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: widget.profilePhoto
           ? 512 / boundary.size.width
-          : boundary.size.width <= 500 ? 3 : 1);
+          : 1080 / boundary.size.width);
       try {
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
         if (mounted) Navigator.of(context).pop(png?.buffer.asUint8List());
@@ -71,7 +72,7 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
               child: Center(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final aspect = widget.profilePhoto ? 1 : 3;
+                    final aspect = widget.profilePhoto ? 1.0 : storeBannerAspectRatio;
                     final height = math.min(constraints.maxWidth / aspect, constraints.maxHeight).floorToDouble();
                     final width = height * aspect;
                     final ratio = widget.imageRatio;

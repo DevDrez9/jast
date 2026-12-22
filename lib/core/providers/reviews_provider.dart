@@ -1,17 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../../features/catalog/presentation/models/catalog_mock_data.dart';
+import '../../features/chat/domain/models/chat_session_model.dart';
 import '../../features/reviews/domain/review_model.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
 import '../config/app_env.dart';
 import '../constants/app_enums.dart';
+import '../error/app_exception.dart';
 import '../mock/mock_seeds.dart';
 import '../network/api/reviews_api.dart';
 import '../network/api_call.dart';
 import '../network/dto/dto.dart';
 import '../network/mappers/social_dto_mappers.dart';
 import 'catalog_provider.dart';
+import 'chat_provider.dart';
 import 'orders_provider.dart';
 
 /// Reseñas. Demo: semillas en memoria. API:
@@ -38,16 +41,18 @@ class ReviewsNotifier extends StateNotifier<List<Review>> {
     final byId = {for (final r in state) r.id: r};
     for (final r in incoming) {
       final old = byId[r.id];
+      final isPublic = _placeholder(r.orderId);
       byId[r.id] = old == null
           ? r
           : Review(
               id: r.id,
-              orderId: _placeholder(r.orderId) ? old.orderId : r.orderId,
+              orderId: isPublic ? old.orderId : r.orderId,
               productId: r.productId.isNotEmpty ? r.productId : old.productId,
               productTitle: r.productTitle.isNotEmpty ? r.productTitle : old.productTitle,
               sellerId: r.sellerId.isNotEmpty ? r.sellerId : old.sellerId,
               authorId: r.authorId.isNotEmpty ? r.authorId : old.authorId,
               authorName: r.authorName.isNotEmpty ? r.authorName : old.authorName,
+              authorAvatarUrl: isPublic ? r.authorAvatarUrl : old.authorAvatarUrl,
               rating: r.rating,
               comment: r.comment,
               createdAt: r.createdAt,
@@ -65,6 +70,7 @@ class ReviewsNotifier extends StateNotifier<List<Review>> {
         sellerId: sellerId,
         authorId: '',
         authorName: r.buyer.user.displayName,
+        authorAvatarUrl: r.buyer.user.profilePictureUrl,
         rating: r.rating,
         comment: r.comment ?? '',
         createdAt: r.createdAt,
@@ -127,6 +133,61 @@ class ReviewsNotifier extends StateNotifier<List<Review>> {
         ? [for (final r in state) r.orderId == review.orderId ? review : r]
         : [review, ...state];
     return null;
+  }
+
+  Future<String> createChatReview(String chatId, int rating, String comment) async {
+    final text = comment.trim();
+    if (AppEnv.useApi) {
+      try {
+        final review = await _api.createChatReview(
+          chatId,
+          CreateReviewDto(rating: rating, comment: text.isEmpty ? null : text),
+        );
+        if (mounted) {
+          _ref.invalidate(chatSessionDetailProvider(chatId));
+          _ref.invalidate(storeReviewPageProvider);
+          _ref.invalidate(myReviewsLoaderProvider);
+        }
+        return review.id;
+      } on AppException catch (error) {
+        if (mounted && (error.statusCode == 400 || error.statusCode == 409)) {
+          _ref.invalidate(chatSessionDetailProvider(chatId));
+        }
+        rethrow;
+      }
+    }
+
+    final chats = _ref.read(chatSessionsProvider.notifier);
+    final chat = chats.byId(chatId);
+    if (chat == null || chat.myRole != ChatRole.buyer) {
+      throw ValidationException('Solo el comprador puede calificar esta compra');
+    }
+    if (chat.reviewId != null) {
+      throw ServerException('Ya calificaste esta compra', statusCode: 409);
+    }
+    if (!chat.canReview) {
+      throw ValidationException('Todavía no puedes calificar esta compra');
+    }
+    if (rating < 1 || rating > 5 || text.runes.length > 500) {
+      throw ValidationException('Elige de 1 a 5 estrellas y escribe hasta 500 caracteres');
+    }
+    final auth = _ref.read(authProvider);
+    final review = Review(
+      id: 'review-$chatId',
+      orderId: '',
+      productId: chat.productId ?? '',
+      productTitle: chat.productTitle,
+      sellerId: chat.counterpartId,
+      authorId: currentBuyerKey,
+      authorName: auth is AuthAuthenticated ? auth.name : 'Comprador',
+      rating: rating,
+      comment: text,
+      createdAt: DateTime.now(),
+    );
+    chats.recordMockReview(chatId, review.id);
+    _ref.invalidate(chatSessionDetailProvider(chatId));
+    _merge([review]);
+    return review.id;
   }
 
   /// DELETE /reviews/mine/:id (el comprador ya no podrá volver a reseñar
@@ -225,4 +286,10 @@ final productRatingProvider = Provider.family<(double, int), String>((ref, produ
   if (list.isEmpty) return (0, 0);
   final avg = list.fold<int>(0, (s, r) => s + r.rating) / list.length;
   return (avg, list.length);
+});
+
+final storeReviewPageProvider=FutureProvider.autoDispose.family<({List<Review> items,bool more}),({String id,int page})>((ref,key)async{
+ final notifier=ref.watch(reviewsProvider.notifier);
+ final result=await notifier._api.getSellerReviews(key.id,page:key.page,limit:20);
+ return (items:[for(final r in result.items)notifier._public(r,sellerId:key.id)],more:result.items.isNotEmpty && key.page*20<result.totalReviews);
 });

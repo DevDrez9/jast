@@ -7,14 +7,18 @@ import 'package:jota_store/core/config/app_features.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
+import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/mock/fixtures/live_programming_fixtures.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
 import 'package:jota_store/core/providers/chat_provider.dart';
 import 'package:jota_store/features/catalog/presentation/screens/public_store_profile_screen.dart';
+import 'package:jota_store/features/lives/application/feed_providers.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
 import 'package:jota_store/features/lives/application/live_room_controller.dart';
 import 'package:jota_store/features/lives/application/lives_providers.dart';
+import 'package:jota_store/features/lives/application/feed_pagination.dart';
+import 'package:jota_store/features/lives/data/feed_models.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_feed_screen.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
@@ -22,6 +26,7 @@ import 'package:jota_store/features/lives/presentation/widgets/live_discovery_wi
 import 'package:jota_store/features/lives/presentation/widgets/live_effects.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_like_icon.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_room_header.dart';
+import 'package:jota_store/features/videos/presentation/video_player_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session extends AuthNotifier {
@@ -87,6 +92,7 @@ void main() {
     List<LiveDto> followed = const [],
     VoidCallback? loadFollowing,
     LiveDetailDto? detail,
+    FetchFeedPage? fetchFeed,
   }) async {
     final router = GoRouter(
       initialLocation: path,
@@ -125,6 +131,12 @@ void main() {
       ProviderScope(
         overrides: [
           authProvider.overrideWith((ref) => _Session(ref, signedIn: signedIn)),
+          feedPageSourceProvider.overrideWithValue(
+            fetchFeed ??
+                (_, _) async {
+                  throw ServerException('Feed no disponible', statusCode: 404);
+                },
+          ),
           if (detail != null)
             liveDetailProvider(detail.id).overrideWith((ref) async => detail),
           livesFeedProvider.overrideWith(
@@ -196,6 +208,19 @@ void main() {
         final container = ProviderScope.containerOf(
           tester.element(find.byType(LiveBuyerRoom)),
         );
+        var announced = false;
+        final room = liveRoomProvider(detail.id);
+        // Observa el anuncio antes de que la navegación libere la sala.
+        late final VoidCallback stopListening;
+        stopListening = container.listen(room, (_, next) {
+          announced = next.comments.any(
+            (comment) => comment.text == '¡Mío! 🛍️ Polera',
+          );
+          if (announced) stopListening();
+        }).close;
+        addTearDown(() {
+          if (!announced) stopListening();
+        });
         final buy = find.text('¡Mío!').hitTestable();
         expect(buy, findsOneWidget);
         await tester.tap(buy);
@@ -222,13 +247,7 @@ void main() {
           '¡Mío! Quiero Polera${withSizes ? ', talla M' : ''} × 1 a Bs 75,50 '
           '(precio del live «Especial de poleras»; precio normal Bs 100)',
         );
-        expect(
-          container
-              .read(liveRoomProvider(detail.id))
-              .comments
-              .map((c) => c.text),
-          contains('¡Mío! 🛍️ Polera'),
-        );
+        expect(announced, isTrue);
         final conversation = find.text('Chat ${chat.id}');
         // El live puede seguir animándose durante la transición de ruta.
         for (
@@ -318,7 +337,7 @@ void main() {
   );
 
   testWidgets(
-    '/lives abre una sala y conserva ambas listas al cambiar de pestaña',
+    '/lives abre una sala y conserva las listas al cambiar de pestaña',
     (tester) async {
       var followingLoads = 0;
       await openFeed(
@@ -338,7 +357,7 @@ void main() {
       await tester.tap(find.byTooltip('Ocultar comentarios'));
       await pump(tester);
 
-      for (final label in ['Siguiendo', 'Para ti']) {
+      for (final label in ['Siguiendo', 'Para ti', 'Lives']) {
         final tab = feedTab(label).hitTestable();
         expect(tab, findsOneWidget);
         expect(
@@ -381,12 +400,47 @@ void main() {
     await tester.tap(feedTab('Siguiendo'));
     await pump(tester);
     expect(
-      find.text('Inicia sesión para ver los lives de las tiendas que sigues'),
+      find.text('Inicia sesión para ver los lives y videos de las tiendas que sigues'),
       findsOneWidget,
     );
     await tester.tap(find.text('Iniciar sesión'));
     await pump(tester);
     expect(find.text('Pantalla de login'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('Para ti cambia entre una sala y una página de video', (
+    tester,
+  ) async {
+    final video = FeedItem.fromJson({
+      'type': 'VIDEO',
+      'video': {
+        'id': 'demo',
+        'status': 'READY',
+        'caption': 'Video del feed',
+        'isOwner': true,
+        'seller': {'id': 'tienda-1', 'storeName': 'Tienda 1'},
+      },
+    });
+    await openFeed(
+      tester,
+      fetchFeed: (tab, cursor) async {
+        expect(tab, FeedTab.foryou);
+        expect(cursor, isNull);
+        return FeedPage(items: [FeedLive(live), video, FeedLive(second)]);
+      },
+    );
+    final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(roomId(tester), live.id);
+    pages.jumpToPage(1);
+    await pump(tester);
+    expect(find.byType(LiveBuyerRoom), findsNothing);
+    expect(find.byType(VideoPlaybackPage), findsOneWidget);
+    expect(find.text('Video del feed'), findsOneWidget);
+    pages.jumpToPage(2);
+    await pump(tester);
+    expect(find.byType(VideoPlaybackPage), findsNothing);
+    expect(roomId(tester), second.id);
     await close(tester);
   });
 
@@ -434,9 +488,48 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('El live del enlace va primero en Para ti', (tester) async {
+  testWidgets('actualizar no cambia de sala y la baja conserva la página', (
+    tester,
+  ) async {
+    final list = <LiveDto>[live, second];
+    await openFeed(tester, forYou: list);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LiveFeedScreen)),
+      listen: false,
+    );
+    final another = LiveDto.fromJson({...live.toJson(), 'id': 'tercero'});
+    list
+      ..clear()
+      ..addAll([another, second, live]);
+    container.invalidate(livesFeedProvider);
+    await pump(tester);
+    expect(roomId(tester), live.id);
+    list.removeLast();
+    container.invalidate(livesFeedProvider);
+    await pump(tester);
+    expect(find.text('Este live terminó'), findsOneWidget);
+    expect(find.byType(LiveBuyerRoom), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('El live del enlace va primero en Lives', (tester) async {
     await openFeed(tester, path: '/lives/${second.id}');
     expect(roomId(tester), second.id);
+    expect(
+      tester
+          .widget<Semantics>(
+            find.ancestor(
+              of: feedTab('Lives'),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics && widget.properties.selected == true,
+              ),
+            ),
+          )
+          .properties
+          .selected,
+      isTrue,
+    );
     await close(tester);
   });
 
@@ -497,7 +590,7 @@ void main() {
     );
     await pump(tester);
     expect(find.text('EN VIVO'), findsOneWidget);
-    expect(find.text('Entrar al live'), findsOneWidget);
+    expect(find.text('En vivo ahora'), findsOneWidget);
     await close(tester);
   });
 
@@ -515,6 +608,9 @@ void main() {
     await pump(tester);
     expect(find.text('No está en vivo ahora'), findsOneWidget);
     expect(find.textContaining('Próximo live:'), findsOneWidget);
+    expect(find.text('Próximos lives'), findsNothing);
+    await tester.tap(find.textContaining('Próximo live:'));
+    await pump(tester);
     expect(find.text('Próximos lives'), findsOneWidget);
     expect(find.text('Recordarme'), findsOneWidget);
     expect(find.text('Horarios'), findsOneWidget);

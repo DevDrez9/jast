@@ -241,12 +241,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         prefixIcon: Icons.smartphone,
                         keyboardType: TextInputType.phone,
                         inputFormatters: const [BolivianPhoneFormatter()],
-                        validator: (val) {
-                          final v = val?.trim() ?? '';
-                          if (v.isEmpty) return 'Requerido';
-                          if (!RegExp(r'^[567]\d{7}$').hasMatch(v)) return 'Celular boliviano de 8 dígitos';
-                          return null;
-                        },
+                        validator: validateBolivianPhone,
                       ),
                     ),
                   ],

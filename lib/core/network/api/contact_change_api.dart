@@ -24,6 +24,15 @@ class ContactChangeApi {
   /// Respuesta: `ContactChangeRequestedDto`.
   Future<ContactChangeRequestedDto> request(RequestContactChangeDto body, {Options? options}) async => ContactChangeRequestedDto.fromJson(asJson(await _api.send(ApiEndpoints.contactChangeRequest, data: body.toJson(), options: options)));
 
+  /// Cancela cualquier solicitud vigente del usuario.
+  Future<bool> cancel({Options? options}) async {
+    final data = asJson(await _api.send(
+      ApiEndpoints.contactChangeCancel,
+      options: options,
+    ));
+    return data['cancelled'] == true;
+  }
+
   /// Confirmar el cambio de correo o celular con el código
   ///
   /// `POST /users/me/contact-change/{changeId}/confirm` — acceso: requiere `Authorization: Bearer <accessToken>` (cualquier rol).

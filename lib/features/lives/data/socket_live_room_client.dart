@@ -110,6 +110,7 @@ class SocketLiveRoomClient implements LiveRoomClient {
       'comment.new',
       'comment.deleted',
       'comment.pinned',
+      'comment.unpinned',
       'like.burst',
       'likers.top',
       'likers.visibility',

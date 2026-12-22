@@ -41,6 +41,7 @@ class ReviewTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final avatarUrl = review.authorAvatarUrl?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Column(
@@ -51,6 +52,8 @@ class ReviewTile extends StatelessWidget {
               CircleAvatar(
                 radius: 16,
                 backgroundColor: AppColors.primaryLight,
+                foregroundImage: avatarUrl.isEmpty ? null : NetworkImage(avatarUrl),
+                onForegroundImageError: avatarUrl.isEmpty ? null : (_, _) {},
                 child: Text(
                   review.authorName.isEmpty ? '?' : review.authorName[0],
                   style: textTheme.labelMedium?.copyWith(color: AppColors.primaryDark),
@@ -62,7 +65,7 @@ class ReviewTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(review.authorName, style: textTheme.labelLarge),
-                    Row(
+                    Wrap(
                       children: [
                         RatingStars(rating: review.rating, size: 13),
                         const SizedBox(width: AppSpacing.xs),

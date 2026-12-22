@@ -17,7 +17,8 @@ class AppConfigDto {
           ...appConfigFixture['qrTtlMinutes'] as Map<String, int>,
           ...?((json['qrTtlMinutes'] as Map?)?.cast<String, int>()),
         }),
-        giftPayoutMinBs = json['giftPayoutMinBs'] as num? ?? 1000;
+        giftPayoutMinBs = json['giftPayoutMinBs'] as num? ?? 1000,
+        supportWhatsapp = json['supportWhatsapp'] as String?;
 
   static final defaults = AppConfigDto.fromJson(appConfigFixture);
   final bool marketplaceDirectBuy;
@@ -30,4 +31,5 @@ class AppConfigDto {
   final List<({num? upTo, num fee})> serviceFeeTiers;
   final Map<String, int> qrTtlMinutes;
   final num giftPayoutMinBs;
+  final String? supportWhatsapp;
 }

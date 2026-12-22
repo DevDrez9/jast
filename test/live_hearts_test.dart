@@ -49,14 +49,14 @@ void main() {
     expect(find.text('00:00:00'), findsOneWidget);
     expect(find.text('Seguir'), findsOneWidget);
     expect(find.text('42'), findsOneWidget);
-    expect(find.text('1,234'), findsOneWidget);
+    expect(find.text('1.234'), findsOneWidget);
     expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
     expect(find.byType(LiveLikeFlower), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await showHeader(12500, 98765);
     expect(find.text('42'), findsNothing);
-    expect(find.text('1,234'), findsNothing);
+    expect(find.text('1.234'), findsNothing);
     expect(find.text(liveCount(12500)), findsOneWidget);
     expect(find.text(liveCount(98765)), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -148,6 +148,6 @@ void main() {
     );
     expect(find.text('42 espectadores'), findsOneWidget);
     expect(find.byType(LiveLikeIcon), findsOneWidget);
-    expect(find.text('1,234'), findsOneWidget);
+    expect(find.text('1.234'), findsOneWidget);
   });
 }

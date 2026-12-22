@@ -14,6 +14,7 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../application/live_publisher_controller.dart';
+import '../widgets/live_quality_selector.dart';
 import '../../application/live_room_controller.dart';
 import '../../application/lives_providers.dart';
 import '../../application/seller_live_mock.dart';
@@ -77,7 +78,11 @@ class _PreLiveState extends ConsumerState<_PreLive> {
   @override
   void initState() {
     super.initState();
-    if (!AppEnv.useMock) unawaited(_check());
+    if (AppEnv.useMock) {
+      unawaited(_preview.prepare());
+    } else {
+      unawaited(_check());
+    }
   }
 
   Future<void> _check() async {
@@ -166,6 +171,10 @@ class _PreLiveState extends ConsumerState<_PreLive> {
               publisher: publisher?.track != null ? publisher! : _preview,
               enabled: !_starting,
             ),
+          ),
+          LiveQualitySelector(
+            publisher ?? _preview,
+            enabled: !_starting && !_checking,
           ),
           if (_checking)
             const ListTile(

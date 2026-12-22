@@ -9,6 +9,7 @@ import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
 import '../config/app_env.dart';
 import '../mock/fixtures/handoff_fixtures.dart';
+import '../mock/fixtures/social_fixtures.dart' show chatVideoFixture;
 import '../constants/app_enums.dart';
 import '../mock/mock_seeds.dart';
 import '../error/app_exception.dart';
@@ -100,8 +101,9 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     }
   }
 
-  /// GET /chat/sessions.
-  Future<void> load({bool archived = false}) async {
+  /// GET /chat/sessions. Con [silent] en false el error llega a quien llama
+  /// (la bandeja lo muestra con «Reintentar» en vez de parecer vacía).
+  Future<void> load({bool archived = false, bool silent = true}) async {
     final version = _archiveVersion;
     if (AppEnv.useMock) return;
     final auth = _ref.read(authProvider);
@@ -136,7 +138,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
       final list = byId.values.toList()..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
       if (mounted) state = list;
     } catch (_) {
-      if (archived) rethrow;
+      if (archived || !silent) rethrow;
     }
   }
 
@@ -424,23 +426,37 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
   }
 
   Future<void> markPaid(String chatId) async {
+    final mockChat = AppEnv.useMock ? byId(chatId) : null;
+    if (mockChat?.stage == ChatStage.ventaConcluida) return;
     final messages = _ref.read(chatMessagesProvider.notifier);
     if (AppEnv.useApi) await _api.markPaid(chatId);
     if (!mounted) return;
     state = [
       for (final chat in state)
         if (chat.id == chatId)
-          chat.copyWith(stage: ChatStage.ventaConcluida)
+          chat.copyWith(
+            stage: ChatStage.ventaConcluida,
+            canReview: AppEnv.useMock && chat.myRole == ChatRole.buyer &&
+                chat.orderId == null && chat.reviewId == null,
+          )
         else
           chat,
     ];
     if (AppEnv.useMock) {
-      const notice = 'La tienda marcó este pedido como pagado';
-      messages.add(chatId, notice, isMine: false, kind: MessageKind.system);
+      const notice = ChatMessage.reviewRequestText;
+      messages.add(chatId, notice, isMine: false, kind: MessageKind.system,
+          meta: const {'type': ChatMessage.reviewRequestType});
       _touch(chatId, notice, kind: MessageKind.system);
     } else {
       await Future.wait([messages.load(chatId), load()]);
     }
+  }
+
+  void recordMockReview(String chatId, String reviewId) {
+    state = [
+      for (final chat in state)
+        chat.id == chatId ? chat.copyWith(canReview: false, reviewId: reviewId) : chat,
+    ];
   }
 
   /// Con [confirmDelivery] o [fromLiveClaim] espera la respuesta por REST.
@@ -614,6 +630,23 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
     ]..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
   }
 
+  void addMockVideo(String chatId, String videoId) {
+    final chat = byId(chatId);
+    final auth = _ref.read(authProvider);
+    final kind = chat?.myRole != ChatRole.seller
+        ? MessageKind.buyer
+        : auth is AuthAuthenticated && auth.activeRole == AppRole.storeManager
+            ? MessageKind.staff
+            : MessageKind.seller;
+    final meta = chatVideoFixture(videoId);
+    final text = 'Video: ${meta['url']}';
+    _ref.read(chatMessagesProvider.notifier).add(
+      chatId, text, isMine: true, kind: kind, meta: meta,
+    );
+    _touch(chatId, text, isMine: true, markRead: true, kind: kind);
+    _advanceAfterStoreReply(chatId, kind);
+  }
+
   ChatSessionModel? byId(String id) {
     for (final chat in state) {
       if (chat.id == id) return chat;
@@ -661,8 +694,21 @@ final chatSessionsProvider = StateNotifierProvider<ChatSessionsNotifier, List<Ch
   return ChatSessionsNotifier(ref, loggedIn: scope != null);
 });
 
+final chatSessionDetailProvider = FutureProvider.autoDispose.family<ChatSessionDetailDto, String>((ref, id) async {
+  ref.watch(sessionScopeProvider);
+  if (AppEnv.useApi) return ref.watch(chatApiProvider).getSession(id);
+
+  // read: la pantalla ya observa el chat; si ambos cambian con ella pausada,
+  // Riverpod invalidaría este provider durante el build al volver.
+  final chat = ref.read(chatByIdProvider(id));
+  return ChatSessionDetailDto(
+    canReview: chat?.canReview ?? false,
+    reviewId: chat?.reviewId,
+  );
+});
+
 /// Bandeja al abrir la pestaña de chats (API: vuelve a pedir la lista).
-final chatSessionsLoaderProvider = FutureProvider.autoDispose<void>((ref) => ref.read(chatSessionsProvider.notifier).load());
+final chatSessionsLoaderProvider = FutureProvider.autoDispose<void>((ref) => ref.watch(chatSessionsProvider.notifier).load(silent: false));
 final archivedLoaderProvider = FutureProvider.autoDispose<void>(
   (ref) => ref.watch(chatSessionsProvider.notifier).load(archived: true),
 );
@@ -683,12 +729,38 @@ class ChatMessagesNotifier extends StateNotifier<Map<String, List<ChatMessage>>>
   /// GET /chat/sessions/:id/messages (los 50 últimos, ascendente).
   Future<void> load(String chatId) async {
     if (AppEnv.useMock) return;
+    final before = messagesOf(chatId);
     try {
       final list = await _ref.read(chatApiProvider).getSessionMessages(chatId, limit: 50);
       if (!mounted) return;
       if (list.length < 50) _complete.add(chatId);
-      state = {...state, chatId: [for (final m in list) _fromRemote(m)]};
+      final known = {for (final message in before) message.id};
+      final history = {for (final message in list) message.id: _fromRemote(message)};
+      for (final message in messagesOf(chatId)) {
+        if (!known.contains(message.id)) {
+          history.putIfAbsent(message.id, () => message);
+        }
+      }
+      state = {...state, chatId: history.values.toList()};
     } catch (_) {}
+  }
+
+  /// Recupera videos listos si el evento no llegó mientras se procesaban.
+  Future<void> syncPendingVideos(String chatId, Set<String> videoIds) async {
+    final list = await _ref.read(chatApiProvider).getSessionMessages(chatId, limit: 50);
+    if (!mounted) return;
+    final current = messagesOf(chatId);
+    final merged = [...current];
+    final known = {for (final message in current) message.id};
+    for (final message in list) {
+      if (message.meta?['type'] == 'video' &&
+          videoIds.contains(message.meta?['videoId']) &&
+          known.add(message.id)) {
+        final index = merged.indexWhere((item) => item.sentAt.isAfter(message.createdAt));
+        merged.insert(index < 0 ? merged.length : index, _fromRemote(message));
+      }
+    }
+    if (merged.length != current.length) state = {...state, chatId: merged};
   }
 
   /// Conversaciones sin mensajes más antiguos que pedir.
@@ -790,6 +862,21 @@ final modeChatsProvider = Provider<List<ChatSessionModel>>((ref) {
   return asStore ? all : all.where((c) => c.myRole == ChatRole.buyer).toList();
 });
 
+/// Chats de la tienda que el modo «Comprar» no lista: la bandeja avisa y
+/// ofrece pasar a la tienda. Null si no hay nada que avisar.
+final hiddenStoreChatsProvider = Provider<({AppRole role, int unread})?>((ref) {
+  if (AppEnv.useMock) return null;
+  final auth = ref.watch(authProvider);
+  if (auth is! AuthAuthenticated || auth.activeRole != AppRole.buyer) return null;
+  if (!auth.isSeller && !auth.isStoreManager) return null;
+  final chats = ref.watch(chatSessionsProvider).where((c) => c.myRole == ChatRole.seller && !c.archived);
+  if (chats.isEmpty) return null;
+  return (
+    role: auth.isSeller ? AppRole.seller : AppRole.storeManager,
+    unread: chats.where((c) => c.unread > 0).length,
+  );
+});
+
 /// `GET /chat/unread-count` → `{ conversations, messages }`.
 final chatUnreadSummaryProvider = Provider<({int conversations, int messages})>((ref) {
   final chats = ref.watch(modeChatsProvider).where((c) => !c.archived);
@@ -799,8 +886,10 @@ final chatUnreadSummaryProvider = Provider<({int conversations, int messages})>(
   );
 });
 
-/// Badge del tab Chats: conversaciones con mensajes sin leer.
-final unreadChatsProvider = Provider<int>((ref) => ref.watch(chatUnreadSummaryProvider).conversations);
+/// Badge del tab Chats: conversaciones con mensajes sin leer, incluidas las de
+/// la tienda aunque se esté comprando.
+final unreadChatsProvider = Provider<int>((ref) =>
+    ref.watch(chatUnreadSummaryProvider).conversations + (ref.watch(hiddenStoreChatsProvider)?.unread ?? 0));
 
 final sellerChatsByTabProvider =
     Provider.family<List<ChatSessionModel>, SellerChatTab>((ref, tab) {

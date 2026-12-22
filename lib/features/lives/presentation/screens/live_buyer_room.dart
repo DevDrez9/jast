@@ -92,6 +92,18 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
   Timer? _toastTimer;
   String? _toast;
   LiveDto? _lastLive;
+  LiveVideoView? _video;
+  LiveVideoView get _viewerVideo {
+    if (_video?.liveId != widget.id ||
+        _video?.previewUrl != widget.preview?.coverUrl) {
+      _video = LiveVideoView(
+        liveId: widget.id,
+        previewUrl: widget.preview?.coverUrl,
+      );
+    }
+    return _video!;
+  }
+
   int _localLikes = 0;
   Map<int, Offset> _tapOrigins = {};
   int _optimisticLikes = 0;
@@ -175,8 +187,10 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
             'Espera un momento para volver a comentar.',
           LiveCommentError.muted => 'No puedes comentar por ahora.',
           LiveCommentError.symbolArt => 'Evita figuras con símbolos.',
-          LiveCommentError.tooManyEmojis => 'Usa hasta 10 emojis por comentario.',
-          LiveCommentError.duplicate => 'Ya enviaste este comentario en el último minuto.',
+          LiveCommentError.tooManyEmojis =>
+            'Usa hasta 10 emojis por comentario.',
+          LiveCommentError.duplicate =>
+            'Ya enviaste este comentario en el último minuto.',
           LiveCommentError.filtered =>
             'Por seguridad no se permiten teléfonos, enlaces ni pagos por fuera',
           _ => 'No se pudo enviar el comentario. Intenta de nuevo.',
@@ -267,9 +281,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
             for (final comment in comments)
               ListTile(
                 title: Text(comment.name),
-                subtitle: Text(
-                  comment.text,
-                ),
+                subtitle: Text(comment.text),
                 onTap: () => Navigator.pop(context, comment),
               ),
           ],
@@ -454,7 +466,11 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
 
     _lastLive = room.detail ?? widget.preview ?? _lastLive;
     final live = _lastLive;
-    final error = room.error?.code == 'OPEN_FAILED';
+    final error = const {
+      'OPEN_FAILED',
+      'VIDEO_FAILED',
+      'JOIN_FAILED',
+    }.contains(room.error?.code);
     final terminal = room.ended || room.kicked || live?.status == 'SCHEDULED';
     final replay = !room.kicked ? room.detail?.replayUrl : null;
     final showRoom = !terminal && !error && live != null;
@@ -475,10 +491,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
             LiveKeepAwake(active: !terminal && !error),
             RepaintBoundary(
               child: room.detail != null
-                  ? LiveVideoView(
-                      liveId: widget.id,
-                      previewUrl: widget.preview?.coverUrl,
-                    )
+                  ? _viewerVideo
                   : AppNetworkImage(
                       url: live?.coverUrl,
                       cacheWidth: liveCoverWidth(context),
@@ -565,6 +578,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                               );
                             }
                           }),
+                          liveId: widget.id,
                         ),
                         showHint: widget.showHint,
                         likes: _localLikes,

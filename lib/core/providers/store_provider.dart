@@ -10,6 +10,7 @@ import '../constants/app_enums.dart';
 import '../network/api/payments_api.dart';
 import '../network/api/stores_api.dart';
 import '../network/dto/dto.dart';
+import '../network/dto/store_discovery.dart';
 import 'catalog_provider.dart' show errorMessage, publicStoreProvider;
 import 'logistics_provider.dart';
 import '../mock/v4/mock_v4.dart';
@@ -79,6 +80,7 @@ class StoreProfileState {
     this.description,
     this.storeCategoryId,
     this.categories = const [],
+    this.mapSettings = const StoreMapSettingsDto(),
   });
 
   /// «Sobre la tienda» (`description`, v3): en `PATCH /stores/profile`,
@@ -92,6 +94,7 @@ class StoreProfileState {
   final String city;
   final String? logoUrl;
   final String? bannerUrl;
+  final StoreMapSettingsDto mapSettings;
 
   /// Respuesta automática del chat: al abrir una conversación nueva llega un
   /// mensaje AUTO_REPLY con precio, oferta, stock, tallas, medidas y envío.
@@ -110,6 +113,7 @@ class StoreProfileState {
     bool? autoReplyEnabled,
     String? autoReplyTemplate,
     String? description,
+    StoreMapSettingsDto? mapSettings,
   }) =>
       StoreProfileState(
         description: description ?? this.description,
@@ -122,6 +126,7 @@ class StoreProfileState {
         bannerUrl: bannerUrl ?? this.bannerUrl,
         autoReplyEnabled: autoReplyEnabled ?? this.autoReplyEnabled,
         autoReplyTemplate: autoReplyTemplate ?? this.autoReplyTemplate,
+        mapSettings: mapSettings ?? this.mapSettings,
       );
 }
 
@@ -159,6 +164,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     bool autoReplyEnabled = false,
     String? autoReplyTemplate,
     StorePickup? pickup,
+    StoreMapSettingsDto mapSettings = const StoreMapSettingsDto(),
   }) {
     state = StoreProfileState(
       storeName: storeName,
@@ -171,6 +177,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
       description: description,
       autoReplyEnabled: autoReplyEnabled,
       autoReplyTemplate: autoReplyTemplate,
+      mapSettings: mapSettings,
     );
     if (pickup != null) _ref.read(storePickupsProvider.notifier).set(CatalogMockData.currentSellerId, pickup);
   }
@@ -188,6 +195,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     String? autoReplyTemplate,
     String? description,
     String? logoUrl,
+    StoreMapSettingsDto? mapSettings,
   }) async {
     if (AppEnv.useApi) {
       try {
@@ -209,6 +217,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
               pickupHours: clean(pickup?.hours),
               autoReplyEnabled: autoReplyEnabled,
               autoReplyTemplate: clean(autoReplyTemplate),
+              mapSettings: mapSettings,
             ));
       } catch (e) {
         return errorMessage(e);
@@ -223,6 +232,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
       autoReplyEnabled: autoReplyEnabled,
       autoReplyTemplate: autoReplyTemplate,
       description: description,
+      mapSettings: mapSettings,
     );
     if (pickup != null) _ref.read(storePickupsProvider.notifier).set(CatalogMockData.currentSellerId, pickup);
     if (AppEnv.useMock) _syncMockSeller(pickup);

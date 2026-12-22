@@ -4,6 +4,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_env.dart';
@@ -77,9 +78,82 @@ class LivePublisherController extends ChangeNotifier {
        _isMicOn = mock;
 
   final Future<LiveVideoTier> Function() _tierResolver;
-  late final Future<RoomOptions> _options = _tierResolver().then(
+  late final _tier = _tierResolver();
+  late final Future<RoomOptions> _options = _tier.then(
     livePublisherRoomOptionsFor,
   );
+
+  static const _qualityKey = 'live.publisher.quality';
+  LiveQuality _quality = LiveQuality.hd720;
+  LiveQuality get quality => _quality;
+  bool _fullHd = false;
+  bool get fullHd => _fullHd;
+
+  Future<void> _restoreQuality(LocalVideoTrack? video) async {
+    _fullHd = false;
+    try {
+      if (video != null)
+        _fullHd = supportsFullHd(
+          await _tier,
+          video.mediaStreamTrack.getSettings(),
+        );
+    } catch (_) {
+      // Sin dimensiones confirmadas no ofrecemos 1080p.
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _quality = LiveQuality.resolve(prefs.getString(_qualityKey), _fullHd);
+      if (!await _applyQuality(_quality)) _quality = LiveQuality.hd720;
+    } catch (_) {
+      _quality = LiveQuality.hd720;
+    }
+  }
+
+  Future<bool> _applyQuality(LiveQuality value) async {
+    if (_track == null) return true;
+    final sender = _track?.sender;
+    if (sender == null) return false;
+    final params = sender.parameters;
+    final encoding = params.encodings?.firstOrNull;
+    if (encoding == null) return false;
+    params.degradationPreference =
+        rtc.RTCDegradationPreference.MAINTAIN_RESOLUTION;
+    encoding.scaleResolutionDownBy = value.scale(_fullHd);
+    encoding.maxBitrate = _fullHd && value == LiveQuality.hd1080
+        ? 3_800_000
+        : live720pMaxBitrate;
+    final originalTemporalLayers = encoding.numTemporalLayers;
+    // Con 3 capas temporales de VP8, el SFU puede reducir los cuadros por segundo
+    // para conexiones lentas sin bajar la resolución. Los codificadores que no
+    // admiten capas temporales ignoran el ajuste.
+    encoding.numTemporalLayers = 3;
+    try {
+      if (await sender.setParameters(params)) return true;
+    } catch (_) {
+      // Si el emisor rechaza las capas, reintentamos con el valor original.
+    }
+    encoding.numTemporalLayers = originalTemporalLayers;
+    return sender.setParameters(params);
+  }
+
+  Future<bool> setQuality(LiveQuality value) async {
+    var saved = false;
+    await _enqueue(() async {
+      if (value == LiveQuality.hd1080 && !_fullHd) return;
+      try {
+        if (!await _applyQuality(value)) return;
+        _quality = value;
+        if (!_disposed) notifyListeners();
+        saved = await (await SharedPreferences.getInstance()).setString(
+          _qualityKey,
+          value.name,
+        );
+      } catch (_) {
+        // La cámara sigue publicando aunque el emisor rechace el cambio.
+      }
+    });
+    return saved;
+  }
 
   final bool _mock;
   Room? _room;
@@ -150,13 +224,18 @@ class LivePublisherController extends ChangeNotifier {
 
   /// Abre la cámara local y verifica el permiso del micrófono sin publicar.
   Future<bool> prepare() async {
-    if (_mock) return true;
+    if (_mock) {
+      await _restoreQuality(null);
+      if (!_disposed) notifyListeners();
+      return true;
+    }
     await _enqueue(() async {
       _error = null;
       try {
         _preview ??= await LocalVideoTrack.createCameraTrack(
           await _captureOptions(),
         );
+        await _restoreQuality(_preview);
       } catch (_) {
         _error = 'Permite el acceso a la cámara para ver la vista previa.';
       }
@@ -237,6 +316,8 @@ class LivePublisherController extends ChangeNotifier {
           throw StateError('El micrófono no está disponible');
         }
         _track = track;
+        await _restoreQuality(track);
+        if (_disposed || !identical(_media, media)) return;
         _signalLost = room.connectionState == ConnectionState.disconnected;
         _isMicOn = _micRequested;
         notifyListeners();
@@ -275,6 +356,7 @@ class LivePublisherController extends ChangeNotifier {
         ? CameraPosition.back
         : CameraPosition.front;
     await track?.setCameraPosition(position);
+    await _restoreQuality(track);
     if (!_disposed) {
       _position = position;
       notifyListeners();

@@ -1,3 +1,4 @@
+import '../../../features/chat/domain/models/chat_session_model.dart';
 import '../../config/app_features.dart';
 import '../../network/json_utils.dart';
 import '../mock_clock.dart';
@@ -5,8 +6,19 @@ import 'account_fixtures.dart';
 import 'catalog_fixtures.dart';
 import 'sale_offer_fixtures.dart';
 
+Json chatVideoFixture(String videoId) => {
+  'type': 'video',
+  'videoId': videoId,
+  'url': 'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+  'posterUrl': 'https://storage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerFun.jpg',
+  'width': 1280,
+  'height': 720,
+  'durationMs': 15000,
+};
+
 /// Chat, notificaciones, reseñas y soporte con la forma del backend v3.
 abstract final class SocialFixtures {
+  static const reviewChatId = 'chat_4';
   // ── Chat (`ChatSessionListItemDto`, `MessageEntity`) del comprador user_1 ──
 
   /// v3: la bandeja trae `lastMessage`, `unreadCount`, `myRole`,
@@ -64,6 +76,11 @@ abstract final class SocialFixtures {
         orderId: 'ORD-98427', buyerReadAt: ago(hours: 20)),
     _session('chat_3', 'POR_CONCRETAR', 'p6', 'seller_4', 1, ago(days: 2), ago(days: 2),
         firstUnansweredAt: ago(days: 2), buyerReadAt: ago(days: 2)),
+    {
+      ..._session(reviewChatId, 'VENTA_CONCLUIDA', 'p3', 'seller_1', 2,
+          ago(hours: 5), ago(hours: 3)),
+      'canReview': true,
+    },
   ];
 
   static Json _msg(String id, String chatId, String? senderId, String kind, String content, String createdAt, {int? responseTimeSec}) => {
@@ -87,6 +104,11 @@ abstract final class SocialFixtures {
         ? 'Ya lo marcamos como listo: un repartidor de Jast lo recoge hoy.'
         : 'El producto está listo. Acordemos por chat cómo te lo entrego.', ago(days: 1), responseTimeSec: 7200),
     _msg('3a', 'chat_3', 'user_1', 'BUYER', '¿La talla M le queda a alguien de 1,70?', ago(days: 2)),
+    _msg('4a', reviewChatId, 'user_1', 'BUYER', 'Gracias, ya recogí mi compra.', ago(hours: 5)),
+    {
+      ..._msg('4b', reviewChatId, null, 'SYSTEM', ChatMessage.reviewRequestText, ago(hours: 3)),
+      'meta': {'type': ChatMessage.reviewRequestType},
+    },
     for (final offer in saleOfferFixtures.reversed)
       {
         ..._msg('message-${offer['id']}', 'chat_3', 'user_44', 'SALE_OFFER', 'Tarjeta de venta', offer['createdAt'] as String),
@@ -129,6 +151,9 @@ abstract final class SocialFixtures {
         'Pasaron las 24 horas sin reclamos: liberamos el pago a TechZone Bolivia.', ago(days: 4, hours: 17),
         isRead: true, link: '/orders/ORD-98421'),
     _notif('n7', 'SYSTEM', 'Nuevo inicio de sesión', 'Se inició sesión en tu cuenta desde un Android en La Paz.', ago(days: 3), isRead: true),
+    _notif('n8', 'CHAT', 'Compra realizada',
+        'Compraste ${CatalogFixtures.productById('p3')?['title']} en TechZone Bolivia.',
+        ago(hours: 3), link: '/chat/$reviewChatId'),
   ];
 
   // ── Reseñas (`ReviewEntity`) ───────────────────────────────────────

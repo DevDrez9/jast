@@ -5,6 +5,7 @@ import '../../../../core/config/app_features.dart';
 import '../../../../core/providers/support_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../support_whatsapp.dart';
 
 /// «Ayuda y reclamos»: elegir qué reportar.
 /// - Problema con un pedido → disputa (`ORDER`).
@@ -18,8 +19,9 @@ class SupportHubScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final open = ref.watch(myTicketsProvider).where((t) => t.isOpen).length;
+    final whatsapp = ref.watch(supportWhatsappUriProvider);
 
-    Widget option(IconData icon, String title, String subtitle, VoidCallback onTap, {Widget? trailing}) => Card(
+    Widget option(IconData icon, String title, String? subtitle, VoidCallback onTap, {Widget? trailing}) => Card(
           margin: const EdgeInsets.only(bottom: AppSpacing.sm),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
@@ -29,7 +31,9 @@ class SupportHubScreen extends ConsumerWidget {
               child: Icon(icon),
             ),
             title: Text(title, style: textTheme.labelLarge),
-            subtitle: Text(subtitle, style: textTheme.bodySmall?.copyWith(color: AppColors.textSecondary)),
+            subtitle: subtitle == null
+                ? null
+                : Text(subtitle, style: textTheme.bodySmall?.copyWith(color: AppColors.textSecondary)),
             trailing: trailing ?? const Icon(Icons.chevron_right, color: AppColors.textDisabled),
             onTap: onTap,
           ),
@@ -42,6 +46,13 @@ class SupportHubScreen extends ConsumerWidget {
         children: [
           Text('¿En qué te ayudamos?', style: textTheme.headlineMedium),
           const SizedBox(height: AppSpacing.md),
+          if (whatsapp != null)
+            option(
+              Icons.chat_outlined,
+              supportWhatsappLabel,
+              null,
+              () => openSupportWhatsapp(context, whatsapp),
+            ),
           option(
             Icons.inventory_2_outlined,
             'Problema con un pedido',

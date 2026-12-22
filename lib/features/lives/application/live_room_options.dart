@@ -1,9 +1,29 @@
 import 'package:livekit_client/livekit_client.dart';
 
-const liveViewerRoomOptions = RoomOptions(
-  adaptiveStream: true,
-  dynacast: true,
-);
+const liveViewerRoomOptions = RoomOptions(adaptiveStream: true, dynacast: true);
+const live720pMaxBitrate = 1_700_000;
+
+enum LiveQuality {
+  hd720('720p'),
+  hd1080('1080p');
+
+  const LiveQuality(this.label);
+  final String label;
+
+  static LiveQuality resolve(String? value, bool fullHd) {
+    final selected = values.where((q) => q.name == value).firstOrNull;
+    return selected == hd1080 && fullHd ? hd1080 : hd720;
+  }
+
+  double scale(bool fullHd) => fullHd && this == hd720 ? 1.5 : 1.0;
+}
+
+bool supportsFullHd(LiveVideoTier tier, Map<String, dynamic> settings) {
+  final width = int.tryParse('${settings['width']}') ?? 0;
+  final height = int.tryParse('${settings['height']}') ?? 0;
+  return tier == LiveVideoTier.hd1080 &&
+      ((width >= 1920 && height >= 1080) || (height >= 1920 && width >= 1080));
+}
 
 enum LiveVideoTier { hd1080, hd720 }
 
@@ -35,7 +55,8 @@ RoomOptions livePublisherRoomOptionsFor(LiveVideoTier tier) => RoomOptions(
     degradationPreference: DegradationPreference.maintainResolution,
     videoEncoding: VideoEncoding(
       maxFramerate: 30,
-      maxBitrate: tier == LiveVideoTier.hd1080 ? 3_800_000 : 1_700_000,
+      maxBitrate: live720pMaxBitrate,
     ),
   ),
 );
+

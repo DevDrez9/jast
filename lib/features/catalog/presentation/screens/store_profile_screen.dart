@@ -1,3 +1,4 @@
+import 'businesses_screen.dart';
 import '../../../../core/network/dto/dto.dart' show IdNameDto;
 import '../../../../core/providers/catalog_provider.dart' show categoriesProvider;
 import 'dart:convert';
@@ -15,10 +16,12 @@ import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/constants/app_enums.dart';
 import '../../../../core/network/api_call.dart';
+import '../../../../core/network/dto/store_discovery.dart';
 import '../../../../core/network/storage_repository.dart';
 import '../../../../core/providers/logistics_provider.dart';
 import '../../../../core/providers/seller_onboarding_provider.dart';
 import '../../../../core/providers/store_provider.dart';
+import '../../../../core/providers/store_discovery_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/v4/v4_providers.dart';
@@ -50,11 +53,14 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   late final TextEditingController _pickupHours;
   late final TextEditingController _autoReply;
   late final TextEditingController _description;
+  late final TextEditingController _publicAddress;
   late String _city;
   late BolivianDepartment _storeDepartment;
   late String _storeCity;
   DeliveryZone? _zone;
   GeoPoint? _pin;
+  GeoPoint? _publicPoint;
+  late bool _showOnMap;
   bool _tried = false;
   late bool _autoReplyEnabled;
   bool _saving = false;
@@ -184,6 +190,9 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     _autoReplyEnabled = profile.autoReplyEnabled;
     _autoReply = TextEditingController(text: profile.autoReplyTemplate ?? kDefaultAutoReply);
     _description = TextEditingController(text: profile.description ?? '');
+    _publicAddress = TextEditingController(text: profile.mapSettings.publicAddress ?? '');
+    _publicPoint = profile.mapSettings.point;
+    _showOnMap = profile.mapSettings.showOnMap;
     _logoUrl = profile.logoUrl;
   }
 
@@ -195,24 +204,32 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     _pickupHours.dispose();
     _autoReply.dispose();
     _description.dispose();
+    _publicAddress.dispose();
     super.dispose();
   }
 
   String? _optional(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _save() async {
+    if (_saving) return;
     final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
-    final wasProvisional = ref.read(storeProfileProvider).isProvisional;
+    final initialProfile = ref.read(storeProfileProvider);
+    final wasProvisional = initialProfile.isProvisional;
     setState(() => _tried = true);
     if (_rubros.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Elige al menos un rubro')));
       return;
     }
     final locationValid = deliveryEnabled ? _zone != null && _pin != null : _storeCity.isNotEmpty;
-    if (!(_formKey.currentState?.validate() ?? false) || !locationValid) {
+    if (!(_formKey.currentState?.validate() ?? false) || !locationValid ||
+        (_showOnMap && _publicPoint == null)) {
       HapticFeedback.mediumImpact();
       return;
     }
+    final publicAddress = _optional(_publicAddress);
+    final mapChanged = _showOnMap != initialProfile.mapSettings.showOnMap ||
+        _publicPoint != initialProfile.mapSettings.point ||
+        publicAddress != initialProfile.mapSettings.publicAddress;
     setState(() => _saving = true);
     final error = await ref.read(storeProfileProvider.notifier).save(
           storeName: _name.text.trim(),
@@ -237,16 +254,25 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
           autoReplyTemplate: _autoReply.text.trim(),
           description: _description.text.trim(),
           logoUrl: _logoUrl,
+          mapSettings: mapChanged
+              ? StoreMapSettingsDto(
+                  showOnMap: _showOnMap,
+                  point: _publicPoint,
+                  publicAddress: publicAddress,
+                )
+              : null,
         );
     if (!mounted) return;
-    setState(() => _saving = false);
     if (error != null) {
+      setState(() => _saving = false);
       // 409: el nombre de tienda ya existe.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
+    if (mapChanged) ref.invalidate(storeMapProvider);
     await ref.read(authProvider.notifier).refreshMe();
     if (!mounted) return;
+    setState(() => _saving = false);
     final readiness = ref.read(sellerReadinessProvider);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tienda actualizada')));
     // Siguiente paso del onboarding.
@@ -292,6 +318,9 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.margin),
           children: [
+            ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.storefront_outlined),
+ title:const Text('Mis negocios'),trailing:const Icon(Icons.chevron_right),
+ onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const BusinessesScreen()))),
             const StoreFollowersTile(contentPadding: EdgeInsets.zero),
             if (deliveryEnabled && (provisional || !hasPickup))
               Container(
@@ -425,6 +454,46 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
                   _storeDepartment = department;
                   _storeCity = city;
                 }),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.xl),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Mostrar mi tienda en el mapa'),
+              value: _showOnMap,
+              onChanged: _saving ? null : (value) => setState(() => _showOnMap = value),
+              subtitle: const Text(
+                'Solo se muestra este punto público, nunca tu dirección de recogida.',
+              ),
+            ),
+            if (_showOnMap) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text('Dirección pública (opcional)', style: textTheme.labelLarge),
+              const SizedBox(height: AppSpacing.xs),
+              TextFormField(
+                controller: _publicAddress,
+                enabled: !_saving,
+                maxLength: 120,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Ej. Av. América, galería central',
+                ),
+                validator: (value) => (value?.trim().runes.length ?? 0) > 120
+                    ? 'Usa hasta 120 caracteres'
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              MapPinField(
+                label: 'Punto público',
+                value: _publicPoint,
+                fallbackCenter: CityCenters.of(deliveryEnabled ? _city : _storeCity),
+                pickerTitle: 'Marca el punto público',
+                pickerHint: 'Toca el mapa para marcar el punto que verán tus clientes.',
+                selectOnTap: true,
+                errorText: _tried && _publicPoint == null ? 'Marca el punto público de tu tienda' : null,
+                onChanged: (point) {
+                  if (!_saving) setState(() => _publicPoint = point);
+                },
               ),
             ],
             _section(
