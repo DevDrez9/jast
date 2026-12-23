@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jota_store/core/config/app_env.dart';
@@ -90,5 +91,40 @@ void main() {
     products.removeSeller('paused');
 
     expect(container.read(productsProvider), [first, second]);
+  });
+
+  testWidgets('El selector muestra tres chips y desplaza el texto grande', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: CatalogSortBar(),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    ChoiceChip chip(String label) => tester.widget(
+      find.widgetWithText(ChoiceChip, label),
+    );
+    expect(find.byType(ChoiceChip), findsNWidgets(3));
+    expect(chip('Para ti').selected, isTrue);
+    expect(chip('Recientes').selected, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Más vistos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Más vistos'));
+    await tester.pumpAndSettle();
+    expect(chip('Más vistos').selected, isTrue);
+    expect(chip('Para ti').selected, isFalse);
   });
 }

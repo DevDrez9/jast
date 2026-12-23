@@ -59,7 +59,9 @@ class FeaturedStoresWidget extends ConsumerWidget {
     if (search == null || search.hasError) {
       final location = ref.watch(homeLocationProvider);
       final city = location.national ? null : location.city;
-      final ranked = ref.watch(topRatedStoresProvider(city)).value;
+      final ranked = ref.watch(term.isEmpty
+          ? homeRankedStoresProvider(city)
+          : topRatedStoresProvider(city)).value;
       for (final seller in ranked ?? const <SellerData>[]) {
         if (term.isEmpty || matches(seller)) add(seller);
       }
@@ -79,7 +81,8 @@ class FeaturedStoresWidget extends ConsumerWidget {
           child: Text(term.isEmpty ? 'Tiendas destacadas' : 'Tiendas', style: textTheme.headlineSmall),
         ),
         SizedBox(
-          height: 128,
+          // El texto crece con el tamaño de letra del teléfono.
+          height: 80 + 52 * MediaQuery.textScalerOf(context).scale(1),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),

@@ -15,6 +15,7 @@ import '../../core/providers/orders_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/jota_pressable.dart';
+import '../catalog/presentation/home_catalog_refresh.dart';
 import '../lives/application/lives_providers.dart';
 import '../../core/utils/status_labels.dart';
 
@@ -226,15 +227,20 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
               openLives();
               return;
             }
+            final path = tabs[idx].path;
             if (idx == currentIndex &&
-                GoRouterState.of(context).uri.path == tabs[idx].path) {
-              if (tabs[idx].path == '/home') {
+                GoRouterState.of(context).uri.path == path) {
+              if (path == '/home') {
                 ref.read(homeReselectProvider.notifier).state++;
               }
               return;
             }
             FocusManager.instance.primaryFocus?.unfocus();
-            context.go(tabs[idx].path);
+            if (path == '/home') {
+              ref.read(homeScrollProvider).offset = 0;
+              refreshHomeCatalog(ref);
+            }
+            context.go(path);
           },
           items: [
             for (final (index, tab) in tabs.indexed)

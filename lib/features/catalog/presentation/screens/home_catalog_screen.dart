@@ -36,6 +36,7 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../models/catalog_models.dart';
 import '../../../../core/widgets/app_drawer.dart';
 import '../../../../core/widgets/sell_on_jast.dart';
+import '../home_catalog_refresh.dart';
 
 /// Home del comprador. Diales 4/4/6 (descubrimiento).
 class HomeCatalogScreen extends ConsumerStatefulWidget {
@@ -47,6 +48,7 @@ class HomeCatalogScreen extends ConsumerStatefulWidget {
 
 class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   final _searchController = TextEditingController();
+  final _refreshKey = GlobalKey<RefreshIndicatorState>();
   Timer? _debounce;
   Timer? _viewsRefresh;
   bool _drawerOpen = false;
@@ -82,12 +84,8 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
       _alreadyAnimated.clear();
       // Si las categorías no llegaron al abrir la app, se piden de nuevo.
       ref.read(categoriesProvider.notifier).reloadIfEmpty();
-      ref.invalidate(catalogFeedProvider);
+      refreshHomeCatalog(ref);
       ref.invalidate(homeStoreWallProvider);
-      if (AppEnv.useApi) {
-        ref.invalidate(homeFeaturedProductsProvider);
-        ref.invalidate(homeFeaturedStoresProvider);
-      }
       await Future.wait<void>([
         ref.read(catalogFeedProvider.future),
         if (AppEnv.useApi) ref.read(homeFeaturedProductsProvider.future),
@@ -194,7 +192,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
   Widget build(BuildContext context) {
     ref.listen(homeReselectProvider, (_, _) {
       if (_scroll.hasClients) _scroll.jumpTo(0);
-      unawaited(_refresh());
+      unawaited(_refreshKey.currentState?.show() ?? _refresh());
     });
     final catalog = ref.watch(filteredCatalogProvider);
     final auth = ref.watch(authProvider);
@@ -226,6 +224,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
         ],
       ),
       body: RefreshIndicator(
+        key: _refreshKey,
         color: AppColors.primary,
         onRefresh: _refresh,
         child: NotificationListener<ScrollNotification>(

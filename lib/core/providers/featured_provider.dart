@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'home_location_provider.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../mock/v4/mock_v4.dart';
 import '../../features/catalog/presentation/models/catalog_mock_data.dart';
+import '../../features/catalog/presentation/models/catalog_models.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_state.dart';
 import '../config/app_env.dart';
@@ -21,6 +23,7 @@ import 'catalog_provider.dart';
 import 'logistics_provider.dart';
 import 'notifications_provider.dart';
 import 'orders_provider.dart';
+import 'store_provider.dart';
 
 // Destacados pagados (`/featured`, `/admin/featured`). El pago va directo a
 // la plataforma (sin escrow) con un QR propio. Con la API: tarifas públicas
@@ -452,6 +455,28 @@ final sponsoredStoreIdsProvider = Provider<List<String>>((ref) {
     for (final p in ref.watch(featuredPlacementsProvider))
       if (p.target == FeaturedTarget.store && p.effectiveStatus == PlacementStatus.active) p.sellerId,
   ];
+});
+
+final _previousHomeStoreIdsProvider = Provider.family<List<String>, String?>((ref, city) => []);
+
+/// La portada baraja el ranking por carga. La búsqueda conserva su orden.
+final homeRankedStoresProvider = FutureProvider.family<List<SellerData>, String?>((ref, city) async {
+  final stores = await ref.watch(topRatedStoresProvider(city).future);
+  if (!ref.mounted) return stores;
+  final sponsored = ref.read(sponsoredStoreIdsProvider).toSet();
+  final organic = stores.where((s) => !sponsored.contains(s.sellerId)).toList()..shuffle();
+  final previous = ref.read(_previousHomeStoreIdsProvider(city));
+  if (organic.length > 1 && listEquals(
+    organic.map((s) => s.sellerId).toList(),
+    previous.where((id) => !sponsored.contains(id)).toList(),
+  )) {
+    organic.add(organic.removeAt(0));
+  }
+  final ranked = [...organic, for (final s in stores) if (sponsored.contains(s.sellerId)) s];
+  previous
+    ..clear()
+    ..addAll(ranked.map((s) => s.sellerId));
+  return ranked;
 });
 
 /// GET /admin/featured/revenue: cobrado menos reembolsos.

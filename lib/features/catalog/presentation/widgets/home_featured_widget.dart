@@ -148,18 +148,25 @@ class _MiniCard extends StatelessWidget {
   }
 }
 
-/// Selector de orden del catálogo (Recientes / Más vistos).
+/// Selector de orden del catálogo.
 class CatalogSortBar extends ConsumerWidget {
   const CatalogSortBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sort = ref.watch(catalogSortProvider);
-    return Padding(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.sm),
       child: Row(
         children: [
           Text('Ordenar', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.textTertiary)),
+          const SizedBox(width: AppSpacing.sm),
+          ChoiceChip(
+            label: const Text('Para ti'),
+            selected: sort == CatalogSort.mix,
+            onSelected: (_) => ref.read(catalogSortProvider.notifier).state = CatalogSort.mix,
+          ),
           const SizedBox(width: AppSpacing.sm),
           ChoiceChip(
             label: const Text('Recientes'),

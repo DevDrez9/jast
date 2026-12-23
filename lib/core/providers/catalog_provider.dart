@@ -414,13 +414,18 @@ void _disableAudience(Ref ref) {
 
 final searchQueryProvider = StateProvider<String>((ref) => '');
 
-/// Orden del catálogo (`GET /products?sort=recent|popular`).
-enum CatalogSort { recent, popular }
+/// Orden del catálogo (`GET /products?sort=mix|recent|popular`).
+enum CatalogSort { mix, recent, popular }
 
-final catalogSortProvider = StateProvider<CatalogSort>((ref) => CatalogSort.recent);
+final catalogSortProvider = StateProvider<CatalogSort>((ref) => CatalogSort.mix);
+
+bool _isAudienceError(AppException error) =>
+    RegExp(r'\b(?:audience|público)\b', caseSensitive: false)
+        .hasMatch('${error.message} ${error.errorDetails}');
 
 class HomeScrollMemory {
   double offset = 0;
+  bool userRefresh = false;
   (String, String, String?, CatalogSort, String?)? loadedFilters;
 }
 final homeScrollProvider = Provider((ref) => HomeScrollMemory());
@@ -454,25 +459,50 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
     if (!ref.mounted) return;
   }
   // Si el servidor no responde, error con «Reintentar» (no esqueleto eterno).
-  final ProductPage result;
+  final repo = ref.read(catalogRepositoryProvider);
+  Future<ProductPage> search(CatalogSort effectiveSort) => repo.search(
+        q: q.isEmpty ? null : q,
+        audience: audience,
+        categoryId: categoryId,
+        sort: effectiveSort.name,
+        limit: kCatalogPageSize,
+      ).timeout(kCatalogTimeout);
+
+  var effectiveSort = sort;
+  ProductPage result;
   try {
-    result = await ref
-        .read(catalogRepositoryProvider)
-        .search(q: q.isEmpty ? null : q, audience: audience, categoryId: categoryId, sort: sort.name, limit: kCatalogPageSize)
-        .timeout(kCatalogTimeout);
+    try {
+      result = await search(sort);
+    } on AppException catch (error) {
+      if (sort != CatalogSort.mix || error.statusCode != 400 ||
+          (audience != null && _isAudienceError(error))) {
+        rethrow;
+      }
+      if (!ref.mounted) return;
+      // Mantener el público permite distinguir un 400 genérico de sort.
+      effectiveSort = CatalogSort.recent;
+      result = await search(effectiveSort);
+    }
   } on AppException catch (error) {
     if (audience == null || error.statusCode != 400) rethrow;
     if (ref.mounted) _disableAudience(ref);
     return;
   }
   if (!ref.mounted) return;
-  if (memory.offset > 0 && memory.loadedFilters == filters) return;
+  if (!memory.userRefresh && memory.offset > 0 && memory.loadedFilters == filters) return;
   memory.loadedFilters = filters;
   ref.read(productsProvider.notifier).upsertAll(result.items);
   ref.read(catalogIdsProvider.notifier).state = mergeCatalogIds(const [], result.items.map((p) => p.id));
-  ref.read(catalogPagerProvider.notifier).reset(hasMore: result.hasMore, cursor: result.nextCursor);
+  ref.read(catalogPagerProvider.notifier).reset(
+    hasMore: result.hasMore,
+    cursor: result.nextCursor,
+    sort: effectiveSort,
+  );
   ref.read(catalogLoadedAtProvider.notifier).state = DateTime.now();
-});
+  memory.userRefresh = false;
+}, retry: (count, error) => error is AppException && error.statusCode == 400
+    ? null
+    : ProviderContainer.defaultRetry(count, error));
 
 /// Productos por página del catálogo (antes 50 completos: 20–60 s por el túnel).
 const int kCatalogPageSize = 20;
@@ -493,10 +523,12 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
   int _generation = 0;
 
   String? _cursor;
+  CatalogSort _sort = CatalogSort.mix;
 
-  void reset({required bool hasMore, String? cursor}) {
+  void reset({required bool hasMore, String? cursor, required CatalogSort sort}) {
     _generation++;
     _cursor = cursor?.isEmpty == true ? null : cursor;
+    _sort = sort;
     state = (page: 1, hasMore: hasMore || _cursor != null, loading: false);
   }
 
@@ -520,7 +552,7 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
             q: q.isEmpty ? null : q,
             categoryId: categoryId,
             audience: audience,
-            sort: _ref.read(catalogSortProvider).name,
+            sort: _sort.name,
             page: next,
             limit: kCatalogPageSize,
             cursor: _cursor,
@@ -539,8 +571,10 @@ class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading}
       if (merged.length == ids.length && state.hasMore) await loadMore();
     } catch (error) {
       if (!mounted || generation != _generation) return;
-      state = (page: state.page, hasMore: true, loading: false);
-      if (audience != null && error is AppException && error.statusCode == 400) {
+      final badRequest = error is AppException && error.statusCode == 400;
+      state = (page: state.page, hasMore: !badRequest || _cursor == null, loading: false);
+      if (audience != null && error is AppException && badRequest &&
+          (_cursor == null || _isAudienceError(error))) {
         _disableAudience(_ref);
       }
     }
@@ -589,8 +623,7 @@ final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {
           (CatalogMockData.sellerOf(p.sellerId)?.storeName.toLowerCase().contains(query) ?? false);
       return matchesCategory && matchesQuery && (audience == null || p.audience == audience);
     }).toList();
-    // Con la API el backend ya ordena (`sort`); se repite aquí para que lo
-    // agregado después (favoritos, portada) no desordene la lista.
+    // En demo, Para ti usa el orden de Recientes.
     if (sort == CatalogSort.popular) {
       list.sort((a, b) => viewsOf(b).compareTo(viewsOf(a)));
     } else {

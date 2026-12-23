@@ -128,4 +128,37 @@ void main() {
     expect(find.text('Café Peña'), findsOneWidget);
     expect(find.text('Local'), findsNothing);
   });
+
+  testWidgets('La portada rota las tiendas y conserva primero la pagada', (tester) async {
+    final paid = sellerFromTopRated({'sellerId': 'paid', 'storeName': 'Pagada'});
+    final first = sellerFromTopRated({'sellerId': 'first', 'storeName': 'Primera'});
+    final second = sellerFromTopRated({'sellerId': 'second', 'storeName': 'Segunda'});
+    CatalogMockData.registerSeller(paid);
+    addTearDown(() => CatalogMockData.mockSellers.remove(paid.sellerId));
+    final ranking = topRatedStoresProvider('La Paz');
+    final container = ProviderContainer.test(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      sponsoredStoreIdsProvider.overrideWithValue([paid.sellerId]),
+      ranking.overrideWith((ref) async => [first, second, paid]),
+    ]);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: FeaturedStoresWidget())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    double x(String name) => tester.getTopLeft(find.text(name)).dx;
+    expect(x('Pagada'), lessThan(x('Primera')));
+    expect(x('Pagada'), lessThan(x('Segunda')));
+    final firstWasAhead = x('Primera') < x('Segunda');
+
+    container.invalidate(ranking);
+    await tester.pumpAndSettle();
+    expect(x('Pagada'), lessThan(x('Primera')));
+    expect(x('Pagada'), lessThan(x('Segunda')));
+    expect(x('Primera') < x('Segunda'), isNot(firstWasAhead));
+  });
 }

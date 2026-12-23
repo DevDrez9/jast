@@ -16,8 +16,7 @@ class ProductPage {
   final int page;
   final int limit;
 
-  /// Cursor de la página siguiente (`nextCursor`). En búsquedas de
-  /// MeiliSearch es `m:<offset>`; en el resto, el id del último producto.
+  /// Cursor opaco de la página siguiente (`nextCursor`).
   final String? nextCursor;
 
   bool get hasMore => page * limit < total;
@@ -42,7 +41,7 @@ class CatalogRepository {
 
   // ── Productos ─────────────────────────────────────────────────────────
   /// GET /products: solo ACTIVE, destacados primero. Paginación por `page`
-  /// o por `cursor` (id del último recibido, scroll infinito).
+  /// o por `cursor` (scroll infinito).
   Future<ProductPage> search({
     String? q,
     String? audience,

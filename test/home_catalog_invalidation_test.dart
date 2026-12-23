@@ -6,14 +6,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:jota_store/core/storage/storage_provider.dart';
 import 'package:jota_store/features/catalog/presentation/screens/home_catalog_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jota_store/core/config/app_env.dart';
+import 'package:jota_store/core/config/app_features.dart';
 import 'package:jota_store/core/constants/app_enums.dart';
 import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/providers/catalog_provider.dart';
+import 'package:jota_store/core/providers/chat_provider.dart';
 import 'package:jota_store/core/providers/featured_provider.dart';
+import 'package:jota_store/core/providers/store_provider.dart';
 import 'package:jota_store/features/catalog/data/catalog_repository.dart';
 import 'package:jota_store/features/catalog/presentation/models/catalog_mock_data.dart';
 import 'package:jota_store/features/catalog/presentation/models/catalog_models.dart';
+import 'package:jota_store/features/lives/application/lives_providers.dart';
+import 'package:jota_store/features/navigation/main_scaffold.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Guest extends AuthNotifier {
@@ -21,6 +27,15 @@ class _Guest extends AuthNotifier {
   @override
   Future<void> checkAuthStatus() async {
     state = AuthUnauthenticated();
+  }
+}
+
+class _Buyer extends AuthNotifier {
+  _Buyer(super.ref);
+
+  @override
+  Future<void> checkAuthStatus() async {
+    state = AuthAuthenticated(roles: ['BUYER']);
   }
 }
 
@@ -83,7 +98,7 @@ void main() {
       await tester.pump();
       await container.read(catalogFeedProvider.future);
       await container.read(catalogPagerProvider.notifier).loadMore();
-      expect(repo.cursors, [null, 'producto-19']);
+      expect(repo.cursors, [null, 'x:pagina-2']);
       expect(
         container.read(catalogIdsProvider),
         List.generate(40, (i) => 'producto-$i'),
@@ -105,17 +120,197 @@ void main() {
       await tester.pumpWidget(home());
       await tester.pump();
       expect(scroll().offset, 2400);
-      expect(container.read(catalogIdsProvider), hasLength(40));
+      expect(
+        container.read(catalogIdsProvider),
+        List.generate(40, (i) => 'producto-$i'),
+      );
       expect(repo.cursors, hasLength(2));
       container.read(homeReselectProvider.notifier).state++;
       await tester.pump();
       expect(scroll().offset, 0);
-      expect(repo.cursors.last, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(repo.cursors, [null, 'x:pagina-2', null]);
       expect(container.read(catalogIdsProvider), hasLength(20));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 1));
     },
   );
+
+  test('Con la lista desplazada solo se aplica la recarga manual', () async {
+    final wasMock = AppEnv.useMock;
+    SharedPreferences.setMockInitialValues({'app_demo_mode': false});
+    AppEnv.load(await SharedPreferences.getInstance());
+    addTearDown(() async {
+      SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
+      AppEnv.load(await SharedPreferences.getInstance());
+    });
+    final repo = _CatalogRepository()..paged = true;
+    final container = ProviderContainer.test(
+      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+    );
+    container.listen(catalogFeedProvider, (_, _) {});
+    await container.read(catalogFeedProvider.future);
+    await container.read(catalogPagerProvider.notifier).loadMore();
+    final memory = container.read(homeScrollProvider)..offset = 2400;
+
+    container.invalidate(catalogFeedProvider);
+    await container.read(catalogFeedProvider.future);
+    expect(repo.cursors, [null, 'x:pagina-2', null]);
+    expect(
+      container.read(catalogIdsProvider),
+      List.generate(40, (i) => 'producto-$i'),
+    );
+
+    memory.userRefresh = true;
+    container.invalidate(catalogFeedProvider);
+    await container.read(catalogFeedProvider.future);
+    expect(repo.cursors, [null, 'x:pagina-2', null, null]);
+    expect(
+      container.read(catalogIdsProvider),
+      List.generate(20, (i) => 'producto-$i'),
+    );
+    expect(memory.userRefresh, isFalse);
+  });
+
+  testWidgets('Tocar Inicio desde Guardados vuelve a pedir el catálogo', (
+    tester,
+  ) async {
+    final wasMock = AppEnv.useMock;
+    SharedPreferences.setMockInitialValues({
+      'app_demo_mode': false,
+      'home_source': 'MANUAL',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    AppEnv.load(prefs);
+    addTearDown(() async {
+      SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
+      AppEnv.load(await SharedPreferences.getInstance());
+    });
+    final repo = _CatalogRepository();
+    var storeLoads = 0;
+    var liveLoads = 0;
+    final container = ProviderContainer.test(
+      overrides: [
+        authProvider.overrideWith(_Buyer.new),
+        unreadChatsProvider.overrideWithValue(0),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        catalogRepositoryProvider.overrideWithValue(repo),
+        topRatedStoresProvider(null).overrideWith((ref) async {
+          storeLoads++;
+          return [];
+        }),
+        livesFeedProvider.overrideWith((ref) async {
+          liveLoads++;
+          return [];
+        }),
+      ],
+    );
+    container.listen(topRatedStoresProvider(null), (_, _) {});
+    container.listen(livesFeedProvider, (_, _) {});
+    await container.read(catalogFeedProvider.future);
+    final memory = container.read(homeScrollProvider)..offset = 2400;
+    final router = GoRouter(
+      initialLocation: '/saved',
+      routes: [
+        ShellRoute(
+          builder: (_, _, child) => MainScaffold(child: child),
+          routes: [
+            GoRoute(
+              path: '/saved',
+              builder: (_, _) => const Text('Productos guardados'),
+            ),
+            GoRoute(
+              path: '/home',
+              builder: (_, _) => Consumer(
+                builder: (_, ref, _) {
+                  ref.watch(catalogFeedProvider);
+                  return const Text('Catálogo');
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Productos guardados'), findsOneWidget);
+    expect(repo.cursors, [null]);
+
+    await tester.tap(find.text('Inicio'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Catálogo'), findsOneWidget);
+    expect(repo.cursors, [null, null]);
+    expect(storeLoads, 2);
+    expect(liveLoads, AppFeatures.livesEnabled ? 2 : 1);
+    expect(memory.offset, 0);
+    expect(memory.userRefresh, isFalse);
+  });
+
+  test('Para ti envía mix y pagina con el cursor opaco', () async {
+    await _withApiCatalog();
+    final repo = _CatalogRepository()..paged = true;
+    final container = ProviderContainer.test(
+      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+    );
+
+    expect(container.read(catalogSortProvider), CatalogSort.mix);
+    await container.read(catalogFeedProvider.future);
+    await container.read(catalogPagerProvider.notifier).loadMore();
+
+    expect(repo.sorts, ['mix', 'mix']);
+    expect(repo.cursors, [null, 'x:pagina-2']);
+  });
+
+  test('Un 400 de mix reintenta una vez y pagina con recent', () async {
+    await _withApiCatalog();
+    final repo = _CatalogRepository()
+      ..rejectMix = true
+      ..paged = true;
+    final container = ProviderContainer.test(
+      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+    );
+    container.read(catalogAudienceProvider.notifier).state = 'WOMEN';
+    container.listen(catalogFeedProvider, (_, next) => expect(next.hasError, isFalse));
+
+    await container.read(catalogFeedProvider.future);
+    expect(repo.sorts, ['mix', 'recent']);
+    await container.read(catalogPagerProvider.notifier).loadMore();
+
+    expect(repo.sorts, ['mix', 'recent', 'recent']);
+    expect(repo.cursors, [null, null, 'x:pagina-2']);
+    expect(repo.audiences, ['WOMEN', 'WOMEN', 'WOMEN']);
+    expect(container.read(catalogSortProvider), CatalogSort.mix);
+    expect(container.read(catalogAudienceSupportedProvider), isTrue);
+  });
+
+  test('Un cursor rechazado detiene la paginación', () async {
+    await _withApiCatalog();
+    final repo = _CatalogRepository()
+      ..paged = true
+      ..rejectCursor = true;
+    final container = ProviderContainer.test(
+      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+    );
+
+    await container.read(catalogFeedProvider.future);
+    final pager = container.read(catalogPagerProvider.notifier);
+    await pager.loadMore();
+    await pager.loadMore();
+
+    expect(repo.cursors, [null, 'x:pagina-2']);
+    expect(container.read(catalogPagerProvider).hasMore, isFalse);
+    expect(container.read(catalogPagerProvider).loading, isFalse);
+  });
+
   test(
     'Un 400 con público repite la búsqueda sin ese filtro y lo oculta en la sesión',
     () async {
@@ -193,12 +388,25 @@ void main() {
   );
 }
 
+Future<void> _withApiCatalog() async {
+  final wasMock = AppEnv.useMock;
+  SharedPreferences.setMockInitialValues({'app_demo_mode': false});
+  AppEnv.load(await SharedPreferences.getInstance());
+  addTearDown(() async {
+    SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
+    AppEnv.load(await SharedPreferences.getInstance());
+  });
+}
+
 class _CatalogRepository implements CatalogRepository {
   final queries = <String?>[];
   final audiences = <String?>[];
   bool rejectAudience = false;
+  bool rejectMix = false;
+  bool rejectCursor = false;
   bool paged = false;
   final cursors = <String?>[];
+  final sorts = <String?>[];
   Product? _product;
 
   @override
@@ -224,6 +432,14 @@ class _CatalogRepository implements CatalogRepository {
   }) async {
     queries.add(q);
     cursors.add(cursor);
+    sorts.add(sort);
+    audiences.add(audience);
+    if (rejectAudience && audience != null) {
+      throw ValidationException('Revisa el campo audience');
+    }
+    if ((rejectMix && sort == 'mix') || (rejectCursor && cursor != null)) {
+      throw ValidationException('Datos inválidos');
+    }
     if (paged) {
       final first = cursor == null;
       final items = [
@@ -239,12 +455,9 @@ class _CatalogRepository implements CatalogRepository {
         total: 40,
         page: page,
         limit: limit,
-        nextCursor: first ? 'producto-19' : null,
+        nextCursor: first ? 'x:pagina-2' : null,
       );
     }
-    audiences.add(audience);
-    if (rejectAudience && audience != null)
-      throw ValidationException('Datos inválidos');
     final items = [?_product];
     return ProductPage(
       items: items,
