@@ -26,6 +26,7 @@ class MeProfile {
     this.seller,
     this.delivery,
     this.staff,
+    this.rawJson,
   });
 
   final String id;
@@ -47,8 +48,10 @@ class MeProfile {
 
   /// Membresía de encargado (rol STORE_MANAGER).
   final MeStaff? staff;
+  final Json? rawJson;
 
   factory MeProfile.fromJson(Json j) => MeProfile(
+        rawJson: j,
         id: asString(j['id']),
         email: asString(j['email']),
         displayName: asString(j['displayName']),

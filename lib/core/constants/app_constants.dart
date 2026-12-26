@@ -13,6 +13,7 @@ class AppConstants {
 
   // Claves de Storage
   static const String keyJwtToken = 'jwt_token';
+  static const String keyCachedMe = 'cached_me';
   static const String keyTemp2faToken = 'temp_2fa_token';
   static const String keyIsFirstLaunch = 'is_first_launch';
   static const String keyThemeMode = 'theme_mode';

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import '../network/api/storage_api.dart';
 import '../network/api_client.dart';
 import '../network/json_utils.dart';
@@ -25,6 +26,7 @@ import '../network/api_call.dart';
 import '../providers/devices_provider.dart';
 import '../providers/favorites_provider.dart';
 import '../storage/storage_provider.dart';
+import '../storage/secure_storage_service.dart';
 import '../constants/app_enums.dart';
 import '../providers/admin_provider.dart';
 import '../providers/catalog_provider.dart';
@@ -100,11 +102,18 @@ class Session {
 /// Sesión (03-guia-frontend §2):
 /// - Sin token → [AuthUnauthenticated] → login.
 /// - Con token → `GET /users/me` → [AuthAuthenticated].
-/// - JWT de 7 días sin refresh: un 401 cierra la sesión ([sessionExpired]).
+/// - El servidor fija la duración del JWT (90 días). Un 401 cierra la sesión.
 ///
 /// Con `USE_MOCK=false` llama a la API; si no, usa el mock de siempre.
-class AuthNotifier extends StateNotifier<AuthState> {
+class AuthNotifier extends StateNotifier<AuthState> with WidgetsBindingObserver {
   final Ref ref;
+  static const _retryDelays = [3, 6, 12, 24, 30];
+  int _sessionVersion = 0;
+  int _retryIndex = 0;
+  Timer? _retryTimer;
+  Timer? _splashTimer;
+  VoidCallback? _retryNow;
+  WidgetsBinding? _recoveryBinding;
 
   AuthNotifier(this.ref) : super(AuthInitial()) {
     checkAuthStatus();
@@ -128,8 +137,31 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   // ── API: sesión desde GET /users/me ──────────────────────────────────
 
-  /// Pide `GET /users/me` y sincroniza tienda, banco, plan y productos.
-  Future<AuthAuthenticated> _loadMe({AppRole? keepRole}) async => _authFromMe(await _repo.me(), keepRole: keepRole);
+  SecureStorageService get _storage => ref.read(secureStorageServiceProvider);
+
+  AppRole? get _currentRole {
+    final current = state;
+    return current is AuthAuthenticated ? current.activeRole : null;
+  }
+
+  bool _isCurrent(int version) => mounted && version == _sessionVersion;
+
+  Future<bool> _matchesSession(int version, String? token) async =>
+      _isCurrent(version) && await _storage.getToken() == token && _isCurrent(version);
+
+  Future<void> _cacheMe(String token, MeProfile me) async {
+    final raw = me.rawJson;
+    if (raw == null) return;
+    try {
+      await _storage.saveCachedMe(token, jsonEncode(raw));
+    } catch (_) {}
+  }
+
+  void _publishMe(MeProfile me, String? token, {AppRole? keepRole}) {
+    final profile = _authFromMe(me, keepRole: keepRole);
+    if (token != null) unawaited(_cacheMe(token, me));
+    state = profile;
+  }
 
   /// Sesión a partir del perfil (`GET /users/me` o la respuesta de
   /// confirmar el cambio de correo/celular).
@@ -251,9 +283,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
     ref.read(productsProvider.notifier).loadMine().catchError((_) {});
   }
 
-  Future<void> _startSession(String accessToken) async {
-    await ref.read(secureStorageServiceProvider).saveToken(accessToken);
-    state = await _loadMe();
+  Future<void> _startSession(String accessToken, int version, {AppRole? role}) async {
+    if (!_isCurrent(version)) return;
+    await _storage.saveToken(accessToken);
+    if (!_isCurrent(version)) return;
+    final me = await _repo.me();
+    if (!await _matchesSession(version, accessToken)) return;
+    _publishMe(me, accessToken, keepRole: role);
     _afterLogin();
   }
 
@@ -267,7 +303,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
     if (current is! AuthAuthenticated) return;
     try {
-      state = await _loadMe(keepRole: current.activeRole);
+      final version = _sessionVersion;
+      final token = await _storage.getToken();
+      if (!_isCurrent(version)) return;
+      final me = await _repo.me();
+      if (await _matchesSession(version, token)) _publishMe(me, token, keepRole: _currentRole);
     } catch (_) {}
   }
 
@@ -275,6 +315,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final userId = Session.userId;
     final initial = state;
     if (initial is! AuthAuthenticated || AppEnv.useMock) return;
+    final version = _sessionVersion;
     String? url;
     if (jpeg != null) {
       final upload = await ref.read(storageApiProvider).uploadFile(FormData.fromMap({
@@ -285,26 +326,32 @@ class AuthNotifier extends StateNotifier<AuthState> {
       url = upload.url.trim();
       if (url.isEmpty) throw const FormatException('Falta la URL de la foto');
     }
-    if (!mounted || Session.userId != userId) return;
+    if (!_isCurrent(version) || Session.userId != userId) return;
     final user = state;
     if (user is! AuthAuthenticated) return;
     // El DTO generado omite los nulos. Para quitar la foto hay que enviarlo.
+    String? token;
+    try {
+      token = await _storage.getToken();
+    } catch (_) {}
+    if (!_isCurrent(version)) return;
     final result = await ref.read(apiClientProvider).patch('/users/me',
         data: {'profilePictureUrl': url});
-    if (!mounted || Session.userId != userId) return;
+    if (!_isCurrent(version) || Session.userId != userId) return;
     final current = state;
     if (current is AuthAuthenticated) {
       final me = MeProfile.fromJson(asJson(result));
-      state = _authFromMe(me, keepRole: current.activeRole);
+      _publishMe(me, token, keepRole: current.activeRole);
     }
   }
 
   /// Al abrir la app: sin token va a login; con token pide el perfil.
   Future<void> checkAuthStatus() async {
+    final version = _newSessionOperation();
     try {
       state = AuthLoading();
-      final storage = ref.read(secureStorageServiceProvider);
-      final token = await storage.getToken();
+      final token = await _storage.getToken();
+      if (!_isCurrent(version)) return;
       if (token == null) {
         state = AuthUnauthenticated();
         return;
@@ -313,35 +360,169 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = _me ?? _defaultProfile('+591 71234567');
         return;
       }
-      state = await _loadMe();
-    } on AppException catch (e) {
-      if (e.statusCode == 401) {
-        await ref.read(secureStorageServiceProvider).deleteToken();
-        state = AuthUnauthenticated();
-      } else {
-        state = AuthError(e.message);
-      }
+      final cached = await _readCachedMe(token);
+      if (!_isCurrent(version)) return;
+      _recoveryBinding = WidgetsBinding.instance..addObserver(this);
+      await _checkStoredSession(version, token, cached);
     } catch (e) {
-      state = AuthError(e.toString());
+      if (_isCurrent(version)) state = AuthError(_message(e));
     }
+  }
+
+  Future<MeProfile?> _readCachedMe(String token) async {
+    final storage = _storage;
+    String? raw;
+    try {
+      raw = await storage.getCachedMe();
+    } catch (_) {
+      return null;
+    }
+    if (raw == null) return null;
+    try {
+      final json = asJson(jsonDecode(raw));
+      final id = json['id'];
+      final roles = json['roles'];
+      if (id is String && id.trim().isNotEmpty && json['status'] == 'ACTIVE' &&
+          roles is List && roles.isNotEmpty && roles.every((role) => role is String)) {
+        return MeProfile.fromJson(json);
+      }
+    } catch (_) {}
+    try {
+      await storage.deleteCachedMe(token);
+    } catch (_) {}
+    return null;
+  }
+
+  static bool _isTransient(Object error) => error is NetworkException ||
+      error is TimeoutException ||
+      (error is AppException && (error.statusCode == 429 || (error.statusCode ?? 0) >= 500));
+
+  Future<void> _checkStoredSession(int version, String token, MeProfile? cached) async {
+    try {
+      await _recoverStoredSession(version, token, cached);
+    } catch (e) {
+      if (!_isCurrent(version)) return;
+      _stopRecovery();
+      Session.clear();
+      state = AuthError(_message(e));
+    }
+  }
+
+  Future<void> _recoverStoredSession(int version, String token, MeProfile? cached) async {
+    try {
+      if (!await _matchesSession(version, token)) {
+        if (_isCurrent(version)) _stopRecovery();
+        return;
+      }
+      if (cached != null) {
+        _splashTimer = Timer(const Duration(seconds: 6), () async {
+          try {
+            if (await _matchesSession(version, token) && _splashTimer != null && state is AuthLoading) {
+              state = _authFromMe(cached);
+            }
+          } catch (_) {}
+        });
+      }
+      late final MeProfile me;
+      try {
+        me = await _repo.me(sessionCheckToken: token, isSessionCheckCurrent: () => _isCurrent(version));
+      } finally {
+        if (_isCurrent(version)) {
+          _splashTimer?.cancel();
+          _splashTimer = null;
+        }
+      }
+      if (!await _matchesSession(version, token)) {
+        if (_isCurrent(version)) _stopRecovery();
+        return;
+      }
+      _publishMe(me, token, keepRole: _currentRole);
+      _stopRecovery();
+    } catch (error) {
+      if (!await _matchesSession(version, token)) {
+        if (_isCurrent(version)) _stopRecovery();
+        return;
+      }
+      final status = error is AppException ? error.statusCode : null;
+      if (_isTransient(error)) {
+        if (state is AuthLoading && cached != null) {
+          state = _authFromMe(cached);
+        } else if (state is AuthLoading) {
+          state = AuthError(_message(error));
+        }
+        _scheduleRetry(version, token);
+        return;
+      }
+      _stopRecovery();
+      Session.clear();
+      if (status == 401) {
+        await _storage.deleteToken(ifToken: token);
+        if (_isCurrent(version)) state = AuthUnauthenticated();
+      } else {
+        state = AuthError(_message(error));
+        if (status == 403) {
+          try {
+            await _storage.deleteCachedMe(token);
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  void _scheduleRetry(int version, String token) {
+    if (!_isCurrent(version)) return;
+    final delay = _retryDelays[_retryIndex];
+    if (_retryIndex < _retryDelays.length - 1) _retryIndex++;
+    void retry() {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _retryNow = null;
+      unawaited(_checkStoredSession(version, token, null));
+    }
+    _retryNow = retry;
+    _retryTimer = Timer(Duration(seconds: delay), retry);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _retryNow?.call();
+  }
+
+  void _stopRecovery() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryNow = null;
+    _splashTimer?.cancel();
+    _splashTimer = null;
+    _recoveryBinding?.removeObserver(this);
+    _recoveryBinding = null;
+    _retryIndex = 0;
+  }
+
+  int _newSessionOperation() {
+    _stopRecovery();
+    return ++_sessionVersion;
   }
 
   /// POST /auth/login. Login por celular + contraseña.
   /// - Cuenta no activa → 401 con [AuthMessages.suspended].
   /// - Con 2FA (solo vendedores) → [AuthTwoFactorRequired] con tempToken (5 min).
   Future<void> login(String phone, String password) async {
+    final version = _newSessionOperation();
     state = AuthLoading();
     if (AppEnv.useApi) {
       try {
         final result = await _repo.login(phone: phone, password: password);
+        if (!_isCurrent(version)) return;
         if (result.tempToken != null) {
           await ref.read(secureStorageServiceProvider).saveTemp2faToken(result.tempToken!);
+          if (!_isCurrent(version)) return;
           state = AuthTwoFactorRequired(tempToken: result.tempToken!, phone: phone);
           return;
         }
-        await _startSession(result.accessToken!);
+        await _startSession(result.accessToken!, version);
       } catch (e) {
-        state = AuthError(_message(e));
+        if (_isCurrent(version)) state = AuthError(_message(e));
       }
       return;
     }
@@ -521,16 +702,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<String?> verifyTwoFa(String code) async {
     final current = state;
     if (current is! AuthTwoFactorRequired) return 'La sesión expiró. Vuelve a iniciar sesión.';
+    final version = _newSessionOperation();
     final secureStorage = ref.read(secureStorageServiceProvider);
     if (AppEnv.useApi) {
       try {
         final token = await _repo.verifyTwoFactor(tempToken: current.tempToken, code: code);
+        if (!_isCurrent(version)) return null;
         await secureStorage.deleteTemp2faToken();
-        await _startSession(token);
+        await _startSession(token, version);
         return null;
       } on AppException catch (e) {
         // tempToken vencido (5 min) → volver a login.
-        if (e.statusCode == 401 && e.message.toLowerCase().contains('token')) state = AuthUnauthenticated();
+        if (_isCurrent(version) && e.statusCode == 401 && e.message.toLowerCase().contains('token')) {
+          state = AuthUnauthenticated();
+        }
         return e.message;
       } catch (e) {
         return _message(e);
@@ -626,6 +811,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }) async {
     final withCi = ci != null && ci.trim().isNotEmpty;
     if (AppEnv.useApi) {
+      final version = _newSessionOperation();
       try {
         final name = displayName?.trim();
         final token = await _repo.register(
@@ -637,10 +823,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           ci: withCi ? ci.trim() : null,
           displayName: name == null || name.isEmpty ? null : name,
         );
-        await ref.read(secureStorageServiceProvider).saveToken(token);
-        final profile = await _loadMe();
-        state = withCi ? profile.copyWith(activeRole: AppRole.seller) : profile;
-        _afterLogin();
+        await _startSession(token, version, role: withCi ? AppRole.seller : null);
         return null;
       } catch (e) {
         return _message(e);
@@ -751,6 +934,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   @override
   void dispose() {
+    _stopRecovery();
     _contactChangeExpiry?.cancel();
     super.dispose();
   }
@@ -859,9 +1043,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (current is! AuthAuthenticated) return 'Inicia sesión de nuevo';
     if (AppEnv.useApi) {
       try {
+        final version = _sessionVersion;
+        final token = await _storage.getToken();
+        if (!_isCurrent(version)) return 'Inicia sesión de nuevo';
         final r = await _repo.confirmContactChange(changeId, code.trim());
-        await ref.read(secureStorageServiceProvider).saveToken(r.accessToken);
-        state = _authFromMe(r.me, keepRole: current.activeRole);
+        if (!await _matchesSession(version, token)) return 'Inicia sesión de nuevo';
+        final newVersion = _newSessionOperation();
+        await _storage.saveToken(r.accessToken);
+        if (!await _matchesSession(newVersion, r.accessToken)) return 'Inicia sesión de nuevo';
+        _publishMe(r.me, r.accessToken, keepRole: _currentRole);
         _setPendingContactChange(null);
         // El socket abierto usa el token viejo (el back lo cierra): se
         // vuelve a conectar con el nuevo.
@@ -898,6 +1088,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// No hay endpoint de logout: se borra el token local y, si se registró
   /// push, `DELETE /users/me/devices/:token`.
   Future<void> logout() async {
+    final version = _newSessionOperation();
     final current = state;
     if (AppEnv.useMock && current is AuthAuthenticated) _me = current;
     _mockChange = null;
@@ -913,6 +1104,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // reconstruye solo al cerrar sesión (leerlo desde AuthNotifier es circular).
     state = AuthLoading();
     await ref.read(secureStorageServiceProvider).deleteToken();
+    if (!_isCurrent(version)) return;
     Session.clear();
     if (AppEnv.useApi) {
       // Con la API no queda nada del usuario anterior en memoria: se
@@ -930,8 +1122,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// (p. ej. «Tu sesión expiró. Inicia sesión de nuevo.»).
   Future<void> sessionExpired([String? message]) async {
     if (state is! AuthAuthenticated) return;
+    final version = _newSessionOperation();
     _setPendingContactChange(null);
     await ref.read(secureStorageServiceProvider).deleteToken();
+    if (!_isCurrent(version)) return;
     _me = null;
     Session.clear();
     final text = message == null || message.trim().isEmpty || message == 'Unauthorized' ? AuthMessages.sessionExpired : message;
@@ -940,9 +1134,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// El chat desconecta al usuario al llegar a 3 strikes (cuenta BANNED).
   Future<void> bannedByStrikes() async {
+    final version = _newSessionOperation();
     if (AppEnv.useMock) ref.read(adminUsersProvider.notifier).setBanned(kCurrentBuyerId, true);
     Session.clear();
     await ref.read(secureStorageServiceProvider).deleteToken();
+    if (!_isCurrent(version)) return;
     _me = null;
     state = AuthError(AuthMessages.bannedByStrikes);
   }
@@ -985,8 +1181,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (current is! AuthAuthenticated || current.isSeller) return null;
     if (AppEnv.useApi) {
       try {
+        final version = _sessionVersion;
+        final token = await _storage.getToken();
+        if (!_isCurrent(version)) return null;
         await _repo.upgradeToSeller(ci: ci);
-        state = (await _loadMe()).copyWith(activeRole: AppRole.seller);
+        if (!_isCurrent(version)) return null;
+        final me = await _repo.me();
+        if (await _matchesSession(version, token)) _publishMe(me, token, keepRole: AppRole.seller);
         return null;
       } catch (e) {
         return _message(e);

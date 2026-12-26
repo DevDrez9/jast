@@ -3,6 +3,7 @@ import '../../../core/network/api/auth_api.dart';
 import '../../../core/network/api/contact_change_api.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/auth_interceptor.dart';
 import '../../../core/network/dto/dto.dart';
 import '../../../core/network/json_utils.dart';
 import 'me_profile.dart';
@@ -82,7 +83,11 @@ class AuthRepository {
     return asString(data['accessToken']);
   }
 
-  Future<MeProfile> me() async => MeProfile.fromJson(asJson(await _api.get('/users/me')));
+  Future<MeProfile> me({String? sessionCheckToken, bool Function()? isSessionCheckCurrent}) async {
+    final options = sessionCheckToken == null ? null : ApiClient.bearer(sessionCheckToken);
+    options?.extra = {AuthInterceptor.sessionCheck: isSessionCheckCurrent};
+    return MeProfile.fromJson(asJson(await _api.get('/users/me', options: options)));
+  }
 
   Future<void> upgradeToSeller({required String ci}) =>
       _api.post('/users/upgrade-to-seller', data: {'ci': ci});
@@ -125,7 +130,9 @@ class AuthRepository {
   /// incluida la actual: hay que guardar el token nuevo.
   Future<({MeProfile me, String accessToken})> confirmContactChange(String changeId, String code) async {
     final data = asJson(await _api.post('/users/me/contact-change/$changeId/confirm', data: {'code': code}));
-    return (me: MeProfile.fromJson(data), accessToken: asString(data['accessToken']));
+    final profile = Map<String, dynamic>.of(data);
+    final accessToken = asString(profile.remove('accessToken'));
+    return (me: MeProfile.fromJson(profile), accessToken: accessToken);
   }
 
   /// POST /auth/2fa/generate → `{ secret, qrCode }` (qrCode es un data URL).

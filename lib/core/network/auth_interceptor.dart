@@ -26,6 +26,9 @@ class AuthInterceptor extends Interceptor {
   /// celular (guía back 15-10-2026 §2).
   static const _no401Logout = ['/users/me/contact-change'];
 
+  /// La comprobación de sesión maneja su propio 401 con el token que usó.
+  static const sessionCheck = 'sessionCheck';
+
   AuthInterceptor(this._secureStorageService, {required this.onSessionExpired, this.onRestricted});
 
   @override
@@ -42,17 +45,26 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
-    // 401 fuera de /auth/*: token vencido (7 días, sin refresh), cuenta
+    // 401 fuera de /auth/*: token vencido (90 días según el servidor), cuenta
     // baneada o eliminada → cerrar sesión e ir a login (03-guia-frontend §1).
     // También el token revocado (cambio de correo/celular o contraseña
     // restablecida): «Tu sesión expiró. Inicia sesión de nuevo.».
     final restriction = AccountRestriction.fromResponse(err.response?.statusCode, err.response?.data);
+    final sessionCheckIsCurrent = err.requestOptions.extra[sessionCheck] as bool Function()?;
     if (restriction != null) {
+      if (sessionCheckIsCurrent != null) {
+        final token = await _secureStorageService.getToken();
+        if (!sessionCheckIsCurrent() || token == null ||
+            err.requestOptions.headers['Authorization'] != 'Bearer $token') {
+          return handler.next(err);
+        }
+      }
       onRestricted?.call(restriction);
       return handler.next(err);
     }
     final path = err.requestOptions.path;
     if (err.response?.statusCode == 401 &&
+        sessionCheckIsCurrent == null &&
         !path.startsWith('/auth/') &&
         !_no401Logout.any(path.startsWith)) {
       final token = await _secureStorageService.getToken();

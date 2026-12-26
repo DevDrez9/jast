@@ -9,7 +9,7 @@ JOTA es una plataforma de compra/venta estilo Mercado Libre + Mercado Pago, enfo
 - **Sockets**: Socket.io (con adapter de Redis) - **solo** para el módulo de Chat en tiempo real.
 - **Búsqueda**: MeiliSearch opcional para búsqueda, con fallback automático a Postgres.
 - **Storage (Disco Local)**: Subida en dos pasos siempre. `POST /storage/upload` o `/storage/upload-multiple` (context: `products`, `profiles`, `chat`, `documents` o `categories`) devuelve la(s) URL(s), y esa URL se manda como campo normal al crear/editar la entidad.
-- **Autenticación**: JWT de 7 días, sin refresh token. "Logout" es borrar el token local; un baneo corta el acceso al instante porque cada request revalida el estado contra la base de datos.
+- **Autenticación**. El servidor fija la duración del JWT (90 días), sin refresh token. Al cerrar sesión se borra el token local. Cada petición revalida el estado de la cuenta contra la base de datos.
 
 ## Roles del Sistema
 Un usuario tiene un arreglo de roles (`roles: Role[]`), puede tener varios a la vez. El frontend debe leer roles del usuario logueado y mostrar/ocultar navegación según corresponda (un mismo usuario puede necesitar un selector Comprar/Vender).
