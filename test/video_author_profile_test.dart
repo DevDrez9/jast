@@ -9,6 +9,7 @@ import 'package:jota_store/core/auth/auth_provider.dart';
 import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/error/app_exception.dart';
 import 'package:jota_store/core/network/api_client.dart';
+import 'package:jota_store/core/providers/share_provider.dart';
 import 'package:jota_store/core/widgets/skeleton.dart';
 import 'package:jota_store/features/videos/application/videos_providers.dart';
 import 'package:jota_store/features/videos/data/video_models.dart';
@@ -91,6 +92,7 @@ void main() {
       overrides: [
         authProvider.overrideWith((ref) => _Session(ref, own)),
         sessionScopeProvider.overrideWithValue(own ? userId : null),
+        shareConfigProvider.overrideWith((ref) async => null),
         publicVideosRepositoryProvider.overrideWithValue(repository),
       ],
       child: MaterialApp.router(routerConfig: router),

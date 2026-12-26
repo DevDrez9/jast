@@ -37,6 +37,7 @@ final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
       baseUrl: _shareBaseUrl,
       productUrlTemplate: '$_shareBaseUrl/p/{productId}',
       storeUrlTemplate: '$_shareBaseUrl/t/{sellerId}',
+      userUrlTemplate: '$_shareBaseUrl/u/{userId}',
       iosAppIds: [],
     );
   }
@@ -48,6 +49,7 @@ final shareConfigProvider = FutureProvider<ShareConfigDto?>((ref) async {
       productUrlTemplate: _productionShareTemplate(config.productUrlTemplate),
       storeUrlTemplate: _productionShareTemplate(config.storeUrlTemplate),
       videoUrlTemplate: config.videoUrlTemplate,
+      userUrlTemplate: _productionShareTemplate(config.userUrlTemplate),
       androidPackage: config.androidPackage,
       androidStoreUrl: config.androidStoreUrl,
       iosAppIds: config.iosAppIds,
@@ -63,9 +65,10 @@ String? _productionShareTemplate(String? template) => template?.replaceFirst(
       _shareBaseUrl,
     );
 
-/// Enlace para compartir un producto o una tienda, o null si compartir no
-/// está habilitado.
-final shareLinkProvider = Provider.family<String?, ({String? productId, String? sellerId})>((ref, target) {
+/// Enlace de un producto, una tienda o un perfil de videos.
+final shareLinkProvider = Provider.family<
+    String?,
+    ({String? productId, String? sellerId, String? userId})>((ref, target) {
   final config = ref.watch(shareConfigProvider).value;
   if (config == null || !config.enabled) return null;
   if (target.productId != null) {
@@ -73,6 +76,9 @@ final shareLinkProvider = Provider.family<String?, ({String? productId, String? 
   }
   if (target.sellerId != null) {
     return config.storeUrlTemplate?.replaceAll('{sellerId}', Uri.encodeComponent(target.sellerId!));
+  }
+  if (target.userId != null) {
+    return config.userUrlTemplate?.replaceAll('{userId}', Uri.encodeComponent(target.userId!));
   }
   return null;
 });
@@ -83,9 +89,10 @@ Future<void> copyShareLink(BuildContext context, String link, {required String w
   await Clipboard.setData(ClipboardData(text: link));
   if (!context.mounted) return;
   HapticFeedback.lightImpact();
+  final subject = what.startsWith('el ') ? 'del ${what.substring(3)}' : 'de $what';
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(AppEnv.isDemo ? 'Enlace de $what copiado (demo): $link' : 'Enlace de $what copiado. Pégalo en WhatsApp o donde quieras.'),
+      content: Text(AppEnv.isDemo ? 'Enlace $subject copiado (demo): $link' : 'Enlace $subject copiado. Pégalo en WhatsApp o donde quieras.'),
     ));
 }

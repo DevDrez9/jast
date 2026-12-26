@@ -13,6 +13,7 @@ class HomeCityButton extends ConsumerWidget {
   const HomeCityButton({super.key});
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
+    FocusManager.instance.primaryFocus?.unfocus(); // el teclado no vuelve a tapar los resultados
     final current = ref.read(homeLocationProvider);
     final choice = await showModalBottomSheet<_Choice>(
       context: context,

@@ -15,7 +15,6 @@ import '../../../../core/config/app_env.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
 import '../../../../core/providers/store_discovery_provider.dart';
-import '../../../../core/utils/status_labels.dart';
 import '../../../../core/providers/home_location_provider.dart';
 import '../widgets/home_city_button.dart';
 import '../../../../core/providers/notifications_provider.dart';
@@ -125,45 +124,33 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
     context.push('/product/${product.id}', extra: 'catalog');
   }
 
-  /// Grid de productos. Con una ciudad elegida, primero los de esa ciudad
-  /// (llegan antes) y después los del resto de Bolivia (envío interciudad).
-  List<Widget> _productSlivers(List<Product> products) {
-    final location = ref.watch(homeLocationProvider);
+  List<Widget> _productSlivers(List<Product> products, HomeLocation location, String? emptyLocal) {
     if (location.national) return [_grid(products, offset: 0)];
-    // `Product.department` guarda la etiqueta («La Paz»), no el código de la API.
-    final dept = location.department!.label;
-    final local = [for (final p in products) if (p.department == dept) p];
-    final others = [for (final p in products) if (p.department != dept) p];
-    final textTheme = Theme.of(context).textTheme;
-    Widget header(String title, String subtitle) => SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.md, AppSpacing.margin, AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: textTheme.titleMedium),
-                Text(subtitle, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
-              ],
-            ),
-          ),
-        );
-    return [
-      if (local.isNotEmpty) ...[
-        header('En ${location.city}', AppFeatures.deliveryAvailable
-            ? 'Tiendas de tu ciudad: envío local, llega antes'
-            : 'Explora productos de tiendas de tu ciudad'),
-        _grid(local, offset: 0),
-      ] else
-        header('Todavía no hay productos en ${location.city}', AppFeatures.deliveryAvailable
-            ? 'Mira lo que llega desde otras ciudades'
-            : 'Explora productos de otras ciudades'),
-      if (others.isNotEmpty) ...[
-        header('Del resto de Bolivia', AppFeatures.deliveryAvailable
-            ? 'Llegan por envío interciudad'
-            : 'Explora productos de tiendas de otros departamentos'),
-        _grid(others, offset: local.length),
-      ],
+    final phases = location.catalogPhases;
+    final groups = [for (final _ in phases) <Product>[]];
+    for (final product in products) {
+      final group = phases.indexWhere((phase) => phase.matches(product));
+      groups[group].add(product);
+    }
+
+    Widget header(String title) => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.margin, AppSpacing.md, AppSpacing.margin, AppSpacing.sm),
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      ),
+    );
+
+    final slivers = <Widget>[
+      if (groups.first.isEmpty && emptyLocal != null) header(emptyLocal),
     ];
+    var offset = 0;
+    for (var i = 0; i < phases.length; i++) {
+      final group = groups[i];
+      if (group.isEmpty) continue;
+      slivers.addAll([header(phases[i].title), _grid(group, offset: offset)]);
+      offset += group.length;
+    }
+    return slivers;
   }
 
   Widget _grid(List<Product> products, {required int offset}) {
@@ -195,12 +182,23 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
       if (_scroll.hasClients) _scroll.jumpTo(0);
       unawaited(_refreshKey.currentState?.show() ?? _refresh());
     });
+    ref.listen(homeLocationProvider, (previous, next) {
+      if (next.source != HomeLocationSource.manual || previous?.searchKey == next.searchKey) return;
+      ref.read(homeScrollProvider).offset = 0;
+      _alreadyAnimated.clear();
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    });
     final catalog = ref.watch(filteredCatalogProvider);
     final auth = ref.watch(authProvider);
     final sellerMode = auth is AuthAuthenticated && auth.activeRole == AppRole.seller;
     final query = ref.watch(searchQueryProvider).trim();
-    final isBrowsing = ref.watch(selectedCategoryProvider) == 'Todos' &&
-        ref.watch(catalogAudienceProvider) == null && query.isEmpty;
+    final hasSearch = ref.watch(selectedCategoryProvider) != 'Todos' || query.isNotEmpty;
+    final isBrowsing = !hasSearch && ref.watch(catalogAudienceProvider) == null;
+    final location = ref.watch(homeLocationProvider);
+    final pager = ref.watch(catalogPagerProvider);
+    final emptyLocal = !location.national && (AppEnv.useMock || pager.firstPhaseEmpty)
+        ? (hasSearch ? 'No hay resultados en ${location.city}' : 'Todavía no hay productos en ${location.city}')
+        : null;
 
     // Atrás de Android con una búsqueda o categoría activa: vuelve a la
     // portada en vez de cerrar la app.
@@ -238,6 +236,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
           },
           child: CustomScrollView(
           controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             const SliverToBoxAdapter(child: _CategoryFilters()),
             if (isBrowsing)
@@ -288,16 +287,16 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
                         hasScrollBody: false,
                         child: EmptyState(
                           icon: Icons.search_off_rounded,
-                          title: 'Sin resultados',
+                          title: emptyLocal ?? 'Sin resultados',
                           message: 'No encontramos productos con esos filtros. Prueba con otra palabra o categoría.',
                           actionText: 'Ver todo el catálogo',
                           onAction: _clearFilters,
                         ),
                       ),
                     ]
-                  : _productSlivers(products),
+                  : _productSlivers(products, location, emptyLocal),
             ),
-            if (catalog.hasValue && ref.watch(catalogPagerProvider).loading)
+            if (catalog.hasValue && !catalog.isLoading && pager.loading)
               const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.all(AppSpacing.md),

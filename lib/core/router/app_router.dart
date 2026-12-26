@@ -150,6 +150,7 @@ bool _isPublicLocation(String location) =>
     location.startsWith('/t/') ||
     location.startsWith('/l/') ||
     location.startsWith('/v/') ||
+    location.startsWith('/u/') ||
     location.startsWith('/videos/') ||
     (location.startsWith('/auth') && location != '/auth/kyc') ||
     location == '/reset-password';
@@ -223,7 +224,7 @@ Uri? _shortContentLinkDestination(Uri uri) {
     'p' => '/product/$id',
     't' => '/store-profile/$id',
     'l' => '/lives/$id',
-    'v' => videoDeepLinkLocation(uri),
+    'v' || 'u' => videoDeepLinkLocation(uri),
     _ => null,
   };
   if (path == null) return null;
@@ -242,6 +243,7 @@ class _ContentLinkObserver with WidgetsBindingObserver {
     '/t/',
     '/l/',
     '/v/',
+    '/u/',
     '/product/',
     '/store-profile/',
     '/lives/',
@@ -426,6 +428,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/v/:id',
         redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString() ?? '/home',
+      ),
+      GoRoute(
+        path: '/u/:userId',
+        redirect: (_, state) =>
+            _shortContentLinkDestination(state.uri)?.toString() ?? '/home',
       ),
       GoRoute(
         path: '/videos/author/:userId',

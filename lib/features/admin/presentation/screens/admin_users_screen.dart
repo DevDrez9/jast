@@ -155,7 +155,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
           TextField(
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
-              hintText: 'Buscar por nombre, celular o correo',
+              hintText: 'Buscar por celular, nombre o correo',
             ),
             onChanged: (v) {
               setState(() => _query = v.trim().toLowerCase());
@@ -214,6 +214,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       ),
                     ],
                   ),
+                  // Al eliminar una cuenta el servidor cambia su celular por «deleted_…».
+                  if (u.phone.isNotEmpty && !u.phone.startsWith('deleted_'))
+                    Text(
+                      u.phone.replaceFirstMapped(RegExp(r'^\+591(\d{8})$'), (m) => '+591 ${m[1]}'),
+                      style: textTheme.bodyMedium,
+                    ),
                   Text(u.contact, style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary)),
                   const SizedBox(height: AppSpacing.sm),
                   Wrap(

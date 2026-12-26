@@ -10,6 +10,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../providers/share_provider.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
 import 'app_network_image.dart';
 
 Future<void> showShareStoreSheet(
@@ -19,9 +21,54 @@ Future<void> showShareStoreSheet(
   required String storeName,
   String? logoUrl,
 }) async {
-  final link = ref.read(shareLinkProvider((productId: null, sellerId: sellerId)));
+  final link = ref.read(
+    shareLinkProvider((productId: null, sellerId: sellerId, userId: null)),
+  );
   if (link == null) return;
 
+  await _showShareSheet(
+    context,
+    name: storeName,
+    avatarUrl: logoUrl,
+    link: link,
+    shareText: 'Mira la tienda $storeName en Jast: $link',
+    copyWhat: 'la tienda',
+    qrFilePrefix: 'Jast-tienda',
+  );
+}
+
+Future<void> showShareProfileSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String userId,
+  required String name,
+  String? avatarUrl,
+}) async {
+  final link = ref.read(
+    shareLinkProvider((productId: null, sellerId: null, userId: userId)),
+  );
+  if (link == null) return;
+
+  await _showShareSheet(
+    context,
+    name: name,
+    avatarUrl: avatarUrl,
+    link: link,
+    shareText: 'Mira los videos de $name en Jast: $link',
+    copyWhat: 'el perfil',
+    qrFilePrefix: 'Jast-perfil',
+  );
+}
+
+Future<void> _showShareSheet(
+  BuildContext context, {
+  required String name,
+  required String? avatarUrl,
+  required String link,
+  required String shareText,
+  required String copyWhat,
+  required String qrFilePrefix,
+}) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -34,30 +81,43 @@ Future<void> showShareStoreSheet(
       height: min(640, MediaQuery.sizeOf(sheetContext).height * 0.9),
       child: ScaffoldMessenger(
         child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: _ShareStoreSheet(storeName: storeName, logoUrl: logoUrl, link: link),
+          backgroundColor: AppColors.surface.withAlpha(0),
+          body: _ShareSheet(
+            name: name,
+            avatarUrl: avatarUrl,
+            link: link,
+            shareText: shareText,
+            copyWhat: copyWhat,
+            qrFilePrefix: qrFilePrefix,
+          ),
         ),
       ),
     ),
   );
 }
 
-class _ShareStoreSheet extends StatefulWidget {
-  const _ShareStoreSheet({
-    required this.storeName,
-    required this.logoUrl,
+class _ShareSheet extends StatefulWidget {
+  const _ShareSheet({
+    required this.name,
+    required this.avatarUrl,
     required this.link,
+    required this.shareText,
+    required this.copyWhat,
+    required this.qrFilePrefix,
   });
 
-  final String storeName;
-  final String? logoUrl;
+  final String name;
+  final String? avatarUrl;
   final String link;
+  final String shareText;
+  final String copyWhat;
+  final String qrFilePrefix;
 
   @override
-  State<_ShareStoreSheet> createState() => _ShareStoreSheetState();
+  State<_ShareSheet> createState() => _ShareSheetState();
 }
 
-class _ShareStoreSheetState extends State<_ShareStoreSheet> {
+class _ShareSheetState extends State<_ShareSheet> {
   final _qrKey = GlobalKey();
   bool _saving = false;
 
@@ -72,7 +132,7 @@ class _ShareStoreSheetState extends State<_ShareStoreSheet> {
     try {
       final box = buttonContext.findRenderObject()! as RenderBox;
       await SharePlus.instance.share(ShareParams(
-        text: 'Mira la tienda ${widget.storeName} en Jast: ${widget.link}',
+        text: widget.shareText,
         sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
       ));
     } catch (_) {
@@ -102,7 +162,7 @@ class _ShareStoreSheetState extends State<_ShareStoreSheet> {
       if (!mounted) return;
       await Gal.putImageBytes(
         png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
-        name: 'Jast-tienda-${DateTime.now().millisecondsSinceEpoch}',
+        name: '${widget.qrFilePrefix}-${DateTime.now().millisecondsSinceEpoch}',
       );
       _notice('QR guardado en la galería.');
     } catch (_) {
@@ -118,31 +178,33 @@ class _ShareStoreSheetState extends State<_ShareStoreSheet> {
       top: false,
       child: SingleChildScrollView(
         primary: false,
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ClipOval(
               child: AppNetworkImage(
-                url: widget.logoUrl,
+                url: widget.avatarUrl,
                 width: 52,
                 height: 52,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Text(
-              widget.storeName,
+              widget.name,
               style: Theme.of(context).textTheme.titleLarge,
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             RepaintBoundary(
               key: _qrKey,
               child: QrImageView(
                 data: widget.link,
                 size: 244,
-                padding: const EdgeInsets.all(20),
-                backgroundColor: Colors.white,
+                padding: const EdgeInsets.all(AppSpacing.lg + AppSpacing.xs),
+                backgroundColor: AppColors.surface,
                 errorCorrectionLevel: QrErrorCorrectLevel.H,
                 embeddedImage: const AssetImage('assets/branding/app_icon.png'),
                 embeddedImageStyle: QrEmbeddedImageStyle(
@@ -150,17 +212,17 @@ class _ShareStoreSheetState extends State<_ShareStoreSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             SelectableText(widget.link, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Wrap(
               alignment: WrapAlignment.center,
-              spacing: 8,
+              spacing: AppSpacing.sm,
               children: [
                 OutlinedButton.icon(
                   onPressed: () async {
                     try {
-                      await copyShareLink(context, widget.link, what: 'la tienda');
+                      await copyShareLink(context, widget.link, what: widget.copyWhat);
                     } catch (_) {
                       _notice('No se pudo copiar el enlace.');
                     }
@@ -170,6 +232,7 @@ class _ShareStoreSheetState extends State<_ShareStoreSheet> {
                 ),
                 Builder(
                   builder: (buttonContext) => FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                     onPressed: () => _share(buttonContext),
                     icon: const Icon(Icons.share_outlined),
                     label: const Text('Compartir'),

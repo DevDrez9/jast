@@ -180,8 +180,9 @@ class _LiveHostScreenState extends ConsumerState<LiveHostScreen> {
   Future<void> _shareStore(LiveStoreDto store) async {
     await ref.read(shareConfigProvider.future);
     if (!mounted) return;
-    if (ref.read(shareLinkProvider((productId: null, sellerId: store.id))) ==
-        null) {
+    if (ref.read(
+          shareLinkProvider((productId: null, sellerId: store.id, userId: null)),
+        ) == null) {
       showSellerLiveError(
         context,
         'No se pudo obtener el enlace de tu tienda. Inténtalo de nuevo.',

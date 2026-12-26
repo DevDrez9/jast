@@ -138,16 +138,13 @@ void main() {
   );
 
   test('Con la lista desplazada solo se aplica la recarga manual', () async {
-    final wasMock = AppEnv.useMock;
-    SharedPreferences.setMockInitialValues({'app_demo_mode': false});
-    AppEnv.load(await SharedPreferences.getInstance());
-    addTearDown(() async {
-      SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
-      AppEnv.load(await SharedPreferences.getInstance());
-    });
+    final prefs = await _withApiCatalog();
     final repo = _CatalogRepository()..paged = true;
     final container = ProviderContainer.test(
-      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        catalogRepositoryProvider.overrideWithValue(repo),
+      ],
     );
     container.listen(catalogFeedProvider, (_, _) {});
     await container.read(catalogFeedProvider.future);
@@ -256,10 +253,13 @@ void main() {
   });
 
   test('Para ti envía mix y pagina con el cursor opaco', () async {
-    await _withApiCatalog();
+    final prefs = await _withApiCatalog();
     final repo = _CatalogRepository()..paged = true;
     final container = ProviderContainer.test(
-      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        catalogRepositoryProvider.overrideWithValue(repo),
+      ],
     );
 
     expect(container.read(catalogSortProvider), CatalogSort.mix);
@@ -271,12 +271,15 @@ void main() {
   });
 
   test('Un 400 de mix reintenta una vez y pagina con recent', () async {
-    await _withApiCatalog();
+    final prefs = await _withApiCatalog();
     final repo = _CatalogRepository()
       ..rejectMix = true
       ..paged = true;
     final container = ProviderContainer.test(
-      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        catalogRepositoryProvider.overrideWithValue(repo),
+      ],
     );
     container.read(catalogAudienceProvider.notifier).state = 'WOMEN';
     container.listen(catalogFeedProvider, (_, next) => expect(next.hasError, isFalse));
@@ -293,12 +296,15 @@ void main() {
   });
 
   test('Un cursor rechazado detiene la paginación', () async {
-    await _withApiCatalog();
+    final prefs = await _withApiCatalog();
     final repo = _CatalogRepository()
       ..paged = true
       ..rejectCursor = true;
     final container = ProviderContainer.test(
-      overrides: [catalogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        catalogRepositoryProvider.overrideWithValue(repo),
+      ],
     );
 
     await container.read(catalogFeedProvider.future);
@@ -314,17 +320,14 @@ void main() {
   test(
     'Un 400 con público repite la búsqueda sin ese filtro y lo oculta en la sesión',
     () async {
-      final wasMock = AppEnv.useMock;
-      SharedPreferences.setMockInitialValues({'app_demo_mode': false});
-      AppEnv.load(await SharedPreferences.getInstance());
-      addTearDown(() async {
-        SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
-        AppEnv.load(await SharedPreferences.getInstance());
-      });
+      final prefs = await _withApiCatalog();
 
       final repository = _CatalogRepository()..rejectAudience = true;
       final container = ProviderContainer.test(
-        overrides: [catalogRepositoryProvider.overrideWithValue(repository)],
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          catalogRepositoryProvider.overrideWithValue(repository),
+        ],
       );
       container.read(searchQueryProvider.notifier).state = 'bolso';
       container.read(catalogAudienceProvider.notifier).state = 'WOMEN';
@@ -345,18 +348,13 @@ void main() {
   test(
     'Crear un producto vuelve a consultar la búsqueda y los destacados',
     () async {
-      final wasMock = AppEnv.useMock;
-      SharedPreferences.setMockInitialValues({'app_demo_mode': false});
-      AppEnv.load(await SharedPreferences.getInstance());
-      addTearDown(() async {
-        SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
-        AppEnv.load(await SharedPreferences.getInstance());
-      });
+      final prefs = await _withApiCatalog();
 
       final repository = _CatalogRepository();
       var featuredLoads = 0;
       final container = ProviderContainer.test(
         overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
           catalogRepositoryProvider.overrideWithValue(repository),
           homeFeaturedProductsProvider.overrideWith((ref) async {
             featuredLoads++;
@@ -388,14 +386,19 @@ void main() {
   );
 }
 
-Future<void> _withApiCatalog() async {
+Future<SharedPreferences> _withApiCatalog() async {
   final wasMock = AppEnv.useMock;
-  SharedPreferences.setMockInitialValues({'app_demo_mode': false});
-  AppEnv.load(await SharedPreferences.getInstance());
+  SharedPreferences.setMockInitialValues({
+    'app_demo_mode': false,
+    'home_source': 'MANUAL',
+  });
+  final prefs = await SharedPreferences.getInstance();
+  AppEnv.load(prefs);
   addTearDown(() async {
     SharedPreferences.setMockInitialValues({'app_demo_mode': wasMock});
     AppEnv.load(await SharedPreferences.getInstance());
   });
+  return prefs;
 }
 
 class _CatalogRepository implements CatalogRepository {

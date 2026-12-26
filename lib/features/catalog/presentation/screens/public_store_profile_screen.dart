@@ -325,7 +325,7 @@ class _PublicStoreProfileScreenState
         // «Compartir» solo si GET /config/share dice enabled.
         actions: [
           if (ref.watch(
-                shareLinkProvider((productId: null, sellerId: sellerId)),
+                shareLinkProvider((productId: null, sellerId: sellerId, userId: null)),
               ) !=
               null)
             IconButton(

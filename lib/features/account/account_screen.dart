@@ -14,6 +14,7 @@ import '../../core/utils/status_labels.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../core/providers/store_provider.dart';
 import '../../core/providers/admin_provider.dart';
+import '../../core/router/video_links.dart';
 import '../../core/widgets/app_drawer.dart';
 import '../../core/config/app_env.dart';
 import '../catalog/presentation/models/catalog_mock_data.dart';
@@ -28,6 +29,7 @@ import '../../core/network/storage_repository.dart';
 import '../../core/error/app_exception.dart';
 import '../catalog/presentation/screens/store_banner_crop_screen.dart';
 import '../support/presentation/support_whatsapp.dart';
+import '../videos/data/videos_repository.dart';
 
 /// Perfil: datos del usuario, modo (comprar / mi tienda / encargado /
 /// repartidor) y accesos por rol. Con «Modo pruebas» se ven todas las
@@ -60,6 +62,9 @@ class AccountScreen extends ConsumerWidget {
     final auth = ref.watch(authProvider);
     final user = auth is AuthAuthenticated ? auth : null;
     final isSellerMode = user?.activeRole == AppRole.seller;
+    final userId = AppEnv.useMock
+        ? MockVideosRepository.demoUserId
+        : ref.watch(sessionScopeProvider);
     final canSell = user?.isSeller ?? false;
     final textTheme = Theme.of(context).textTheme;
     final whatsapp = ref.watch(supportWhatsappUriProvider);
@@ -142,6 +147,13 @@ class AccountScreen extends ConsumerWidget {
                   subtitle: 'Sus lives y videos están en Lives, pestaña Siguiendo',
                   onTap: () => context.push('/account/following'),
                 ),
+                if (!isSellerMode && user?.isAdmin != true && userId != null && userId.isNotEmpty)
+                  _Tile(
+                    icon: Icons.person_pin_outlined,
+                    title: 'Mi perfil de videos',
+                    subtitle: 'Así te ven los demás. Compártelo con un enlace o QR',
+                    onTap: () => context.push(videoAuthorLocation(userId)),
+                  ),
                 if (!isSellerMode)
                   _Tile(
                     icon: Icons.video_library_outlined,

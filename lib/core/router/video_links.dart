@@ -5,7 +5,7 @@ String videoAuthorLocation(String userId) =>
 
 String? videoDeepLinkLocation(Uri uri) {
   final segments = uri.pathSegments;
-  if (segments.length != 2 || segments.first != 'v' || segments.last.isEmpty) {
+  if (segments.length != 2 || segments.last.isEmpty) {
     return null;
   }
   if (uri.hasScheme &&
@@ -13,5 +13,9 @@ String? videoDeepLinkLocation(Uri uri) {
       !(uri.scheme == 'jast' && uri.host == 'open')) {
     return null;
   }
-  return videoLocation(segments.last);
+  return switch (segments.first) {
+    'v' => videoLocation(segments.last),
+    'u' => videoAuthorLocation(segments.last),
+    _ => null,
+  };
 }

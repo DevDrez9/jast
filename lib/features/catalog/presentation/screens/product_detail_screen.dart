@@ -117,7 +117,9 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final (avgRating, _) = ref.watch(productRatingProvider(product.id));
     final textTheme = Theme.of(context).textTheme;
     // «Compartir» solo si GET /config/share dice enabled.
-    final shareLink = ref.watch(shareLinkProvider((productId: product.id, sellerId: null)));
+    final shareLink = ref.watch(
+      shareLinkProvider((productId: product.id, sellerId: null, userId: null)),
+    );
     final auth = ref.watch(authProvider);
     final isAdmin = auth is AuthAuthenticated && auth.isAdmin;
 

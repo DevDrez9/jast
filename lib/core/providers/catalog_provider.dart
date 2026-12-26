@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'analytics_provider.dart';
 import 'featured_provider.dart';
+import 'home_location_provider.dart';
 import '../config/app_env.dart';
 import '../network/api/categories_api.dart';
 import '../network/api_call.dart';
@@ -423,10 +424,19 @@ bool _isAudienceError(AppException error) =>
     RegExp(r'\b(?:audience|público)\b', caseSensitive: false)
         .hasMatch('${error.message} ${error.errorDetails}');
 
+typedef CatalogFilters = ({
+  String query,
+  String category,
+  String? categoryId,
+  String? audience,
+  CatalogSort sort,
+  HomeLocationKey location,
+});
+
 class HomeScrollMemory {
   double offset = 0;
   bool userRefresh = false;
-  (String, String, String?, CatalogSort, String?)? loadedFilters;
+  CatalogFilters? loadedFilters;
 }
 final homeScrollProvider = Provider((ref) => HomeScrollMemory());
 final homeReselectProvider = StateProvider<int>((ref) => 0);
@@ -436,13 +446,14 @@ List<String> mergeCatalogIds(List<String> ids, Iterable<String> incoming) =>
 
 final catalogLoadedAtProvider = StateProvider<DateTime?>((ref) => null);
 
-/// Carga del catálogo. Mock: simula la latencia. API: `GET /products` con
-/// la búsqueda (`q`, con debounce) y la categoría elegida.
+/// Carga del catálogo de Inicio con los filtros y las fases de la ciudad.
 final catalogFeedProvider = FutureProvider<void>((ref) async {
   if (AppEnv.useMock) {
     await Future<void>.delayed(const Duration(milliseconds: 650));
     return;
   }
+  final locationKey = ref.watch(homeLocationProvider.select((value) => value.searchKey));
+  final location = ref.read(homeLocationProvider);
   final q = ref.watch(searchQueryProvider).trim();
   final selected = ref.watch(selectedCategoryProvider);
   final audience = ref.watch(catalogAudienceProvider);
@@ -453,51 +464,28 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
           (categories) => categories.where((c) => c.name == selected).firstOrNull?.id,
         ));
   final memory = ref.read(homeScrollProvider);
-  final filters = (q, selected, audience, sort, categoryId);
+  final filters = (
+    query: q,
+    category: selected,
+    categoryId: categoryId,
+    audience: audience,
+    sort: sort,
+    location: locationKey,
+  );
+  bool isCurrent() => ref.mounted && ref.read(homeLocationProvider).searchKey == locationKey;
   if (q.isNotEmpty) {
-    await Future<void>.delayed(const Duration(milliseconds: 350)); // debounce
-    if (!ref.mounted) return;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!isCurrent()) return;
   }
-  // Si el servidor no responde, error con «Reintentar» (no esqueleto eterno).
-  final repo = ref.read(catalogRepositoryProvider);
-  Future<ProductPage> search(CatalogSort effectiveSort) => repo.search(
-        q: q.isEmpty ? null : q,
-        audience: audience,
-        categoryId: categoryId,
-        sort: effectiveSort.name,
-        limit: kCatalogPageSize,
-      ).timeout(kCatalogTimeout);
 
-  var effectiveSort = sort;
-  ProductPage result;
-  try {
-    try {
-      result = await search(sort);
-    } on AppException catch (error) {
-      if (sort != CatalogSort.mix || error.statusCode != 400 ||
-          (audience != null && _isAudienceError(error))) {
-        rethrow;
-      }
-      if (!ref.mounted) return;
-      // Mantener el público permite distinguir un 400 genérico de sort.
-      effectiveSort = CatalogSort.recent;
-      result = await search(effectiveSort);
-    }
-  } on AppException catch (error) {
-    if (audience == null || error.statusCode != 400) rethrow;
-    if (ref.mounted) _disableAudience(ref);
-    return;
-  }
-  if (!ref.mounted) return;
+  final search = _CatalogSearch(filters, location.catalogPhases);
+  final items = await search.load(ref, const [], isCurrent);
+  if (items == null || !isCurrent()) return;
   if (!memory.userRefresh && memory.offset > 0 && memory.loadedFilters == filters) return;
   memory.loadedFilters = filters;
-  ref.read(productsProvider.notifier).upsertAll(result.items);
-  ref.read(catalogIdsProvider.notifier).state = mergeCatalogIds(const [], result.items.map((p) => p.id));
-  ref.read(catalogPagerProvider.notifier).reset(
-    hasMore: result.hasMore,
-    cursor: result.nextCursor,
-    sort: effectiveSort,
-  );
+  ref.read(productsProvider.notifier).upsertAll(items);
+  ref.read(catalogIdsProvider.notifier).state = mergeCatalogIds(const [], items.map((p) => p.id));
+  ref.read(catalogPagerProvider.notifier)._reset(search);
   ref.read(catalogLoadedAtProvider.notifier).state = DateTime.now();
   memory.userRefresh = false;
 }, retry: (count, error) => error is AppException && error.statusCode == 400
@@ -507,7 +495,7 @@ final catalogFeedProvider = FutureProvider<void>((ref) async {
 /// Productos por página del catálogo (antes 50 completos: 20–60 s por el túnel).
 const int kCatalogPageSize = 20;
 
-/// Tiempo máximo para la primera página del catálogo.
+/// Tiempo máximo por página del catálogo.
 const Duration kCatalogTimeout = Duration(seconds: 30);
 
 /// Ids del catálogo en el orden del back (API). Así la portada no mezcla
@@ -515,74 +503,158 @@ const Duration kCatalogTimeout = Duration(seconds: 30);
 /// respeta `sort` y la relevancia de la búsqueda.
 final catalogIdsProvider = StateProvider<List<String>>((ref) => const []);
 
-/// Paginación del catálogo de la portada (API): scroll infinito.
-class CatalogPager extends StateNotifier<({int page, bool hasMore, bool loading})> {
-  CatalogPager(this._ref) : super((page: 1, hasMore: false, loading: false));
+class _CatalogSearch {
+  _CatalogSearch(this.filters, this.phases) : _sort = filters.sort;
 
-  final Ref _ref;
-  int _generation = 0;
-
+  final CatalogFilters filters;
+  final List<HomeCatalogPhase> phases;
+  CatalogSort _sort;
+  int _phase = 0;
+  int _nextPage = 1;
   String? _cursor;
-  CatalogSort _sort = CatalogSort.mix;
+  bool _firstPhaseHadItems = false;
+  int page = 1;
 
-  void reset({required bool hasMore, String? cursor, required CatalogSort sort}) {
-    _generation++;
-    _cursor = cursor?.isEmpty == true ? null : cursor;
-    _sort = sort;
-    state = (page: 1, hasMore: hasMore || _cursor != null, loading: false);
+  bool get hasMore => _phase < phases.length;
+  bool get firstPhaseEmpty => _phase > 0 && !_firstPhaseHadItems;
+
+  void _advancePhase() {
+    _phase++;
+    _nextPage = 1;
+    _cursor = null;
   }
 
-  /// GET /products con los mismos filtros, página siguiente.
-  Future<void> loadMore() async {
-    if (AppEnv.useMock || _ref.read(catalogFeedProvider).isLoading || !state.hasMore || state.loading) return;
-    final generation = _generation;
-    final next = state.page + 1;
-    state = (page: state.page, hasMore: true, loading: true);
-    final q = _ref.read(searchQueryProvider).trim();
-    final selected = _ref.read(selectedCategoryProvider);
-    final audience = _ref.read(catalogAudienceProvider);
-    String? categoryId;
-    for (final c in _ref.read(categoriesProvider)) {
-      if (c.name == selected) categoryId = c.id;
-    }
-    try {
-      final result = await _ref
-          .read(catalogRepositoryProvider)
-          .search(
-            q: q.isEmpty ? null : q,
-            categoryId: categoryId,
-            audience: audience,
-            sort: _sort.name,
-            page: next,
-            limit: kCatalogPageSize,
-            cursor: _cursor,
-          )
-          .timeout(kCatalogTimeout);
-      if (!mounted || generation != _generation) return; // cambiaron los filtros
-      _ref.read(productsProvider.notifier).upsertAll(result.items);
-      final ids = _ref.read(catalogIdsProvider);
-      final merged = mergeCatalogIds(ids, result.items.map((p) => p.id));
-      _ref.read(catalogIdsProvider.notifier).state = merged;
-      final previous = _cursor;
-      _cursor = result.nextCursor?.isEmpty == true ? null : result.nextCursor;
-      final more = previous == null ? _cursor != null || result.hasMore :
-          _cursor != null && _cursor != previous;
-      state = (page: next, hasMore: more && result.items.isNotEmpty, loading: false);
-      if (merged.length == ids.length && state.hasMore) await loadMore();
-    } catch (error) {
-      if (!mounted || generation != _generation) return;
-      final badRequest = error is AppException && error.statusCode == 400;
-      state = (page: state.page, hasMore: !badRequest || _cursor == null, loading: false);
-      if (audience != null && error is AppException && badRequest &&
-          (_cursor == null || _isAudienceError(error))) {
-        _disableAudience(_ref);
+  Future<List<Product>?> load(
+    Ref ref,
+    List<String> ids,
+    bool Function() isCurrent, {
+    bool paginating = false,
+  }) async {
+    final repo = ref.read(catalogRepositoryProvider);
+    final seen = ids.toSet();
+    final items = <Product>[];
+    while (hasMore) {
+      final phase = phases[_phase];
+      Future<ProductPage> request() => repo.search(
+        q: filters.query.isEmpty ? null : filters.query,
+        audience: filters.audience,
+        categoryId: filters.categoryId,
+        department: phase.department,
+        city: phase.city,
+        sort: _sort.name,
+        page: _nextPage,
+        limit: kCatalogPageSize,
+        cursor: _cursor,
+      ).timeout(kCatalogTimeout);
+
+      ProductPage result;
+      try {
+        try {
+          result = await request();
+        } on AppException catch (error) {
+          if (!isCurrent()) return null;
+          if (_nextPage != 1 || _sort != CatalogSort.mix || error.statusCode != 400 ||
+              (filters.audience != null && _isAudienceError(error))) {
+            rethrow;
+          }
+          _sort = CatalogSort.recent;
+          result = await request();
+        }
+      } catch (error) {
+        if (!isCurrent()) return null;
+        if (error is AppException && error.statusCode == 400) {
+          if (filters.audience != null && (_cursor == null || _isAudienceError(error))) {
+            _disableAudience(ref);
+            return null;
+          }
+          if (phases.length == 1 && _cursor != null) _advancePhase();
+        }
+        if (seen.isEmpty && !paginating) rethrow;
+        break;
       }
+      if (!isCurrent()) return null;
+
+      final previousCursor = _cursor;
+      _cursor = result.nextCursor?.isEmpty == true ? null : result.nextCursor;
+      final more = previousCursor == null
+          ? _cursor != null || result.hasMore
+          : _cursor != null && _cursor != previousCursor;
+      page = _nextPage++;
+      if (_phase == 0 && result.items.isNotEmpty) _firstPhaseHadItems = true;
+      final count = items.length;
+      items.addAll(result.items.where((p) => seen.add(p.id)));
+
+      if (more && phases.length == 1 && page == 1) break;
+      if (more && result.items.isNotEmpty) {
+        if (items.length > count) break;
+      } else {
+        _advancePhase();
+        if (items.length >= kCatalogPageSize) break;
+      }
+    }
+    return items;
+  }
+}
+
+typedef CatalogPagerState = ({int page, bool hasMore, bool loading, bool firstPhaseEmpty});
+
+/// Paginación del catálogo de la portada (API): scroll infinito.
+class CatalogPager extends StateNotifier<CatalogPagerState> {
+  CatalogPager(this._ref)
+      : super((page: 1, hasMore: false, loading: false, firstPhaseEmpty: false));
+
+  final Ref _ref;
+  _CatalogSearch? _search;
+  int _generation = 0;
+
+  void _updateState(_CatalogSearch search, {required bool loading}) {
+    state = (
+      page: search.page,
+      hasMore: search.hasMore,
+      loading: loading,
+      firstPhaseEmpty: search.firstPhaseEmpty,
+    );
+  }
+
+  void _reset(_CatalogSearch search) {
+    _generation++;
+    _search = search;
+    _updateState(search, loading: false);
+  }
+
+  Future<void> loadMore() async {
+    final search = _search;
+    if (AppEnv.useMock || search == null || !state.hasMore || state.loading) return;
+    final feed = _ref.read(catalogFeedProvider);
+    if (feed.isLoading || feed.hasError ||
+        _ref.read(homeLocationProvider).searchKey != search.filters.location) {
+      return;
+    }
+    final generation = _generation;
+    bool isCurrent() => mounted && generation == _generation &&
+        _ref.read(homeLocationProvider).searchKey == search.filters.location;
+    _updateState(search, loading: true);
+    try {
+      final ids = _ref.read(catalogIdsProvider);
+      final items = await search.load(_ref, ids, isCurrent, paginating: true);
+      if (items == null || !isCurrent()) return;
+      _ref.read(productsProvider.notifier).upsertAll(items);
+      if (items.isNotEmpty) {
+        _ref.read(catalogIdsProvider.notifier).state = mergeCatalogIds(ids, items.map((p) => p.id));
+      }
+    } finally {
+      if (isCurrent()) _updateState(search, loading: false);
     }
   }
 }
 
-final catalogPagerProvider =
-    StateNotifierProvider<CatalogPager, ({int page, bool hasMore, bool loading})>((ref) => CatalogPager(ref));
+final catalogPagerProvider = StateNotifierProvider<CatalogPager, CatalogPagerState>((ref) {
+  final pager = CatalogPager(ref);
+  ref.listen(homeLocationProvider.select((value) => value.searchKey), (_, _) {
+    pager._generation++;
+  });
+  return pager;
+});
 
 /// Catálogo filtrado por categoría y búsqueda, envuelto en el estado de carga.
 final filteredCatalogProvider = Provider<AsyncValue<List<Product>>>((ref) {

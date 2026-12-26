@@ -7,6 +7,7 @@ import '../../../core/auth/auth_state.dart';
 import '../../../core/config/app_env.dart';
 import '../../../core/constants/app_enums.dart';
 import '../../../core/network/dto/live_programming.dart';
+import '../../../core/providers/share_provider.dart';
 import '../../../core/router/video_links.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -15,6 +16,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_state.dart';
 import '../../../core/widgets/jota_pressable.dart';
 import '../../../core/widgets/report_sheet.dart';
+import '../../../core/widgets/share_store_sheet.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/user_block_actions.dart';
 import '../../lives/presentation/widgets/follow_button.dart';
@@ -66,6 +68,12 @@ class VideoAuthorProfileScreen extends ConsumerWidget {
     final own = auth is AuthAuthenticated &&
         userId == (AppEnv.useMock ? MockVideosRepository.demoUserId : sessionId);
     final sellerId = profile?.sellerId;
+    // El enlace público de un admin responde «no disponible».
+    final shareLink = profile != null && sellerId == null && !(own && auth.isAdmin)
+        ? ref.watch(
+            shareLinkProvider((productId: null, sellerId: null, userId: userId)),
+          )
+        : null;
     if (sellerId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted &&
@@ -82,6 +90,19 @@ class VideoAuthorProfileScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Perfil de videos'),
         actions: [
+          if (profile != null && shareLink != null)
+            IconButton(
+              icon: const Icon(Icons.share_outlined),
+              tooltip: 'Compartir perfil',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              onPressed: () => showShareProfileSheet(
+                context,
+                ref,
+                userId: userId,
+                name: profile.name,
+                avatarUrl: profile.avatarUrl,
+              ),
+            ),
           if (profile != null && sellerId == null && !own)
             PopupMenuButton<_Action>(
               tooltip: 'Más opciones',

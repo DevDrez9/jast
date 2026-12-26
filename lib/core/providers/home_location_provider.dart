@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../../features/catalog/presentation/models/catalog_models.dart';
 import '../auth/auth_provider.dart';
 import '../constants/app_enums.dart';
 import '../constants/delivery_zones.dart';
@@ -8,9 +9,26 @@ import '../constants/enum_codec.dart';
 import '../location/location_service.dart';
 import '../models/zone_models.dart';
 import '../storage/storage_provider.dart';
+import '../utils/status_labels.dart';
 
 /// De dónde salió la ciudad del inicio.
 enum HomeLocationSource { gps, manual, profile, fallback }
+
+typedef HomeLocationKey = (BolivianDepartment?, String);
+
+String _cityKey(String city) => city.trim().toLowerCase();
+
+class HomeCatalogPhase {
+  const HomeCatalogPhase(this.title, {this.department, this.city});
+
+  final String title;
+  final BolivianDepartment? department;
+  final String? city;
+
+  bool matches(Product product) => department == null ||
+      (product.department == department!.label &&
+          (city == null || _cityKey(product.city).contains(_cityKey(city!)))); // parcial, como el servidor
+}
 
 /// Ciudad que muestra el inicio. [department] null = «Todo Bolivia».
 class HomeLocation {
@@ -22,6 +40,22 @@ class HomeLocation {
 
   bool get national => department == null;
   String get label => national ? 'Todo Bolivia' : city;
+  HomeLocationKey get searchKey => (department, national ? '' : _cityKey(city));
+
+  List<HomeCatalogPhase> get catalogPhases {
+    if (national) return const [HomeCatalogPhase('Todo Bolivia')];
+    const rest = HomeCatalogPhase('Del resto de Bolivia');
+    if (department == BolivianDepartment.laPaz) {
+      final first = _cityKey(city) == 'el alto' ? 'El Alto' : 'La Paz';
+      final second = first == 'El Alto' ? 'La Paz' : 'El Alto';
+      return [
+        HomeCatalogPhase('En $first', department: department, city: first),
+        HomeCatalogPhase('En $second', department: department, city: second),
+        rest,
+      ];
+    }
+    return [HomeCatalogPhase('En $city', department: department), rest];
+  }
 
   static const nationwide = HomeLocation(department: null, city: '', source: HomeLocationSource.manual);
 }

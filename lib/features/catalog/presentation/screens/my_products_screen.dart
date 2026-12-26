@@ -151,7 +151,9 @@ class _MyProductsScreenState extends ConsumerState<MyProductsScreen> {
     final sellerId = CatalogMockData.currentSellerId;
     final canShare = isTab && sellerId.isNotEmpty &&
         auth is AuthAuthenticated && auth.activeRole == AppRole.seller &&
-        ref.watch(shareLinkProvider((productId: null, sellerId: sellerId))) != null;
+        ref.watch(
+          shareLinkProvider((productId: null, sellerId: sellerId, userId: null)),
+        ) != null;
     final profile = canShare ? ref.watch(storeProfileProvider) : null;
     final shareStoreButton = profile == null
         ? null
