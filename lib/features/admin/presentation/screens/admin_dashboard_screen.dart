@@ -103,6 +103,12 @@ class AdminDashboardScreen extends ConsumerWidget {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.secondary),
             ),
             const SizedBox(height: 16),
+            _buildNavigationCard(
+              context,
+              'Usuarios diarios',
+              Icons.insights_outlined,
+              () => context.push('/admin/daily-users'),
+            ),
             _buildNavigationCard(context, 'Buscar órdenes (#JST, correo, celular, tienda)', Icons.manage_search, () => context.push('/admin/orders')),
             _buildNavigationCard(context, 'Videos', Icons.video_library_outlined, () => context.push('/admin/videos')),
             if (AppFeatures.livesEnabled)

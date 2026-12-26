@@ -83,6 +83,7 @@ import '../../features/notifications/presentation/screens/notification_history_s
 
 // Admin
 import '../../features/admin/presentation/screens/admin_dashboard_screen.dart';
+import '../../features/admin/presentation/screens/admin_daily_users_screen.dart';
 import '../../features/admin/presentation/screens/admin_videos_screen.dart';
 import '../../features/admin/presentation/screens/lives/admin_broadcasts_screen.dart';
 import '../../features/admin/presentation/screens/lives/admin_coins_screen.dart';
@@ -856,6 +857,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/admin', parentNavigatorKey: rootNavigatorKey, builder: (context, state) => const AdminDashboardScreen()),
+      GoRoute(
+        path: '/admin/daily-users',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const AdminDailyUsersScreen(),
+      ),
 
       GoRoute(
         path: '/purchases',
