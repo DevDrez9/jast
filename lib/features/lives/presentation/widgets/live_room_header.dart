@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/jota_pressable.dart';
 import '../seller/live_host_hud.dart' show LiveHostTimer;
 import 'follow_button.dart';
 import 'live_top_likers.dart';
@@ -66,8 +67,7 @@ class LiveRoomHeader extends StatelessWidget {
                   children: [
                     Expanded(
                       flex: 10,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
+                      child: JotaPressable(
                         onTap: onStoreTap,
                         child: LiveRoomStoreCard(live: live),
                       ),
@@ -140,14 +140,11 @@ class LiveRoomHeader extends StatelessWidget {
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       flex: 6,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: FollowButton(
-                          sellerId: live.store.id,
-                          followersCount: live.store.followersCount,
-                          onDark: true,
-                          compact: true,
-                        ),
+                      child: FollowButton(
+                        sellerId: live.store.id,
+                        followersCount: live.store.followersCount,
+                        onDark: true,
+                        compact: true,
                       ),
                     ),
                   ],

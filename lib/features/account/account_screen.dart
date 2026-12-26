@@ -142,6 +142,12 @@ class AccountScreen extends ConsumerWidget {
                   subtitle: 'Sus lives y videos están en Lives, pestaña Siguiendo',
                   onTap: () => context.push('/account/following'),
                 ),
+                if (!isSellerMode)
+                  _Tile(
+                    icon: Icons.video_library_outlined,
+                    title: 'Mis videos',
+                    onTap: () => context.push('/store/videos'),
+                  ),
               ],
             ),
           if (modes.length > 1)

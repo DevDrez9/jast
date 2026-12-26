@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -386,10 +388,47 @@ void main() {
       expect(find.byTooltip('Abrir catálogo'), findsOneWidget);
       await tester.tap(feedTab('Siguiendo'));
       await pump(tester);
-      expect(followingLoads, 1);
+      expect(followingLoads, 2);
       await close(tester);
     },
   );
+
+  testWidgets('Tocar una pestaña recarga desde el inicio y deslizar conserva el feed', (tester) async {
+    final calls = <FeedTab, int>{};
+    final refresh = Completer<FeedPage>();
+    final initial = FeedPage(items: [FeedLive(live), FeedLive(second)]);
+    await openFeed(tester, fetchFeed: (tab, cursor) async {
+      expect(cursor, isNull);
+      final count = calls.update(tab, (count) => count + 1, ifAbsent: () => 1);
+      if (tab == FeedTab.foryou && count == 2) return refresh.future;
+      return initial;
+    });
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(1);
+    await pump(tester);
+    expect(roomId(tester), second.id);
+
+    await tester.tap(feedTab('Para ti'));
+    await tester.pump();
+    await tester.tap(feedTab('Para ti'));
+    await tester.pump();
+    expect(calls[FeedTab.foryou], 2);
+    refresh.complete(initial);
+    await pump(tester);
+    expect(roomId(tester), live.id);
+
+    await tester.tap(feedTab('Lives'));
+    await pump(tester);
+    expect(calls[FeedTab.lives], 1);
+    await tester.drag(feedTab('Lives'), const Offset(180, 0));
+    await pump(tester);
+    expect(calls[FeedTab.foryou], 2);
+    await tester.tap(feedTab('Siguiendo'));
+    await pump(tester);
+    await tester.tap(feedTab('Siguiendo'));
+    await pump(tester);
+    expect(calls[FeedTab.following], 2);
+    await close(tester);
+  });
 
   testWidgets('Siguiendo sin sesión abre el login', (tester) async {
     await openFeed(

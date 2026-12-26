@@ -48,7 +48,31 @@ void main() {
     expect(() => FeedItem.fromJson({'type': 'OTHER'}), throwsFormatException);
   });
 
-  test('envía la pestaña, el límite y el cursor opaco a GET /feed', () async {
+  test('el detalle solicita todos los tipos de autor', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
+    addTearDown(dio.close);
+    dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        expect(options.method, 'GET');
+        expect(options.path, '/videos/clip');
+        expect(options.uri.queryParameters, {'authors': 'all'});
+        handler.resolve(Response(
+          requestOptions: options,
+          data: {
+            'id': 'clip',
+            'status': 'READY',
+            'authorType': 'ADMIN',
+            'author': {'name': 'Jast'},
+          },
+        ));
+      },
+    ));
+    final video = await VideosApi(ApiClient(dio)).detail('clip');
+    expect(video.author.name, 'Jast');
+    expect(video.seller, isNull);
+  });
+
+  test('envía autores, pestaña, límite y cursor opaco a GET /feed', () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
     addTearDown(dio.close);
     final requests = <RequestOptions>[];
@@ -72,9 +96,9 @@ void main() {
     expect(requests.map((request) => request.method), everyElement('GET'));
     expect(requests.map((request) => request.path), everyElement('/feed'));
     expect(requests.map((request) => request.uri.queryParameters), [
-      {'tab': 'foryou', 'limit': '15'},
-      {'tab': 'following', 'limit': '15', 'cursor': 'a+b/= &?'},
-      {'tab': 'lives', 'limit': '15'},
+      {'tab': 'foryou', 'limit': '15', 'authors': 'all'},
+      {'tab': 'following', 'limit': '15', 'authors': 'all', 'cursor': 'a+b/= &?'},
+      {'tab': 'lives', 'limit': '15', 'authors': 'all'},
     ]);
   });
 

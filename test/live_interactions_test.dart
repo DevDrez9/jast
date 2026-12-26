@@ -28,6 +28,7 @@ class _Guest extends AuthNotifier {
 
 class _Words extends Fake implements LivesApi {
   bool missing = false;
+  bool hasStore = true;
   @override
   Future<Map<String, dynamic>> participant(String liveId, String userId) async {
     if (missing) throw ServerException('No disponible', statusCode: 404);
@@ -36,7 +37,9 @@ class _Words extends Fake implements LivesApi {
       'name': 'Ana Quispe',
       'memberSince': '2024-01-01',
       'followingCount': 17,
-      'store': {
+      'isFollowing': true,
+      'followersCount': 12,
+      if (hasStore) 'store': {
         'storeName': 'Tejidos Sajama',
         'followersCount': 32,
         'city': 'Oruro',
@@ -140,19 +143,24 @@ void main() {
   });
 
   testWidgets(
-    'muestra la cita y el perfil de comprador sin acciones de tienda',
+    'el comprador puede abrir el perfil de quien comenta en el live',
     (tester) async {
+      String? opened;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => LiveComments(
-                [comment],
-                profile: (c) => showLiveProfile(
-                  context,
-                  c,
-                  'tienda',
-                  (_) => fail('Tienda'),
+        ProviderScope(
+          overrides: [authProvider.overrideWith(_Guest.new)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => LiveComments(
+                  [comment],
+                  profile: (c) => showLiveProfile(
+                    context,
+                    c,
+                    'tienda',
+                    (_) => fail('Tienda'),
+                    openPerson: (id) => opened = id,
+                  ),
                 ),
               ),
             ),
@@ -165,8 +173,28 @@ void main() {
       expect(find.text('Ana'), findsOneWidget);
       expect(find.text('Ver tienda'), findsNothing);
       expect(find.text('Seguir tienda'), findsNothing);
+      expect(find.text('Seguir'), findsOneWidget);
+      await tester.tap(find.text('Ver perfil'));
+      await tester.pumpAndSettle();
+      expect(opened, comment.userId);
     },
   );
+
+  testWidgets('quien transmite puede seguir a la persona desde el live sin abrir su perfil', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [authProvider.overrideWith(_Guest.new)],
+      child: MaterialApp(home: Scaffold(body: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showLiveProfile(context, comment, 'tienda', (_) => fail('Tienda')),
+          child: const Text('Abrir participante'),
+        ),
+      ))),
+    ));
+    await tester.tap(find.text('Abrir participante'));
+    await tester.pumpAndSettle();
+    expect(find.text('Seguir'), findsOneWidget);
+    expect(find.text('Ver perfil'), findsNothing);
+  });
 
   testWidgets('perfil del live reintenta y muestra datos públicos', (
     tester,
@@ -208,6 +236,13 @@ void main() {
     expect(find.text('32 seguidores · 17 seguidos'), findsOneWidget);
     expect(find.textContaining('Miembro desde'), findsOneWidget);
     expect(find.text('Tejidos Sajama'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Tejidos Sajama'))).pop();
+    await tester.pumpAndSettle();
+    api.hasStore = false;
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
+    expect(find.text('12 seguidores'), findsOneWidget);
+    expect(find.text('Siguiendo'), findsOneWidget);
   });
 
   testWidgets(

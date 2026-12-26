@@ -40,20 +40,16 @@ class SharedVideo {
 class SharedVideoService {
   SharedVideoService({
     required this.auth,
-    required this.hasStore,
     required this.isReady,
     required this.login,
-    required this.showNoStore,
     required this.openUpload,
   });
 
   static const _channel = MethodChannel('jast/shared_video');
 
   final AuthState Function() auth;
-  final bool Function(AuthAuthenticated) hasStore;
   final bool Function() isReady;
   final VoidCallback login;
-  final VoidCallback showNoStore;
   final Future<void> Function(SharedVideo) openUpload;
 
   final _seen = <String>{};
@@ -105,7 +101,7 @@ class SharedVideoService {
     }
     _loginRequested = false;
     _busy = true;
-    unawaited(_handle(state, _pending!));
+    unawaited(_handle(_pending!));
   }
 
   void cancelLogin() {
@@ -115,14 +111,10 @@ class SharedVideoService {
     _pending = null;
   }
 
-  Future<void> _handle(AuthAuthenticated state, SharedVideo video) async {
+  Future<void> _handle(SharedVideo video) async {
     _pending = null;
     try {
-      if (hasStore(state)) {
-        await openUpload(video);
-      } else {
-        showNoStore();
-      }
+      await openUpload(video);
     } finally {
       try {
         // Cerrar la hoja no interrumpe una subida que el usuario confirmó.

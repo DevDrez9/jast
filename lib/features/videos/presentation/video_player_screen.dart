@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,11 +8,14 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/auth/auth_provider.dart';
 import '../../../core/auth/require_login.dart';
 import '../../../core/constants/app_enums.dart';
 import '../../../core/network/dto/live_programming.dart';
 import '../../../core/providers/share_provider.dart';
+import '../../../core/router/video_links.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
@@ -19,12 +23,15 @@ import '../../../core/widgets/app_network_image.dart';
 import '../../../core/widgets/error_state.dart';
 import '../../../core/widgets/jota_pressable.dart';
 import '../../../core/widgets/report_sheet.dart';
+import '../../../core/widgets/user_block_actions.dart';
 import '../../lives/presentation/widgets/follow_button.dart';
+import '../../lives/presentation/widgets/live_like_icon.dart';
 import '../application/video_controller_window.dart';
 import '../application/video_feedback.dart';
 import '../application/videos_providers.dart';
 import '../data/video_models.dart';
 import '../data/videos_repository.dart';
+import 'video_comments_sheet.dart';
 
 class StoreVideoPlaylist {
   StoreVideoPlaylist(List<StoreVideo> videos, this.initialIndex)
@@ -148,7 +155,7 @@ class _VideoPagesState extends State<_VideoPages> {
                       children: [
                         _VideoButton(
                           label: 'Volver',
-                          icon: Icons.arrow_back_rounded,
+                          icon: const Icon(Icons.arrow_back_rounded),
                           onPressed: () => context.canPop()
                               ? context.pop()
                               : context.go('/home'),
@@ -175,7 +182,7 @@ class VideoSoundButton extends ConsumerWidget {
     final muted = ref.watch(videoMutedProvider);
     return _VideoButton(
       label: muted ? 'Activar sonido' : 'Silenciar',
-      icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      icon: Icon(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
       onPressed: () => ref.read(videoMutedProvider.notifier).state = !muted,
     );
   }
@@ -212,6 +219,7 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
   bool _ready = false;
   bool _paused = false;
   bool _routeVisible = false;
+  bool _commentsOpen = false;
   bool _foreground = true;
   int _selection = 0;
   final _watched = Stopwatch();
@@ -221,7 +229,7 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
 
   List<StoreVideo> get _videos => widget.videos;
   bool get _canPlay =>
-      widget.index != null && _routeVisible && _foreground && !_paused;
+      widget.index != null && (_routeVisible || _commentsOpen) && _foreground && !_paused;
 
   @override
   void initState() {
@@ -264,10 +272,24 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
     final visible = ModalRoute.isCurrentOf(context) ?? true;
     if (visible == _routeVisible) return;
     _routeVisible = visible;
-    if (!visible) _flushView();
+    if (!visible && !_commentsOpen) _flushView();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncPlayback();
     });
+  }
+
+  Future<String?> _openComments(BuildContext context, StoreVideo video) async {
+    _commentsOpen = true;
+    try {
+      return await showVideoComments(context, video);
+    } finally {
+      _commentsOpen = false;
+      if (mounted) {
+        _routeVisible = ModalRoute.of(this.context)?.isCurrent ?? true;
+        if (!_routeVisible) _flushView();
+        _syncPlayback();
+      }
+    }
   }
 
   @override
@@ -427,6 +449,7 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
       final video = _videos[index];
       if (index != widget.index) return AppNetworkImage(url: video.posterUrl);
       return VideoPlaybackPage(
+        key: ValueKey(video.id),
         video: video,
         controller: _active?.controller,
         ready: _active?.ready,
@@ -434,12 +457,13 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
         paused: _paused,
         onTap: _togglePlayback,
         onRetry: _retry,
+        openComments: _openComments,
       );
     });
   }
 }
 
-class VideoPlaybackPage extends StatelessWidget {
+class VideoPlaybackPage extends ConsumerStatefulWidget {
   const VideoPlaybackPage({
     super.key,
     required this.video,
@@ -449,6 +473,7 @@ class VideoPlaybackPage extends StatelessWidget {
     required this.paused,
     required this.onTap,
     required this.onRetry,
+    this.openComments,
   });
 
   final StoreVideo video;
@@ -458,26 +483,10 @@ class VideoPlaybackPage extends StatelessWidget {
   final bool paused;
   final VoidCallback onTap;
   final VoidCallback onRetry;
+  final Future<String?> Function(BuildContext, StoreVideo)? openComments;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      _VideoSurface(
-        poster: video.posterUrl,
-        controller: controller,
-        ready: ready,
-        controllerError: controllerError,
-        paused: paused,
-        onTap: onTap,
-        onRetry: onRetry,
-      ),
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: _VideoOverlay(key: ValueKey(video.id), video: video),
-      ),
-    ],
-  );
+  ConsumerState<VideoPlaybackPage> createState() => _VideoPlaybackPageState();
 }
 
 class _VideoSurface extends StatelessWidget {
@@ -488,6 +497,8 @@ class _VideoSurface extends StatelessWidget {
     required this.controllerError,
     required this.paused,
     required this.onTap,
+    required this.onDoubleTapDown,
+    required this.onDoubleTap,
     required this.onRetry,
   });
 
@@ -497,6 +508,8 @@ class _VideoSurface extends StatelessWidget {
   final bool controllerError;
   final bool paused;
   final VoidCallback onTap;
+  final GestureTapDownCallback onDoubleTapDown;
+  final VoidCallback onDoubleTap;
   final VoidCallback onRetry;
 
   Widget _error() => Center(
@@ -544,6 +557,8 @@ class _VideoSurface extends StatelessWidget {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onTap,
+                onDoubleTapDown: onDoubleTapDown,
+                onDoubleTap: onDoubleTap,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -578,18 +593,15 @@ class _VideoSurface extends StatelessWidget {
   }
 }
 
-class _VideoOverlay extends ConsumerStatefulWidget {
-  const _VideoOverlay({super.key, required this.video});
+enum _VideoOption { report, block }
 
-  final StoreVideo video;
-
-  @override
-  ConsumerState<_VideoOverlay> createState() => _VideoOverlayState();
-}
-
-class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
+class _VideoPlaybackPageState extends ConsumerState<VideoPlaybackPage> {
   bool _prompting = false;
   bool _sharing = false;
+  bool _showingComments = false;
+  Offset? _doubleTapPosition;
+  Offset? _flowerPosition;
+  int _flowerRevision = 0;
 
   StoreVideo get _video => widget.video;
   VideoLike get _initialLike =>
@@ -601,9 +613,11 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _toggleLike() async {
+  Future<void> _changeLike({bool onlyLike = false}) async {
     final id = _video.id;
-    if (_prompting || ref.read(videoLikesProvider)[id]?.pending == true) return;
+    final current = ref.read(videoLikesProvider)[id];
+    if (_prompting || current?.pending == true) return;
+    if (onlyLike && isLoggedIn(ref) && (current?.value ?? _initialLike).liked) return;
     setState(() => _prompting = true);
     try {
       final hadSession = isLoggedIn(ref);
@@ -613,6 +627,7 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
         reason: 'Inicia sesión para dar me gusta a este video.',
       );
       if (!mounted || !signedIn) return;
+      final session = ref.read(sessionScopeProvider);
       final repository = ref.read(publicVideosRepositoryProvider);
       final updates = ref.read(videoLikesProvider.notifier);
       final cached = updates.state[id];
@@ -620,10 +635,17 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
       var previous = cached?.value ?? _initialLike;
       if (!hadSession && cached == null) {
         final updated = await repository.detail(id);
-        if (!mounted) return;
+        if (!mounted || ref.read(sessionScopeProvider) != session) return;
+        final latest = updates.state[id];
+        if (latest?.pending == true) return;
         previous = (liked: updated.liked, likesCount: updated.likesCount);
+        previous = latest?.value ?? previous;
       }
-      final liked = !previous.liked;
+      if (onlyLike && previous.liked) {
+        updates.state = {...updates.state, id: (value: previous, pending: false)};
+        return;
+      }
+      final liked = onlyLike || !previous.liked;
       final next = (
         liked: liked,
         likesCount: (previous.likesCount + (liked ? 1 : -1)).clamp(
@@ -657,6 +679,14 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
     }
   }
 
+  void _doubleTap() {
+    setState(() {
+      _flowerPosition = _doubleTapPosition;
+      _flowerRevision++;
+    });
+    unawaited(_changeLike(onlyLike: true));
+  }
+
   Future<void> _share(BuildContext buttonContext) async {
     if (_sharing) return;
     final box = buttonContext.findRenderObject();
@@ -678,15 +708,72 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
     }
   }
 
+  Future<void> _comments() async {
+    if (_showingComments) return;
+    _showingComments = true;
+    try {
+      final location = await (widget.openComments ?? showVideoComments)(context, _video);
+      if (location != null && mounted) await context.push<void>(location);
+    } finally {
+      _showingComments = false;
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _VideoSurface(
+        poster: _video.posterUrl,
+        controller: widget.controller,
+        ready: widget.ready,
+        controllerError: widget.controllerError,
+        paused: widget.paused,
+        onTap: widget.onTap,
+        onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
+        onDoubleTap: _doubleTap,
+        onRetry: widget.onRetry,
+      ),
+      if (_flowerPosition case final position?)
+        Positioned(
+          left: position.dx - 32,
+          top: position.dy - 32,
+          child: IgnorePointer(
+            child: _TapCantuta(
+              key: ValueKey(_flowerRevision),
+              onEnd: () => setState(() => _flowerPosition = null),
+            ),
+          ),
+        ),
+      Align(alignment: Alignment.bottomCenter, child: _overlay(context)),
+    ],
+  );
+
+  Future<void> _moderate(_VideoOption option) async {
+    switch (option) {
+      case _VideoOption.report:
+        await showReportSheet(
+          context, ref, entityType: SupportEntityType.video, relatedEntityId: _video.id,
+        );
+      case _VideoOption.block:
+        final name = _video.author.name;
+        final blocked = await changeUserBlock(
+          context, ref, userId: _video.author.userId!, block: true,
+        );
+        if (blocked && mounted) _notice('Bloqueaste a $name.');
+    }
+  }
+
+  Widget _overlay(BuildContext context) {
     final text = Theme.of(context).textTheme;
     ref.watch(shareConfigProvider);
     final update = ref.watch(
       videoLikesProvider.select((likes) => likes[_video.id]),
     );
     final like = update?.value ?? _initialLike;
-    final seller = _video.seller;
+    final commentsCount = ref.watch(videoCommentCountsProvider.select((counts) => counts[_video.id])) ?? _video.commentsCount;
+    final authorId = _video.author.userId;
+    final viewerId = ref.watch(sessionScopeProvider);
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.all(AppSpacing.sm),
@@ -706,39 +793,7 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: AppSpacing.xs,
                   children: [
-                    Row(
-                      spacing: AppSpacing.sm,
-                      children: [
-                        ClipOval(
-                          child: AppNetworkImage(
-                            url: seller.logoUrl,
-                            width: 32,
-                            height: 32,
-                            iconSize: 18,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            seller.storeName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleSmall?.copyWith(
-                              color: AppColors.textInverse,
-                            ),
-                          ),
-                        ),
-                        if (!_video.isOwner)
-                          FollowButton(
-                            sellerId: seller.id,
-                            compact: true,
-                            onDark: true,
-                            initialStatus: FollowStatusDto(
-                              seller.isFollowing,
-                              null,
-                            ),
-                          ),
-                      ],
-                    ),
+                    VideoAuthorHeader(video: _video),
                     if (_video.business case final business?)
                       Text(
                         business.name,
@@ -770,46 +825,183 @@ class _VideoOverlayState extends ConsumerState<_VideoOverlay> {
             mainAxisSize: MainAxisSize.min,
             spacing: AppSpacing.sm,
             children: [
-              _VideoButton(
+              _VideoAction(
                 label: like.liked ? 'Quitar me gusta' : 'Me gusta',
+                count: like.likesCount,
                 icon: like.liked
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                selected: like.liked,
+                    ? const LiveLikeFlower(size: 28)
+                    : Stack(
+                        children: [
+                          // La silueta es una imagen y no admite sombras.
+                          ImageFiltered(
+                            imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+                            child: const LiveLikeIcon(size: 28, color: AppColors.scrim),
+                          ),
+                          const LiveLikeIcon(size: 28),
+                        ],
+                      ),
                 onPressed: _prompting || update?.pending == true
                     ? null
-                    : _toggleLike,
+                    : _changeLike,
               ),
-              Text(
-                '${like.likesCount}',
-                style: text.labelSmall?.copyWith(
-                  color: AppColors.textInverse,
-                  shadows: const [
-                    Shadow(color: AppColors.scrim, blurRadius: 4),
-                  ],
-                ),
+              _VideoAction(
+                label: 'Comentarios',
+                count: commentsCount,
+                icon: const Icon(Icons.chat_bubble_outline, shadows: _onVideoShadows),
+                onPressed: _comments,
               ),
               Builder(
-                builder: (buttonContext) => _VideoButton(
+                builder: (buttonContext) => _VideoAction(
                   label: 'Compartir',
-                  icon: Icons.share_outlined,
+                  icon: const Icon(Icons.share_outlined, shadows: _onVideoShadows),
                   onPressed: _sharing ? null : () => _share(buttonContext),
                 ),
               ),
-              _VideoButton(
-                label: 'Reportar',
-                icon: Icons.flag_outlined,
-                onPressed: () => showReportSheet(
-                  context,
-                  ref,
-                  entityType: SupportEntityType.video,
-                  relatedEntityId: _video.id,
-                ),
+              PopupMenuButton<_VideoOption>(
+                tooltip: 'Más opciones',
+                iconSize: 28,
+                icon: const Icon(Icons.more_horiz, color: AppColors.textInverse, shadows: _onVideoShadows),
+                onSelected: _moderate,
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: _VideoOption.report, child: Text('Reportar')),
+                  if (authorId != null && authorId.isNotEmpty && !_video.isOwner && authorId != viewerId)
+                    const PopupMenuItem(value: _VideoOption.block, child: Text('Bloquear usuario')),
+                ],
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TapCantuta extends StatelessWidget {
+  const _TapCantuta({super.key, required this.onEnd});
+
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = AppMotion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      // Más larga que los tokens: tiene que alcanzar a verse sobre el video.
+      duration: const Duration(milliseconds: 650),
+      onEnd: onEnd,
+      child: const LiveLikeFlower(size: 64),
+      builder: (_, progress, flower) => Opacity(
+        opacity: progress < 0.15 ? progress / 0.15 : progress < 0.55 ? 1 : (1 - progress) / 0.45,
+        child: reduced ? flower : Transform.scale(
+          scale: 0.95 + 0.1 * AppMotion.easeOut.transform(progress),
+          child: flower,
+        ),
+      ),
+    );
+  }
+}
+
+class VideoAuthorHeader extends StatelessWidget {
+  const VideoAuthorHeader({super.key, required this.video});
+
+  final StoreVideo video;
+
+  @override
+  Widget build(BuildContext context) {
+    final author = video.author;
+    final seller = video.seller;
+    final official = video.authorType == VideoAuthorType.admin;
+    final text = Theme.of(context).textTheme;
+    final location = switch (video.authorType) {
+      VideoAuthorType.seller when seller != null && seller.id.isNotEmpty =>
+        '/store-profile/${Uri.encodeComponent(seller.id)}',
+      VideoAuthorType.buyer when author.userId?.isNotEmpty == true =>
+        videoAuthorLocation(author.userId!),
+      _ => null,
+    };
+    final identity = Row(
+      spacing: AppSpacing.sm,
+      children: [
+        ClipOval(
+          child: official
+              ? Image.asset(
+                  'assets/branding/app_icon.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.cover,
+                )
+              : AppNetworkImage(
+                  url: author.avatarUrl,
+                  width: 32,
+                  height: 32,
+                  iconSize: 18,
+                ),
+        ),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!official)
+                Text(
+                  author.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleSmall?.copyWith(color: AppColors.textInverse),
+                ),
+              if (video.authorType == VideoAuthorType.buyer)
+                Text(
+                  'Comprador',
+                  style: text.labelMedium?.copyWith(color: AppColors.textInverseMuted),
+                ),
+              if (official)
+                Row(
+                  spacing: AppSpacing.xs,
+                  children: [
+                    const Icon(Icons.verified, size: 18, color: AppColors.primaryOnDark),
+                    Flexible(
+                      child: Text(
+                        'Jast oficial',
+                        style: text.titleSmall?.copyWith(
+                          color: AppColors.primaryOnDark,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    return Row(
+      spacing: AppSpacing.sm,
+      children: [
+        Expanded(
+          child: location == null ? identity : JotaPressable(
+            onTap: () => context.push<void>(location),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+              child: identity,
+            ),
+          ),
+        ),
+        if (!video.isOwner && video.authorType == VideoAuthorType.seller && seller != null)
+          FollowButton(
+            sellerId: seller.id,
+            compact: true,
+            onDark: true,
+            initialStatus: FollowStatusDto(seller.isFollowing, null),
+          ),
+        if (!video.isOwner && video.authorType == VideoAuthorType.buyer && author.userId?.isNotEmpty == true)
+          PersonFollowButton(
+            userId: author.userId!,
+            compact: true,
+            onDark: true,
+            initialStatus: FollowStatusDto(author.isFollowing, null),
+          ),
+      ],
     );
   }
 }
@@ -868,26 +1060,70 @@ class _VideoButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
-    this.selected = false,
   });
 
   final String label;
-  final IconData icon;
+  final Widget icon;
   final VoidCallback? onPressed;
-  final bool selected;
 
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: label,
-    icon: Icon(icon),
+    icon: icon,
     onPressed: onPressed,
     style: IconButton.styleFrom(
       backgroundColor: AppColors.scrim,
-      foregroundColor: selected
-          ? AppColors.primaryOnDark
-          : AppColors.textInverse,
+      foregroundColor: AppColors.textInverse,
       disabledForegroundColor: AppColors.textInverseMuted,
       minimumSize: const Size(48, 48),
+    ),
+  );
+}
+
+// Sin fondo detrás: la sombra los separa de un video claro.
+const _onVideoShadows = [
+  Shadow(color: AppColors.scrim, blurRadius: 4),
+  Shadow(color: AppColors.scrim, blurRadius: 8),
+];
+
+/// Acción lateral de un video, con su número pegado debajo del ícono.
+class _VideoAction extends StatelessWidget {
+  const _VideoAction({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.count,
+  });
+
+  final String label;
+  final Widget icon;
+  final int? count;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    iconSize: 28,
+    icon: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        icon,
+        if (count case final count?)
+          Text(
+            '$count',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: AppColors.textInverse,
+              shadows: _onVideoShadows,
+            ),
+          ),
+      ],
+    ),
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      foregroundColor: AppColors.textInverse,
+      disabledForegroundColor: AppColors.textInverseMuted,
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.all(AppSpacing.xs),
     ),
   );
 }

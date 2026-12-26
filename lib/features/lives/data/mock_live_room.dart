@@ -39,13 +39,6 @@ class MockLiveRoom implements LiveRoomClient {
   int _sequence = 0;
   bool _connected = false;
 
-  static const _nombres = [
-    'Micaela V.',
-    'Daniela M.',
-    'Andrea R.',
-    'Claudia L.',
-    'Valeria C.',
-  ];
   static const _mensajes = [
     '¿Viene en otros colores?',
     '¿Hacen envíos a Santa Cruz?',
@@ -90,13 +83,14 @@ class MockLiveRoom implements LiveRoomClient {
 
   void _scheduleActivity() {
     _activity = Timer(Duration(seconds: 2 + _random.nextInt(4)), () {
-      final user = _random.nextInt(_nombres.length);
-      final userId = 'demo-viewer-$user';
+      final index = _random.nextInt(LivesFixtures.viewerNames.length);
+      final viewer = LivesFixtures.viewerNames.entries.elementAt(index);
+      final userId = viewer.key;
       if (!_kicked.contains(userId)) {
         if (!_muted.contains(userId)) {
           _addComment(
             userId,
-            _nombres[user],
+            viewer.value,
             _mensajes[_random.nextInt(_mensajes.length)],
           );
           sendLikes(3 + _random.nextInt(35));
@@ -107,7 +101,7 @@ class MockLiveRoom implements LiveRoomClient {
             gifts[_random.nextInt(gifts.length)],
             1,
             userId: userId,
-            senderName: _nombres[user],
+            senderName: viewer.value,
           );
         }
         if (live.products.isNotEmpty && _random.nextInt(7) == 0) {

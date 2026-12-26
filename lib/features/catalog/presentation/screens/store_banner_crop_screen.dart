@@ -15,11 +15,13 @@ class StoreBannerCropScreen extends StatefulWidget {
     required this.bytes,
     required this.imageRatio,
     this.profilePhoto = false,
+    this.aspectRatio,
   });
 
   final Uint8List bytes;
   final double imageRatio;
   final bool profilePhoto;
+  final double? aspectRatio;
 
   @override
   State<StoreBannerCropScreen> createState() => _StoreBannerCropScreenState();
@@ -61,7 +63,10 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.profilePhoto ? 'Recortar foto' : 'Recortar portada')),
+    appBar: AppBar(title: Text(
+      widget.profilePhoto ? 'Recortar foto' : widget.aspectRatio == null
+          ? 'Recortar portada' : 'Recortar imagen',
+    )),
     body: SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.margin),
@@ -72,7 +77,9 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
               child: Center(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final aspect = widget.profilePhoto ? 1.0 : storeBannerAspectRatio;
+                    final aspect = widget.profilePhoto
+                        ? 1.0
+                        : widget.aspectRatio ?? storeBannerAspectRatio;
                     final height = math.min(constraints.maxWidth / aspect, constraints.maxHeight).floorToDouble();
                     final width = height * aspect;
                     final ratio = widget.imageRatio;
@@ -108,7 +115,8 @@ class _StoreBannerCropScreenState extends State<StoreBannerCropScreen> {
               ),
             ),
             PrimaryButton(
-              text: widget.profilePhoto ? 'Usar foto' : 'Usar portada',
+              text: widget.profilePhoto ? 'Usar foto' : widget.aspectRatio == null
+                  ? 'Usar portada' : 'Usar imagen',
               isLoading: _capturing,
               onPressed: _capturing ? null : _capture,
             ),

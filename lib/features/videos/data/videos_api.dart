@@ -16,12 +16,37 @@ class VideosApi {
             ApiEndpoints.feed,
             query: {
               'tab': tab.name,
+              'authors': 'all',
               'limit': 15,
               if (cursor != null) 'cursor': cursor,
             },
           ),
         ),
       );
+
+  Future<VideoLimits> limits() async =>
+      VideoLimits.fromJson(asJson(await _api.send(ApiEndpoints.videoLimits)));
+
+  Future<VideoPage<PrivateVideo>> adminList({
+    VideoAuthorType? author,
+    String? cursor,
+  }) async => VideoPage.fromJson(
+    asJson(await _api.send(ApiEndpoints.adminVideos, query: {
+      if (author != null) 'author': author.apiValue,
+      if (cursor != null) 'cursor': cursor,
+    })),
+    PrivateVideo.fromJson,
+  );
+
+  Future<VideoUploadTicket> adminReserve({String? caption}) async =>
+      VideoUploadTicket.fromJson(asJson(await _api.send(
+        ApiEndpoints.adminVideoUploads,
+        data: {if (caption != null) 'caption': caption},
+      )));
+
+  Future<void> adminDelete(String id) async {
+    await _api.send(ApiEndpoints.adminVideoDelete(id));
+  }
 
   Future<VideoUploadTicket> reserve({
     String? caption,
@@ -54,8 +79,38 @@ class VideosApi {
       );
 
   Future<StoreVideo> detail(String id) async => StoreVideo.fromJson(
-    asJson(await _api.send(ApiEndpoints.videoDetail(id))),
+    asJson(await _api.send(ApiEndpoints.videoDetail(id), query: {'authors': 'all'})),
   );
+
+  Future<VideoCommentPage> comments(String id, {String? cursor}) async =>
+      VideoCommentPage.fromJson(asJson(await _api.send(
+        ApiEndpoints.videoComments(id),
+        query: {'cursor': cursor},
+      )));
+
+  Future<VideoComment> addComment(String id, String text) async =>
+      VideoComment.fromJson(asJson(await _api.send(
+        ApiEndpoints.videoComments(id, create: true),
+        data: {'text': text},
+      )));
+
+  Future<bool> deleteComment(String id, String commentId) async => asBool(
+    asJson(await _api.send(ApiEndpoints.videoCommentDelete(id, commentId)))['deleted'],
+  );
+
+  Future<VideoAuthorProfile> authorProfile(String userId) async =>
+      VideoAuthorProfile.fromJson(
+        asJson(await _api.send(ApiEndpoints.videoAuthor(userId))),
+      );
+
+  Future<VideoPage<StoreVideo>> authorVideos(String userId, {String? cursor}) async =>
+      VideoPage.fromJson(
+        asJson(await _api.send(
+          ApiEndpoints.videoAuthorVideos(userId),
+          query: {'cursor': cursor},
+        )),
+        StoreVideo.fromJson,
+      );
 
   Future<VideoPage<StoreVideo>> store(
     String sellerId, {

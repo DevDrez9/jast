@@ -77,12 +77,96 @@ void main() {
       (video.liked, video.isOwner, video.status),
       (true, false, VideoStatus.ready),
     );
-    expect(video.seller.userId, 'user-1');
-    expect(video.seller.isFollowing, isTrue);
+    expect(video.seller?.userId, 'user-1');
+    expect(video.seller?.isFollowing, isTrue);
     expect(video.business?.color, 'teal');
     expect(video.business?.icon, 'bag');
     expect(video.product?.price, 87.50);
     expect(video.product?.imageUrl, 'https://example.test/product.jpg');
+  });
+
+  test('parsea los tres autores y admite videos sin tienda', () {
+    for (final type in VideoAuthorType.values) {
+      final official = type == VideoAuthorType.admin;
+      final name = official ? 'Jast' : 'Nombre visible';
+      final id = official ? null : 'author-id';
+      final video = StoreVideo.fromJson({
+        ..._video,
+        'authorType': type.apiValue,
+        'author': {'name': name, 'userId': id, 'avatarUrl': 'foto.png'},
+        'seller': type == VideoAuthorType.seller ? _video['seller'] : null,
+      });
+      expect(video.authorType, type);
+      expect(video.author.name, name);
+      expect(video.author.userId, id);
+      expect(video.author.avatarUrl, 'foto.png');
+      expect(video.seller == null, type != VideoAuthorType.seller);
+    }
+  });
+
+  test('lee los límites de publicación de tienda y comprador', () {
+    for (final (type, count, seconds, mb) in [
+      (VideoAuthorType.seller, 10, 180, 600),
+      (VideoAuthorType.buyer, 3, 60, 300),
+    ]) {
+      final limits = VideoLimits.fromJson({
+        'authorType': type.apiValue,
+        'maxActive': count,
+        'activeCount': 2,
+        'maxDurationSec': seconds,
+        'maxBytes': mb * 1024 * 1024,
+        'days': 7,
+      });
+      expect(limits.authorType, type);
+      expect(limits.maxActive, count);
+      expect(limits.activeCount, 2);
+      expect(limits.maxDuration, Duration(seconds: seconds));
+      expect(limits.maxBytes, mb * 1024 * 1024);
+      expect(limits.days, 7);
+    }
+    expect(videoTimeLabel(180000), '3:00');
+  });
+
+  test('rechaza un video de comprador que supera un minuto', () async {
+    final repository = _Repository(maxBytes: 3, buyer: true);
+    final dio = Dio();
+    addTearDown(() => dio.close(force: true));
+    final uploader = VideoUploader(repository, dio);
+    final file = XFile.fromData(Uint8List.fromList([1, 2, 3]));
+    await expectLater(
+      uploader.send(
+        (file: file, bytes: 3, duration: const Duration(milliseconds: 60501)),
+        cancelToken: CancelToken(),
+        onProgress: (_) => fail('No debe subir bytes'),
+      ),
+      throwsA(isA<ValidationException>().having(
+        (error) => error.message,
+        'mensaje',
+        'El video debe durar 1 minuto o menos',
+      )),
+    );
+    expect(repository.reservations, 0);
+  });
+
+  test('el mock separa el cupo del comprador y el oficial', () async {
+    final repository = MockVideosRepository(buyer: true);
+    for (var index = 0; index < 3; index++) {
+      await repository.reserve();
+    }
+    expect((await repository.limits()).activeCount, 3);
+    await expectLater(
+      repository.reserve(),
+      throwsA(isA<ServerException>().having(
+        (error) => error.code, 'código', 'VIDEO_LIMIT',
+      )),
+    );
+    final official = await repository.adminReserve(caption: 'Jast');
+    expect(official.maxDurationSec, 180);
+    final list = await repository.adminList(author: VideoAuthorType.admin);
+    expect(list.items.single.id, official.videoId);
+    expect((await repository.allMine()).length, 3);
+    await repository.adminDelete(official.videoId);
+    expect((await repository.adminList(author: VideoAuthorType.admin)).items, isEmpty);
   });
 
   test('parsea reservas y fallos de la página privada con campos nulos', () {
@@ -112,7 +196,7 @@ void main() {
 
   test('traduce los cuatro motivos privados', () {
     const expected = {
-      'TOO_LONG': 'Dura más de 30 s',
+      'TOO_LONG': 'Dura demasiado',
       'TOO_BIG': 'Pesa demasiado',
       'INVALID': 'Formato no válido',
       'PROCESSING_ERROR': 'No se pudo procesar',
@@ -183,12 +267,12 @@ void main() {
     expect(
       videoErrorMessage(
         ServerException(
-          'Error',
+          'Ya tienes 3 videos activos. Borra uno para subir otro.',
           statusCode: 409,
           errorDetails: {'code': 'VIDEO_LIMIT'},
         ),
       ),
-      'Ya tienes diez videos activos. Borra uno para subir otro.',
+      'Ya tienes 3 videos activos. Borra uno para subir otro.',
     );
     expect(
       videoErrorMessage(ServerException('Otro conflicto', statusCode: 409)),
@@ -217,7 +301,7 @@ void main() {
       );
       await expectLater(
         uploader.send(
-          (file: file, bytes: 3, duration: const Duration(milliseconds: 30501)),
+          (file: file, bytes: 3, duration: const Duration(milliseconds: 180501)),
           cancelToken: CancelToken(),
           onProgress: (_) => fail('No debe subir bytes'),
         ),
@@ -225,14 +309,14 @@ void main() {
           isA<ValidationException>().having(
             (error) => error.message,
             'mensaje',
-            'El video debe durar 30 segundos o menos',
+            'El video debe durar 3 minutos o menos',
           ),
         ),
       );
       expect(repository.reservations, 0);
       await expectLater(
         uploader.send(
-          (file: file, bytes: 3, duration: const Duration(seconds: 30)),
+          (file: file, bytes: 3, duration: const Duration(seconds: 180)),
           cancelToken: CancelToken(),
           onProgress: (_) => fail('No debe subir bytes'),
         ),
@@ -257,7 +341,7 @@ void main() {
       );
       final progress = <double>[];
       await uploader.send(
-        (file: file, bytes: 3, duration: const Duration(seconds: 30)),
+        (file: file, bytes: 3, duration: const Duration(seconds: 180)),
         caption: '  Nuevo  ',
         productId: 'product-1',
         businessId: 'business-1',
@@ -294,13 +378,38 @@ void main() {
 }
 
 class _Repository extends VideosRepository {
-  _Repository({required this.maxBytes});
+  _Repository({required this.maxBytes, this.buyer = false});
+
+  final bool buyer;
 
   final int maxBytes;
   final deleted = <String>[];
   final cursors = <String?>[];
   int reservations = 0;
   (String?, String?, String?)? metadata;
+
+  @override
+  Future<VideoLimits> limits() async => VideoLimits(
+    authorType: buyer ? VideoAuthorType.buyer : VideoAuthorType.seller,
+    maxActive: buyer ? 3 : 10,
+    activeCount: 0,
+    maxDurationSec: buyer ? 60 : 180,
+    maxBytes: 3,
+    days: 7,
+  );
+
+  @override
+  Future<VideoPage<PrivateVideo>> adminList({
+    VideoAuthorType? author,
+    String? cursor,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<VideoUploadTicket> adminReserve({String? caption}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> adminDelete(String id) => throw UnimplementedError();
 
   @override
   Future<void> delete(String id) async => deleted.add(id);
@@ -331,7 +440,7 @@ class _Repository extends VideosRepository {
       uploadUrl: 'https://example.test/videos-api/v1/uploads/upload-1',
       token: 'upload-token',
       maxBytes: maxBytes,
-      maxDurationSec: 30,
+      maxDurationSec: 180,
       expiresAt: DateTime.utc(2026, 12, 21),
     );
   }

@@ -8,6 +8,7 @@ import 'admin_delivery_rates_screen.dart';
 import 'admin_shipments_screen.dart';
 import 'admin_payment_reports_screen.dart';
 import 'admin_featured_screen.dart';
+import 'admin_home_banner_screen.dart';
 import 'admin_disputes_screen.dart';
 import 'admin_subscriptions_screen.dart';
 import 'admin_audit_log_screen.dart';
@@ -103,6 +104,7 @@ class AdminDashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _buildNavigationCard(context, 'Buscar órdenes (#JST, correo, celular, tienda)', Icons.manage_search, () => context.push('/admin/orders')),
+            _buildNavigationCard(context, 'Videos', Icons.video_library_outlined, () => context.push('/admin/videos')),
             if (AppFeatures.livesEnabled)
             _buildNavigationCard(context, 'Lives', Icons.live_tv_outlined, () => context.push('/admin/lives')),
             _buildNavigationCard(context, 'Usuarios y Sanciones', Icons.manage_accounts, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminUsersScreen()))),
@@ -128,6 +130,15 @@ class AdminDashboardScreen extends ConsumerWidget {
             _buildNavigationCard(context, 'Verificación de identidad', Icons.badge_outlined, () => context.push('/admin/identity')),
             _buildNavigationCard(context, 'Panel de Tickets (Soporte)', Icons.support_agent, () => context.push('/support/admin/tickets')),
             _buildNavigationCard(context, 'Gestión de Categorías', Icons.category, () => context.push('/store/categories')),
+            _buildNavigationCard(
+              context,
+              'Banner del inicio',
+              Icons.image_outlined,
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AdminHomeBannerScreen()),
+              ),
+            ),
             _buildNavigationCard(context, 'Log de Auditoría', Icons.security, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminAuditLogScreen()))),
             // POST /products/reindex: si la búsqueda del catálogo sale vacía
             // o desactualizada (MeiliSearch), vuelve a cargar los productos.

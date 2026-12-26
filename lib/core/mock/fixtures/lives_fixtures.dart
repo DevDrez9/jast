@@ -1,6 +1,13 @@
 import '../../network/dto/lives.dart';
 
 abstract final class LivesFixtures {
+  static const viewerNames = <String, String>{
+    'demo-viewer-0': 'Micaela V.',
+    'demo-viewer-1': 'Daniela M.',
+    'demo-viewer-2': 'Andrea R.',
+    'demo-viewer-3': 'Claudia L.',
+    'demo-viewer-4': 'Valeria C.',
+  };
   static const _moda = 'photo-1445205170230-053b83016050';
   static const _belleza = 'photo-1522335789203-aabd1fc54bc9';
   static const _tecnologia = 'photo-1498049794561-7780e7231661';

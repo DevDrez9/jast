@@ -37,6 +37,7 @@ import '../models/catalog_models.dart';
 import '../../../../core/widgets/app_drawer.dart';
 import '../../../../core/widgets/sell_on_jast.dart';
 import '../home_catalog_refresh.dart';
+import '../widgets/home_banner_view.dart';
 
 /// Home del comprador. Diales 4/4/6 (descubrimiento).
 class HomeCatalogScreen extends ConsumerStatefulWidget {
@@ -239,6 +240,8 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
           controller: _scroll,
           slivers: [
             const SliverToBoxAdapter(child: _CategoryFilters()),
+            if (isBrowsing)
+              const SliverToBoxAdapter(child: HomeBannerView()),
             if (canShowSellerInvitation(auth))
               const SliverToBoxAdapter(child: SellOnJastBanner()),
             if (AppFeatures.livesEnabled && isBrowsing)

@@ -5,8 +5,11 @@ import '../../../core/auth/auth_provider.dart';
 import '../../../core/auth/auth_state.dart';
 import '../../../core/config/app_env.dart';
 import '../../../core/error/app_exception.dart';
+import '../../../core/widgets/user_block_actions.dart';
 import '../../catalog/presentation/models/catalog_mock_data.dart';
 import '../../videos/application/videos_providers.dart';
+import '../../videos/data/video_models.dart';
+import '../../videos/data/videos_repository.dart';
 import '../data/feed_models.dart';
 import 'feed_pagination.dart';
 import 'live_discovery.dart';
@@ -36,14 +39,25 @@ final feedPageSourceProvider = Provider<FetchFeedPage>((ref) {
     if (!ref.mounted) return const FeedPage(items: []);
     final clips = <FeedVideo>[];
     if (tab != FeedTab.lives) {
-      final page = await videos.store(CatalogMockData.currentSellerId);
+      final entries = videos is MockVideosRepository
+          ? videos.publicFeed()
+          : (await videos.store(CatalogMockData.currentSellerId)).items;
       if (!ref.mounted) return const FeedPage(items: []);
       final follows = tab == FeedTab.following
           ? ref.read(demoFollowProvider)
           : null;
+      final people = follows == null ? null : ref.read(personFollowUpdatesProvider);
+      final blocked = ref.read(localUserBlocksProvider);
       clips.addAll([
-        for (final video in page.items)
-          if (follows == null || follows[video.seller.id]?.isFollowing == true)
+        for (final video in entries)
+          if (!blocked.contains(video.author.userId) && (follows == null || switch (video.authorType) {
+            VideoAuthorType.seller => follows[video.seller?.id]?.isFollowing == true,
+            VideoAuthorType.buyer => switch (people?[video.author.userId]) {
+              null => video.author.isFollowing,
+              (status: final status, pending: final pending) => status.isFollowing != pending,
+            },
+            VideoAuthorType.admin => false,
+          }))
             FeedVideo(video),
       ]);
     }
@@ -72,6 +86,8 @@ final feedPageSourceProvider = Provider<FetchFeedPage>((ref) {
 final feedPaginationProvider = ChangeNotifierProvider.autoDispose
     .family<FeedPagination, FeedTab>((ref, tab) {
       ref.watch(sessionScopeProvider);
+      // Seguir o bloquear no rehace la lista: se perdería el video que se está
+      // viendo. Tocar la pestaña la pide de nuevo.
       if (AppEnv.useMock) {
         ref.watch(authProvider.select((auth) => auth is AuthAuthenticated));
         if (tab == FeedTab.following) ref.watch(demoFollowProvider);

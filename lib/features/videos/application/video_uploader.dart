@@ -11,6 +11,7 @@ import '../../../core/error/error_handler.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../data/video_models.dart';
 import '../data/videos_repository.dart';
+import 'video_feedback.dart';
 
 typedef SelectedVideo = ({XFile file, Duration duration, int bytes});
 
@@ -20,9 +21,7 @@ class VideoUploader {
   final VideosRepository _repository;
   final Dio _uploadDio;
 
-  static const maxDuration = Duration(seconds: 30);
   static const chatMaxDuration = Duration(seconds: 15);
-  static const _maxSharedBytes = 300 * 1024 * 1024;
 
   /// Margen que también acepta el servidor para la duración de la grabación.
   static const _tolerance = Duration(milliseconds: 500);
@@ -31,30 +30,27 @@ class VideoUploader {
 
   Future<SelectedVideo?> pick(
     ImageSource source, {
-    Duration limit = maxDuration,
+    required Duration limit,
+    int? maxBytes,
   }) async {
     final file = await ImagePicker().pickVideo(
       source: source,
       maxDuration: limit,
     );
     if (file == null) return null;
-    return _inspect(file, limit);
+    return _inspect(file, limit, maxBytes: maxBytes);
   }
 
-  Future<SelectedVideo> inspectSharedFile(String path) async {
-    final file = XFile(path);
-    final bytes = await file.length();
-    if (bytes > _maxSharedBytes) {
-      throw ValidationException('El video pesa demasiado.');
-    }
-    return _inspect(file, maxDuration, bytes: bytes);
-  }
+  Future<SelectedVideo> inspectSharedFile(String path, VideoLimits limits) =>
+      _inspect(XFile(path), limits.maxDuration, maxBytes: limits.maxBytes);
 
   Future<SelectedVideo> _inspect(
     XFile file,
     Duration limit, {
-    int? bytes,
+    int? maxBytes,
   }) async {
+    final bytes = await file.length();
+    _validateSize(bytes, maxBytes);
     final player = kIsWeb
         ? VideoPlayerController.networkUrl(Uri.parse(file.path))
         : VideoPlayerController.file(File(file.path));
@@ -72,7 +68,7 @@ class VideoUploader {
     final video = (
       file: file,
       duration: duration,
-      bytes: bytes ?? await file.length(),
+      bytes: bytes,
     );
     _validate(video, limit);
     return video;
@@ -83,23 +79,31 @@ class VideoUploader {
     String? caption,
     String? productId,
     String? businessId,
+    bool official = false,
     required CancelToken cancelToken,
     required void Function(double) onProgress,
   }) async {
-    _validate(video, maxDuration);
+    final limits = official
+        ? const VideoLimits.official()
+        : await _repository.limits();
+    _validate(video, limits.maxDuration);
+    _validateSize(video.bytes, limits.maxBytes);
     final text = caption?.trim();
     if (text != null && text.runes.length > 150) {
       throw ValidationException('El texto debe tener 150 caracteres o menos.');
     }
     final repository = _repository;
+    final normalizedCaption = text == null || text.isEmpty ? null : text;
     return _send(
       video,
-      reserve: () => repository.reserve(
-        caption: text == null || text.isEmpty ? null : text,
-        productId: productId,
-        businessId: businessId,
-      ),
-      release: _releaseReservation,
+      reserve: () => official
+          ? repository.adminReserve(caption: normalizedCaption)
+          : repository.reserve(
+              caption: normalizedCaption,
+              productId: productId,
+              businessId: businessId,
+            ),
+      release: (id) => _releaseReservation(id, official: official),
       mockAccept: repository is MockVideosRepository
           ? (ticket) => repository.accept(ticket.videoId, video.duration)
           : null,
@@ -130,11 +134,17 @@ class VideoUploader {
   static void _validate(SelectedVideo video, Duration limit) {
     if (video.duration > limit + _tolerance) {
       throw ValidationException(
-        'El video debe durar ${limit.inSeconds} segundos o menos',
+        'El video debe durar ${videoDurationLabel(limit.inSeconds)} o menos',
       );
     }
     if (video.duration <= Duration.zero || video.bytes <= 0) {
       throw ValidationException('Formato no válido');
+    }
+  }
+
+  static void _validateSize(int bytes, int? maxBytes) {
+    if (maxBytes != null && bytes > maxBytes) {
+      throw ValidationException('El video pesa demasiado.');
     }
   }
 
@@ -149,12 +159,13 @@ class VideoUploader {
   }) async {
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
     final ticket = await reserve();
-    if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+    if (cancelToken.isCancelled) {
+      if (release != null) await release(ticket.videoId);
+      throw cancelToken.cancelError!;
+    }
     try {
       _validate(video, Duration(seconds: ticket.maxDurationSec));
-      if (video.bytes > ticket.maxBytes) {
-        throw ValidationException('El video pesa demasiado.');
-      }
+      _validateSize(video.bytes, ticket.maxBytes);
     } on ValidationException {
       if (release != null) await release(ticket.videoId);
       rethrow;
@@ -196,9 +207,9 @@ class VideoUploader {
     return ticket;
   }
 
-  Future<void> _releaseReservation(String id) async {
+  Future<void> _releaseReservation(String id, {required bool official}) async {
     try {
-      await _repository.delete(id);
+      await (official ? _repository.adminDelete(id) : _repository.delete(id));
     } catch (_) {
       // El backend también limpia las reservas que quedan pendientes.
     }
@@ -206,8 +217,9 @@ class VideoUploader {
 
   Future<PrivateVideo?> waitForResult(
     String id,
-    CancelToken cancelToken,
-  ) async {
+    CancelToken cancelToken, {
+    bool official = false,
+  }) async {
     final elapsed = Stopwatch()..start();
     while (!cancelToken.isCancelled && elapsed.elapsed < _pollLimit) {
       final untilDeadline = _pollLimit - elapsed.elapsed;
@@ -218,6 +230,7 @@ class VideoUploader {
       try {
         final videos = await _repository
             .allMine(
+              official: official,
               shouldContinue: () =>
                   !cancelToken.isCancelled && elapsed.elapsed < _pollLimit,
             )

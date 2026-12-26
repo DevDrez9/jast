@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/auth/auth_provider.dart';
+import '../../../core/auth/auth_state.dart';
 import '../../../core/config/app_env.dart';
 import '../../../core/network/api_client.dart';
 import '../data/video_models.dart';
@@ -18,13 +19,32 @@ final videosApiProvider = Provider(
 
 final publicVideosRepositoryProvider = Provider<PublicVideosRepository>((ref) {
   ref.watch(sessionScopeProvider);
-  return AppEnv.useMock
-      ? MockVideosRepository()
-      : ApiVideosRepository(ref.watch(videosApiProvider));
+  if (!AppEnv.useMock) {
+    return ApiVideosRepository(ref.watch(videosApiProvider));
+  }
+  final auth = ref.watch(authProvider);
+  return MockVideosRepository(
+    authenticated: auth is AuthAuthenticated,
+    buyer: auth is AuthAuthenticated && !auth.isSeller,
+    buyerName: auth is AuthAuthenticated && auth.name.isNotEmpty ? auth.name : 'Comprador',
+    buyerAvatarUrl: auth is AuthAuthenticated ? auth.profilePictureUrl : null,
+  );
 });
 
 final videosRepositoryProvider = Provider<VideosRepository>(
   (ref) => ref.watch(publicVideosRepositoryProvider),
+);
+
+final videoLimitsProvider = FutureProvider.autoDispose<VideoLimits>(
+  (ref) => ref.watch(videosRepositoryProvider).limits(),
+);
+
+final adminVideoPageProvider = FutureProvider.autoDispose.family<
+    VideoPage<PrivateVideo>, ({VideoAuthorType? author, String? cursor})>(
+  (ref, page) => ref.watch(videosRepositoryProvider).adminList(
+    author: page.author,
+    cursor: page.cursor,
+  ),
 );
 
 final videoDetailProvider = FutureProvider.autoDispose
@@ -37,11 +57,35 @@ final videoMutedProvider = StateProvider<bool>((ref) {
   return false;
 });
 
+final videoAuthorProfileProvider = FutureProvider.autoDispose
+    .family<VideoAuthorProfile, String>(
+      (ref, id) => ref.watch(publicVideosRepositoryProvider).authorProfile(id),
+    );
+
+final videoAuthorPaginationProvider = Provider.autoDispose
+    .family<StoreVideoPagination, String>((ref, id) {
+      final repository = ref.watch(publicVideosRepositoryProvider);
+      final pagination = StoreVideoPagination(
+        (cursor) => repository.authorVideos(id, cursor: cursor),
+      );
+      ref.onDispose(pagination.dispose);
+      pagination.loadNext();
+      return pagination;
+    });
+
 typedef VideoLike = ({bool liked, int likesCount});
 typedef VideoLikeUpdate = ({VideoLike value, bool pending});
 
 final videoLikesProvider = StateProvider<Map<String, VideoLikeUpdate>>((ref) {
   ref.watch(sessionScopeProvider);
+  return {};
+});
+
+final videoCommentCountsProvider = StateProvider<Map<String, int>>((ref) {
+  ref.watch(sessionScopeProvider);
+  if (AppEnv.useMock) {
+    ref.watch(authProvider.select((auth) => auth is AuthAuthenticated));
+  }
   return {};
 });
 
@@ -70,7 +114,7 @@ final videoUploaderProvider = Provider((ref) {
   final transport = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 20),
-      sendTimeout: const Duration(minutes: 5),
+      sendTimeout: const Duration(minutes: 30),
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
@@ -91,14 +135,27 @@ final videoUploadProvider =
     StateNotifierProvider<VideoUploadController, VideoUploadState>(
       (ref) => VideoUploadController(
         ref.watch(videoUploaderProvider),
-        () => ref.invalidate(myVideosProvider),
+        () {
+          ref.invalidate(myVideosProvider);
+          ref.invalidate(videoLimitsProvider);
+        },
+      ),
+    );
+
+final officialVideoUploadProvider =
+    StateNotifierProvider<VideoUploadController, VideoUploadState>(
+      (ref) => VideoUploadController(
+        ref.watch(videoUploaderProvider),
+        () => ref.invalidate(adminVideoPageProvider),
+        official: true,
       ),
     );
 
 class VideoUploadController extends StateNotifier<VideoUploadState> {
-  VideoUploadController(this._uploader, this._refresh)
+  VideoUploadController(this._uploader, this._refresh, {this.official = false})
     : super((phase: VideoUploadPhase.idle, progress: null, message: null));
 
+  final bool official;
   final VideoUploader _uploader;
   final void Function() _refresh;
   final _cancelToken = CancelToken();
@@ -121,6 +178,7 @@ class VideoUploadController extends StateNotifier<VideoUploadState> {
         caption: caption,
         productId: productId,
         businessId: businessId,
+        official: official,
         cancelToken: _cancelToken,
         onProgress: (progress) {
           if (mounted) {
@@ -143,14 +201,16 @@ class VideoUploadController extends StateNotifier<VideoUploadState> {
       final result = await _uploader.waitForResult(
         ticket.videoId,
         _cancelToken,
+        official: official,
       );
       if (!mounted) return;
       final message = switch (result?.status) {
         VideoStatus.ready => 'Tu video ya está publicado.',
         VideoStatus.failed =>
           result?.failReason?.label ?? 'No se pudo procesar',
-        _ =>
-          'Tu video sigue procesándose. Puedes revisar su estado en Mis videos.',
+        _ => official
+            ? 'El video sigue procesándose. Puedes revisar su estado en Jast oficial.'
+            : 'Tu video sigue procesándose. Puedes revisar su estado en Mis videos.',
       };
       state = (
         phase: VideoUploadPhase.finished,

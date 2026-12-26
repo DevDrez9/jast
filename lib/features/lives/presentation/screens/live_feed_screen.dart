@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_provider.dart';
 import '../../../../core/auth/auth_state.dart';
+import '../../../../core/auth/require_login.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/network/dto/lives.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -190,6 +191,8 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
   bool _legacy = false;
   FeedPagination? _pagination;
   int? _generation;
+  int _tabTapRevision = 0;
+  bool _includeInitialLive = true;
   Future<void>? _videoStopped;
   var _order = LiveFeedOrder();
   String? _currentKey;
@@ -257,9 +260,38 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
     _showHint = false;
   }
 
-  void _select(FeedTab tab) {
-    if (_tab == tab) return;
-    setState(() => _tab = tab);
+  void _select(FeedTab tab, {bool refresh = false}) {
+    if (_tab == tab && !refresh) return;
+    setState(() {
+      _tab = tab;
+      if (refresh) {
+        _resetPage();
+        _tabTapRevision++;
+        if (tab == FeedTab.lives) _includeInitialLive = false;
+      }
+    });
+    if (!refresh ||
+        (tab == FeedTab.following && ref.read(authProvider) is! AuthAuthenticated)) {
+      return;
+    }
+    final pagination = ref.read(feedPaginationProvider(tab));
+    unawaited(_refreshTab(tab, pagination));
+  }
+
+  Future<void> _refreshTab(FeedTab tab, FeedPagination? pagination) async {
+    if (pagination?.legacy != true) {
+      await pagination?.refresh();
+      return;
+    }
+    final provider = tab == FeedTab.following
+        ? followingLivesProvider
+        : livesFeedProvider;
+    if (ref.read(provider).isLoading) return;
+    try {
+      final _ = await ref.refresh(provider.future);
+    } catch (_) {
+      // El proveedor publica el error para la pantalla.
+    }
   }
 
   void _trackVisible(LiveDto? live) {
@@ -376,7 +408,9 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
       _generation = generation;
     }
     _legacy = pagination?.legacy == true;
-    final initial = _tab == FeedTab.lives ? widget.initialLive : null;
+    final initial = _tab == FeedTab.lives && _includeInitialLive
+        ? widget.initialLive
+        : null;
     final activeProvider = following
         ? followingLivesProvider
         : livesFeedProvider;
@@ -517,16 +551,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
           notificationPredicate: (notification) =>
               canLoad && notification.depth == 0,
           onRefresh: () async {
-            if (!canLoad) return;
-            if (_legacy) {
-              try {
-                final _ = await ref.refresh(activeProvider.future);
-              } catch (_) {
-                // El proveedor publica el error para la pantalla.
-              }
-            } else {
-              await pagination?.refresh();
-            }
+            if (canLoad) await _refreshTab(_tab, pagination);
           },
           child: VideoPlaybackDeck(
             key: ValueKey((pagination, generation)),
@@ -543,7 +568,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
               children: [
                 if (items.isNotEmpty)
                   PageView.builder(
-                    key: ValueKey((_tab, pagination, generation)),
+                    key: ValueKey((_tab, pagination, generation, _tabTapRevision)),
                     controller: _pages,
                     scrollDirection: Axis.vertical,
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -638,6 +663,30 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
                       ),
                     ),
                   ),
+                // En un live ese lugar es de la X para salir.
+                if (active == null)
+                SafeArea(
+                  bottom: false,
+                  child: Align(
+                    alignment: AlignmentDirectional.topEnd,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        top: LiveRoomHeader.tabsHeight,
+                        end: AppSpacing.sm,
+                      ),
+                      child: IconButton(
+                        tooltip: 'Subir video',
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.scrim,
+                          foregroundColor: AppColors.textInverse,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: _openVideoUpload,
+                        icon: const Icon(Icons.video_call_outlined),
+                      ),
+                    ),
+                  ),
+                ),
                 if (items.isNotEmpty && error != null && !_legacy)
                   SafeArea(
                     bottom: false,
@@ -660,6 +709,16 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
         ),
       ),
     );
+  }
+
+  Future<void> _openVideoUpload() async {
+    final signedIn = await requireLogin(
+      context,
+      ref,
+      reason: 'Inicia sesión para subir un video.',
+    );
+    if (!signedIn || !mounted) return;
+    await context.push<void>('/store/videos?upload=1');
   }
 
   Widget _livePage(LiveDto entry, int page, int index, int length, int width) {
@@ -772,7 +831,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
                     _stateText(
                       _legacy
                           ? 'Ninguna tienda que sigues está en vivo ahora'
-                          : 'No hay publicaciones de las tiendas que sigues',
+                          : 'No hay publicaciones de las cuentas que sigues',
                     ),
                     LiveButton('Ver Para ti', () => _select(FeedTab.foryou)),
                   ] else if (_tab == FeedTab.foryou && otherHasLives) ...[
@@ -827,7 +886,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
     return Semantics(
       selected: selected,
       child: TextButton(
-        onPressed: () => _select(tab),
+        onPressed: () => _select(tab, refresh: true),
         style: TextButton.styleFrom(
           foregroundColor: selected
               ? AppColors.textInverse

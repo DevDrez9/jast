@@ -7,14 +7,50 @@ import '../../../core/config/app_env.dart';
 import '../../../core/mock/fixtures/live_programming_fixtures.dart';
 import '../../../core/network/api/live_programming_api.dart';
 import '../../../core/network/api/lives_api.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_endpoints.dart';
 import '../../../core/network/dto/live_programming.dart';
 import '../../../core/network/dto/lives.dart';
+import '../../../core/network/json_utils.dart';
+import '../../../core/widgets/user_block_actions.dart';
 import '../../catalog/presentation/models/catalog_mock_data.dart';
 import 'live_programming.dart';
 import 'seller_live_mock.dart';
 import 'lives_providers.dart';
 
 String followerLabel(int count) => count == 1 ? '1 seguidor' : '$count seguidores';
+
+typedef FollowUpdate = ({FollowStatusDto status, bool pending});
+
+final personFollowUpdatesProvider = StateNotifierProvider<
+    StateController<Map<String, FollowUpdate>>, Map<String, FollowUpdate>>((ref) {
+  ref.watch(authProvider);
+  final updates = StateController<Map<String, FollowUpdate>>({});
+  ref.listen(localUserBlocksProvider, (previous, blocked) {
+    final next = {...updates.state};
+    for (final id in blocked.difference(previous ?? const <String>{})) {
+      final status = next[id]?.status;
+      next[id] = (
+        status: status == null
+            ? const FollowStatusDto(false, null)
+            : status.isFollowing ? status.toggled() : status,
+        pending: false,
+      );
+    }
+    updates.state = next;
+  });
+  return updates;
+});
+
+final personFollowMutationProvider = Provider<Future<FollowStatusDto> Function(String, FollowStatusDto)>((ref) {
+  return (id, next) async {
+    if (AppEnv.useMock) return next;
+    final result = await ref.read(apiClientProvider).send(
+      ApiEndpoints.userFollow(id, next.isFollowing),
+    );
+    return FollowStatusDto.fromJson(asJson(result));
+  };
+});
 
 final demoFollowProvider = StateProvider<Map<String, FollowStatusDto>>((ref) {
   ref.watch(authProvider);
@@ -50,7 +86,7 @@ final followStatusProvider = FutureProvider.autoDispose.family<FollowStatusDto, 
   });
 });
 
-final followUpdatesProvider = StateProvider<Map<String, ({FollowStatusDto status, bool pending})>>((ref) {
+final followUpdatesProvider = StateProvider<Map<String, FollowUpdate>>((ref) {
   ref.watch(authProvider);
   return {};
 });

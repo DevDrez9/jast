@@ -15,7 +15,7 @@ void main() {
 
   late SharedVideoService service;
   late AuthState auth;
-  late bool hasStore;
+
   late bool ready;
   late String? initial;
   late List<String> events;
@@ -33,7 +33,7 @@ void main() {
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     auth = AuthAuthenticated(roles: ['SELLER']);
-    hasStore = true;
+
     ready = true;
     initial = null;
     events = [];
@@ -43,10 +43,10 @@ void main() {
     });
     service = SharedVideoService(
       auth: () => auth,
-      hasStore: (_) => hasStore,
+
       isReady: () => ready,
       login: () => events.add('login'),
-      showNoStore: () => events.add('sin tienda'),
+
       openUpload: (video) async => events.add(video.path),
     );
   });
@@ -97,12 +97,12 @@ void main() {
     expect(events, ['login', path]);
   });
 
-  test('avisa cuando la sesión carece de tienda', () async {
+  test('abre la publicación para una cuenta sin tienda', () async {
     auth = AuthAuthenticated(roles: ['BUYER']);
-    hasStore = false;
+
     await service.start();
     await receive(path);
-    expect(events, ['sin tienda']);
+    expect(events, [path]);
   });
 
   test('abre una sola vez la misma copia recibida por el canal', () async {

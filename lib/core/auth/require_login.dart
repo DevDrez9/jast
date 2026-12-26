@@ -56,7 +56,7 @@ Future<bool> requireLogin(BuildContext context, WidgetRef ref, {required String 
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.lg),
         child: Column(
           mainAxisSize: MainAxisSize.min,

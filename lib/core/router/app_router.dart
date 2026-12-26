@@ -27,9 +27,9 @@ import '../../features/offers_ranking/presentation/screens/create_offer_screen.d
 
 // Catalog Screens
 import '../../features/catalog/presentation/screens/my_products_screen.dart';
-import '../../features/catalog/presentation/models/catalog_mock_data.dart';
 import '../../features/videos/application/shared_video_service.dart';
 import '../../features/videos/presentation/my_videos_screen.dart';
+import '../../features/videos/presentation/video_author_profile_screen.dart';
 import '../../features/videos/presentation/video_player_screen.dart';
 import 'video_links.dart';
 import '../../features/catalog/presentation/screens/bank_details_screen.dart';
@@ -83,6 +83,7 @@ import '../../features/notifications/presentation/screens/notification_history_s
 
 // Admin
 import '../../features/admin/presentation/screens/admin_dashboard_screen.dart';
+import '../../features/admin/presentation/screens/admin_videos_screen.dart';
 import '../../features/admin/presentation/screens/lives/admin_broadcasts_screen.dart';
 import '../../features/admin/presentation/screens/lives/admin_coins_screen.dart';
 import '../../features/admin/presentation/screens/lives/admin_gift_payouts_screen.dart';
@@ -119,7 +120,6 @@ import '../constants/enum_codec.dart';
 import '../providers/logistics_provider.dart' show currentRiderProvider;
 import '../../features/subscriptions/presentation/screens/my_subscription_screen.dart';
 import '../v4/store_paused_widgets.dart';
-import '../v4/live_services.dart' show rootMessengerKey;
 import '../v4/v4_providers.dart' show mySubscriptionProvider;
 import '../../features/featured/featured_credits_screen.dart';
 
@@ -352,13 +352,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         return roleHome(auth.activeRole);
       }
       if ((location == '/store/followers' ||
-              location == '/store/videos' ||
               location == '/store/lives' ||
               location.startsWith('/store/lives/')) &&
           auth is AuthAuthenticated &&
-          (!auth.isSeller ||
-              (auth.activeRole != AppRole.seller &&
-                  !(location == '/store/videos' && state.extra is SharedVideo)))) {
+          (!auth.isSeller || auth.activeRole != AppRole.seller)) {
         return roleHome(auth.activeRole);
       }
       // Herramientas internas: solo ADMIN (o modo pruebas activo).
@@ -429,6 +426,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/v/:id',
         redirect: (_, state) => _shortContentLinkDestination(state.uri)?.toString() ?? '/home',
+      ),
+      GoRoute(
+        path: '/videos/author/:userId',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, state) => VideoAuthorProfileScreen(
+          userId: state.pathParameters['userId']!,
+        ),
       ),
       GoRoute(
         path: '/videos/:id',
@@ -504,6 +508,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/rider/runs/:id',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => RunDetailScreen(runId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/admin/videos',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (_, _) => const AdminVideosScreen(),
       ),
       GoRoute(
         path: '/admin/lives',
@@ -782,6 +791,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (_, state) => MyVideosScreen(
           sharedVideo: state.extra is SharedVideo ? state.extra as SharedVideo : null,
+          openUpload: state.uri.queryParameters['upload'] == '1',
         ),
       ),
       GoRoute(path: '/store/followers', parentNavigatorKey: rootNavigatorKey, builder: (_, _) => const StoreFollowersScreen()),
@@ -944,7 +954,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     bool atLogin(String path) => path.startsWith('/auth/') || path == '/reset-password';
     final service = SharedVideoService(
       auth: () => authListenable.value,
-      hasStore: (auth) => auth.isSeller && CatalogMockData.currentSellerId.isNotEmpty,
       isReady: () {
         final path = location();
         return rootNavigatorKey.currentState != null &&
@@ -956,9 +965,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       login: () {
         if (!atLogin(location())) router.go('/auth/login');
       },
-      showNoStore: () => rootMessengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text('Necesitas una tienda para publicar videos.')),
-      ),
       openUpload: (video) => Future.any<void>([
         router.push<void>('/store/videos', extra: video),
         video.sheetClosed,

@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/error/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_motion.dart';
+import '../../../core/widgets/jota_pressable.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_network_image.dart';
@@ -15,16 +15,17 @@ import '../../../core/widgets/error_state.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../application/shared_video_service.dart';
+import '../../lives/presentation/widgets/live_like_icon.dart';
 import '../application/video_feedback.dart';
 import '../application/videos_providers.dart';
 import '../data/video_models.dart';
-import '../data/videos_repository.dart';
 import 'video_upload_sheet.dart';
 
 class MyVideosScreen extends ConsumerStatefulWidget {
-  const MyVideosScreen({super.key, this.sharedVideo});
+  const MyVideosScreen({super.key, this.sharedVideo, this.openUpload = false});
 
   final SharedVideo? sharedVideo;
+  final bool openUpload;
 
   @override
   ConsumerState<MyVideosScreen> createState() => _MyVideosScreenState();
@@ -37,10 +38,12 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
   void initState() {
     super.initState();
     final video = widget.sharedVideo;
-    if (video == null) return;
+    if (video == null && !widget.openUpload) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
-        video.closeSheet();
+        video?.closeSheet();
+      } else if (video == null) {
+        unawaited(_openUpload());
       } else if (video.claimSheet()) {
         unawaited(_openSharedVideo(video));
       }
@@ -55,25 +58,17 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
     }
   }
 
-  Future<void> _openUpload({SharedVideo? sharedVideo}) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      sheetAnimationStyle: AppMotion.reduced(context)
-          ? AnimationStyle.noAnimation
-          : AppMotion.sheetStyle,
-      builder: (_) => VideoUploadSheet(sharedVideo: sharedVideo),
-    );
-  }
+  Future<void> _openUpload({SharedVideo? sharedVideo}) =>
+      showVideoUploadSheet(context, sharedVideo: sharedVideo);
 
   Future<void> _delete(PrivateVideo video) async {
+    final hasStore = ref.read(videoLimitsProvider).value?.canTag ??
+        video.authorType == VideoAuthorType.seller;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('¿Borrar video?'),
-        content: const Text('Se quitará de tu tienda.'),
+        content: Text(hasStore ? 'Se quitará de tu tienda.' : 'Se quitará de Jast.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -91,7 +86,8 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
     try {
       await ref.read(videosRepositoryProvider).delete(video.id);
       if (mounted) {
-        final _ = await ref.refresh(myVideosProvider.future);
+        ref.invalidate(myVideosProvider);
+        ref.invalidate(videoLimitsProvider);
       }
     } catch (error) {
       if (mounted) {
@@ -112,17 +108,10 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
     final processing = upload.phase == VideoUploadPhase.processing;
     final uploadFailed = upload.phase == VideoUploadPhase.error;
     final busy = uploading || processing;
-    final now = DateTime.now();
-    final count = videos.value
-        ?.where((video) => video.countsTowardLimit(now))
-        .length;
-    final canUpload =
-        !busy &&
-        !videos.isLoading &&
-        !videos.hasError &&
-        count != null &&
-        count < storeVideoLimit;
-    final atLimit = (count ?? 0) >= storeVideoLimit;
+    final limitsState = ref.watch(videoLimitsProvider);
+    final limits = limitsState.value;
+    final canUpload = !busy && !limitsState.hasError && limits?.atLimit == false;
+    final atLimit = limits?.atLimit ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -132,14 +121,17 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
             tooltip: 'Actualizar videos',
             onPressed: videos.isLoading
                 ? null
-                : () => ref.invalidate(myVideosProvider),
+                : () {
+                    ref.invalidate(myVideosProvider);
+                    ref.invalidate(videoLimitsProvider);
+                  },
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: Column(
         children: [
-          if (count != null)
+          if (limits != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.margin,
@@ -150,9 +142,21 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
               child: Row(
                 children: [
                   const Expanded(child: Text('Videos activos')),
-                  Text('$count de $storeVideoLimit', style: AppTypography.mono),
+                  Text('${limits.activeCount} de ${limits.maxActive}', style: AppTypography.mono),
                 ],
               ),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+            child: Text(
+              'Tus videos se publican durante ${limits?.days ?? 7} días.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          if (limitsState.hasError)
+            TextButton(
+              onPressed: () => ref.invalidate(videoLimitsProvider),
+              child: const Text('Reintentar carga de límites'),
             ),
           if (busy || uploadFailed || upload.phase == VideoUploadPhase.finished)
             Padding(
@@ -199,12 +203,15 @@ class _MyVideosScreenState extends ConsumerState<MyVideosScreen> {
                       icon: Icons.video_library_outlined,
                       title: 'Aún no tienes videos',
                       message:
-                          'Sube un video de hasta 30 segundos para mostrar tu tienda.',
+                          'Sube un video para compartirlo en Jast.',
                     )
                   : RefreshIndicator(
                       onRefresh: () async {
                         try {
-                          final _ = await ref.refresh(myVideosProvider.future);
+                          await Future.wait([
+                            ref.refresh(myVideosProvider.future),
+                            ref.refresh(videoLimitsProvider.future),
+                          ]);
                         } catch (_) {
                           // El estado de error se muestra en la pantalla.
                         }
@@ -336,16 +343,13 @@ class _VideoTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Semantics(
-                  button: video.status == VideoStatus.ready && days != 0,
-                  label: 'Ver video',
-                  child: GestureDetector(
-                    onTap: video.status == VideoStatus.ready && days != 0
-                        ? () => context.push('/videos/${video.id}')
-                        : null,
-                    child: AppNetworkImage(
-                      url: video.posterUrl ?? video.product?.imageUrl,
-                    ),
+                JotaPressable(
+                  semanticLabel: 'Ver video',
+                  onTap: video.status == VideoStatus.ready && days != 0
+                      ? () => context.push('/videos/${video.id}')
+                      : null,
+                  child: AppNetworkImage(
+                    url: video.posterUrl ?? video.product?.imageUrl,
                   ),
                 ),
                 PositionedDirectional(
@@ -372,7 +376,7 @@ class _VideoTile extends StatelessWidget {
                           vertical: AppSpacing.xs,
                         ),
                         child: Text(
-                          '0:${(duration ~/ 1000).toString().padLeft(2, '0')}',
+                          videoTimeLabel(duration),
                           style: style?.copyWith(color: AppColors.textInverse),
                         ),
                       ),
@@ -404,13 +408,9 @@ class _VideoTile extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Text('${video.viewCount}', style: style),
                 const SizedBox(width: AppSpacing.sm),
-                const Icon(
-                  Icons.favorite_border,
-                  size: 14,
-                  semanticLabel: 'Me gusta',
-                ),
+                const LiveLikeIcon(size: 14),
                 const SizedBox(width: AppSpacing.xs),
-                Text('${video.likesCount}', style: style),
+                Text('${video.likesCount}', semanticsLabel: '${video.likesCount} me gusta', style: style),
               ],
             ),
           ),

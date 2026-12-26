@@ -1,5 +1,8 @@
 String videoLocation(String id) => '/videos/${Uri.encodeComponent(id)}';
 
+String videoAuthorLocation(String userId) =>
+    '/videos/author/${Uri.encodeComponent(userId)}';
+
 String? videoDeepLinkLocation(Uri uri) {
   final segments = uri.pathSegments;
   if (segments.length != 2 || segments.first != 'v' || segments.last.isEmpty) {

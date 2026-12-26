@@ -12,6 +12,7 @@ Future<void> showReportSheet(
   WidgetRef ref, {
   required SupportEntityType entityType,
   required String relatedEntityId,
+  String? reference,
   Future<bool> Function(String reason)? login,
 }) async {
   const reason = 'Inicia sesión para enviar un reporte.';
@@ -29,7 +30,7 @@ Future<void> showReportSheet(
         CreateReportDto(
           entityType: entityType,
           relatedEntityId: relatedEntityId,
-          reason: reason,
+          reason: reference == null ? reason : '$reference\n$reason',
         ),
       ),
     ),

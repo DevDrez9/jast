@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import '../auth/auth_provider.dart';
 import '../auth/require_login.dart';
 import '../config/app_env.dart';
 import '../network/api/users_api.dart';
 import '../network/api_call.dart';
+
+final localUserBlocksProvider = StateProvider<Set<String>>((ref) {
+  ref.watch(sessionScopeProvider);
+  return {};
+});
 
 final blockedUsersProvider = FutureProvider.autoDispose<List<BlockedUserDto>>((
   ref,
@@ -60,8 +66,8 @@ Future<bool> changeUserBlock(
     if (confirmed != true || !context.mounted) return false;
   }
   if (ref.read(sessionScopeProvider) != session) return false;
-  final api = ref.read(usersApiProvider);
-  final error = await apiTry(
+  final api = AppEnv.useMock ? null : ref.read(usersApiProvider);
+  final error = api == null ? null : await apiTry(
     () => block ? api.block(userId) : api.unblock(userId),
   );
   if (!context.mounted || ref.read(sessionScopeProvider) != session) {
@@ -71,6 +77,14 @@ Future<bool> changeUserBlock(
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
     return false;
   }
+  final blocks = ref.read(localUserBlocksProvider.notifier);
+  final next = {...blocks.state};
+  if (block) {
+    next.add(userId);
+  } else {
+    next.remove(userId);
+  }
+  blocks.state = next;
   ref.invalidate(blockedUsersProvider);
   return true;
 }

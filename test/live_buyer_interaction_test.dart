@@ -14,6 +14,7 @@ import 'package:jota_store/features/lives/application/live_room_controller.dart'
 import 'package:jota_store/features/lives/domain/live_room_event.dart';
 import 'package:jota_store/features/lives/domain/live_room_state.dart';
 import 'package:jota_store/features/lives/presentation/screens/live_buyer_room.dart';
+import 'package:jota_store/features/lives/presentation/widgets/follow_button.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_chat.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_effects.dart';
 import 'package:jota_store/features/lives/presentation/widgets/live_keep_awake.dart';
@@ -143,14 +144,21 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text(live.store.storeName).first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text(live.store.id), findsOneWidget);
-    router.pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(LiveBuyerRoom), findsOneWidget);
+    expect(find.byType(FollowButton), findsOneWidget);
+    final card = find.byType(LiveRoomStoreCard);
+    for (final target in [
+      find.descendant(of: card, matching: find.text(live.store.storeName)),
+      find.descendant(of: card, matching: find.byType(LiveAvatar)),
+    ]) {
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(live.store.id), findsOneWidget);
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(LiveBuyerRoom), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -25,6 +25,11 @@ class ApiEndpoint {
 
 abstract final class ApiEndpoints {
   // Videos (1.0.6). El PUT usa la URL absoluta devuelta en el ticket.
+  static const videoLimits = ApiEndpoint(HttpMethod.get, '/videos/limits');
+  static const adminVideos = ApiEndpoint(HttpMethod.get, '/admin/videos');
+  static const adminVideoUploads = ApiEndpoint(HttpMethod.post, '/admin/videos/uploads');
+  static ApiEndpoint adminVideoDelete(String id) =>
+      ApiEndpoint(HttpMethod.delete, '/admin/videos/$id');
   static const videoUploads = ApiEndpoint(HttpMethod.post, '/videos/uploads');
   static ApiEndpoint chatVideoUploads(String sessionId) => ApiEndpoint(
     HttpMethod.post, '/chat/sessions/${Uri.encodeComponent(sessionId)}/videos/uploads',
@@ -32,6 +37,29 @@ abstract final class ApiEndpoints {
   static ApiEndpoint videoUploadContent(String uploadUrl) =>
       ApiEndpoint(HttpMethod.put, uploadUrl);
   static const videosMine = ApiEndpoint(HttpMethod.get, '/videos/mine');
+  static ApiEndpoint videoComments(String id, {bool create = false}) => ApiEndpoint(
+    create ? HttpMethod.post : HttpMethod.get,
+    '/videos/${Uri.encodeComponent(id)}/comments',
+    requiresAuth: create,
+  );
+  static ApiEndpoint videoCommentDelete(String id, String commentId) => ApiEndpoint(
+    HttpMethod.delete,
+    '/videos/${Uri.encodeComponent(id)}/comments/${Uri.encodeComponent(commentId)}',
+  );
+  static ApiEndpoint userFollow(String id, bool following) => ApiEndpoint(
+    following ? HttpMethod.post : HttpMethod.delete,
+    '/users/${Uri.encodeComponent(id)}/follow',
+  );
+  static ApiEndpoint videoAuthor(String userId) => ApiEndpoint(
+    HttpMethod.get,
+    '/videos/authors/${Uri.encodeComponent(userId)}',
+    requiresAuth: false,
+  );
+  static ApiEndpoint videoAuthorVideos(String userId) => ApiEndpoint(
+    HttpMethod.get,
+    '/videos/authors/${Uri.encodeComponent(userId)}/videos',
+    requiresAuth: false,
+  );
   static ApiEndpoint videoDetail(String id) =>
       ApiEndpoint(HttpMethod.get, '/videos/${Uri.encodeComponent(id)}', requiresAuth: false);
   static ApiEndpoint storeVideos(String sellerId) => ApiEndpoint(

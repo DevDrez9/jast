@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/api/lives_api.dart';
+import '../../../../core/network/dto/live_programming.dart';
 import '../../../../core/network/json_utils.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/formatters.dart';
@@ -34,7 +35,10 @@ List<(String, String, IconData)> liveCommentActions(
 
 final liveParticipantProvider = FutureProvider.autoDispose
     .family<Json, (String, String)>(
-      (ref, key) => ref.watch(livesApiProvider).participant(key.$1, key.$2),
+      (ref, key) {
+        ref.watch(sessionScopeProvider);
+        return ref.watch(livesApiProvider).participant(key.$1, key.$2);
+      },
       retry: (_, _) => null,
     );
 
@@ -44,6 +48,7 @@ Future<void> showLiveProfile(
   String? hostStore,
   ValueChanged<String> openStore, {
   String? liveId,
+  ValueChanged<String>? openPerson,
 }) async {
   if (ownLiveComment(comment)) return;
   final provider = liveId == null || AppEnv.useMock
@@ -144,9 +149,23 @@ Future<void> showLiveProfile(
                 compact: true,
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context, id),
+                onPressed: () => Navigator.pop(context, (id: id, store: true)),
                 child: const Text('Ver tienda'),
               ),
+            ] else if (store == null && comment.userId.isNotEmpty &&
+                (provider == null || result?.hasValue == true)) ...[
+              PersonFollowButton(
+                userId: comment.userId,
+                initialStatus: FollowStatusDto.fromJson(data ?? {}),
+                compact: true,
+                showCount: true,
+              ),
+              if (openPerson != null)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: () => Navigator.pop(context, (id: comment.userId, store: false)),
+                  child: const Text('Ver perfil'),
+                ),
             ],
           ],
         ),
@@ -154,7 +173,7 @@ Future<void> showLiveProfile(
     );
   }
 
-  final open = await showModalBottomSheet<String>(
+  final open = await showModalBottomSheet<({String id, bool store})>(
     context: context,
     useSafeArea: true,
     showDragHandle: true,
@@ -163,7 +182,12 @@ Future<void> showLiveProfile(
         ? content(context, null)
         : Consumer(builder: (context, ref, _) => content(context, ref)),
   );
-  if (open != null && context.mounted) openStore(open);
+  if (open == null || !context.mounted) return;
+  if (open.store) {
+    openStore(open.id);
+  } else {
+    openPerson?.call(open.id);
+  }
 }
 
 Future<void> reportLiveComment(

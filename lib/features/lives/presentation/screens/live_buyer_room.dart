@@ -17,6 +17,7 @@ import '../../../../core/network/dto/dto.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/chat_provider.dart';
 import '../../../../core/providers/share_provider.dart';
+import '../../../../core/router/video_links.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -579,6 +580,9 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
                             }
                           }),
                           liveId: widget.id,
+                          openPerson: (id) => widget.inPortrait<void>(() async {
+                            if (mounted) await context.push<void>(videoAuthorLocation(id));
+                          }),
                         ),
                         showHint: widget.showHint,
                         likes: _localLikes,
