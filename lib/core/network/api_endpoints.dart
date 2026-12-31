@@ -616,6 +616,9 @@ abstract final class ApiEndpoints {
   // ── Home ──────────────────────────────────────────────────────────────
   /// GET /home/featured — Destacados de la portada (productos o tiendas)
   static const homeFeatured = ApiEndpoint(HttpMethod.get, '/home/featured', requiresAuth: false);
+
+  /// GET /home/offers: productos con oferta vigente en la portada.
+  static const homeOffers = ApiEndpoint(HttpMethod.get, '/home/offers', requiresAuth: false);
   // ── Share ─────────────────────────────────────────────────────────────
   /// GET /config/share — Configuración de los enlaces para compartir
   static const shareConfig = ApiEndpoint(HttpMethod.get, '/config/share', requiresAuth: false);

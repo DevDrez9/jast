@@ -797,6 +797,7 @@ class MeSellerProfileDto {
     this.pickupLat,
     this.pickupLng,
     this.mapSettings = const StoreMapSettingsDto(),
+    this.showWhatsapp = true,
     required this.autoReplyEnabled,
     this.autoReplyTemplate,
     required this.id,
@@ -829,6 +830,7 @@ class MeSellerProfileDto {
         pickupLat: _dblN(json['pickupLat']),
         pickupLng: _dblN(json['pickupLng']),
         mapSettings: StoreMapSettingsDto.fromJson(json),
+        showWhatsapp: asBool(json['showWhatsapp'], true),
         autoReplyEnabled: asBool(json['autoReplyEnabled']),
         autoReplyTemplate: asStringOrNull(json['autoReplyTemplate']),
         id: asString(json['id']),
@@ -866,6 +868,7 @@ class MeSellerProfileDto {
   /// Decimal como string (Decimal: llega como string.) Ej.: `-68.133600`.
   final double? pickupLng;
   final StoreMapSettingsDto mapSettings;
+  final bool showWhatsapp;
   /// Ej.: `True`.
   final bool autoReplyEnabled;
   /// Ej.: `¡Hola! Gracias por escribir a {tienda}.`.
@@ -912,6 +915,7 @@ class MeSellerProfileDto {
         'pickupLat': _money(pickupLat),
         'pickupLng': _money(pickupLng),
         ...mapSettings.toJson(),
+        'showWhatsapp': showWhatsapp,
         'autoReplyEnabled': autoReplyEnabled,
         'autoReplyTemplate': autoReplyTemplate,
         'id': id,

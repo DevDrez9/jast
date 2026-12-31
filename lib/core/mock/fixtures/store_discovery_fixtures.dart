@@ -43,7 +43,7 @@ abstract final class StoreDiscoveryFixtures {
     );
   }
 
-  static const _publicLocations = {
+  static const publicLocations = {
     'seller_2': StoreMapSettingsDto(
       showOnMap: true,
       point: GeoPoint(-16.5113, -68.1242),
@@ -65,7 +65,7 @@ abstract final class StoreDiscoveryFixtures {
     for (final store in CatalogFixtures.stores) {
       final settings = store['id'] == 'seller_1'
           ? ownLocation
-          : _publicLocations[store['id']];
+          : publicLocations[store['id']];
       final point = settings?.point;
       if (settings != null &&
           settings.showOnMap &&

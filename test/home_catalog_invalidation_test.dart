@@ -346,12 +346,13 @@ void main() {
   );
 
   test(
-    'Crear un producto vuelve a consultar la búsqueda y los destacados',
+    'Crear un producto vuelve a consultar la búsqueda, los destacados y las ofertas',
     () async {
       final prefs = await _withApiCatalog();
 
       final repository = _CatalogRepository();
       var featuredLoads = 0;
+      var offerLoads = 0;
       final container = ProviderContainer.test(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
@@ -360,11 +361,16 @@ void main() {
             featuredLoads++;
             return [];
           }),
+          homeOffersProvider.overrideWith((ref) async {
+            offerLoads++;
+            return [];
+          }),
         ],
       );
       container.read(searchQueryProvider.notifier).state = 'bolso';
       container.listen(filteredCatalogProvider, (_, _) {});
       container.listen(homeFeaturedProductsProvider, (_, _) {});
+      container.listen(homeOffersProvider, (_, _) {});
       await container.read(catalogFeedProvider.future);
       expect(container.read(filteredCatalogProvider).requireValue, isEmpty);
 
@@ -378,9 +384,11 @@ void main() {
       );
       await container.read(catalogFeedProvider.future);
       await container.read(homeFeaturedProductsProvider.future);
+      await container.read(homeOffersProvider.future);
 
       expect(repository.queries, ['bolso', 'bolso']);
       expect(featuredLoads, 2);
+      expect(offerLoads, 2);
       expect(container.read(filteredCatalogProvider).requireValue, [product]);
     },
   );

@@ -61,6 +61,8 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   GeoPoint? _pin;
   GeoPoint? _publicPoint;
   late bool _showOnMap;
+  late bool _showWhatsapp;
+  bool _savingWhatsapp = false;
   bool _tried = false;
   late bool _autoReplyEnabled;
   bool _saving = false;
@@ -193,6 +195,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
     _publicAddress = TextEditingController(text: profile.mapSettings.publicAddress ?? '');
     _publicPoint = profile.mapSettings.point;
     _showOnMap = profile.mapSettings.showOnMap;
+    _showWhatsapp = profile.showWhatsapp;
     _logoUrl = profile.logoUrl;
   }
 
@@ -210,8 +213,25 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
 
   String? _optional(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
+  Future<void> _setWhatsappVisibility(bool value) async {
+    final previous = _showWhatsapp;
+    setState(() {
+      _showWhatsapp = value;
+      _savingWhatsapp = true;
+    });
+    final error = await ref.read(storeProfileProvider.notifier).setWhatsappVisibility(value);
+    if (!mounted) return;
+    setState(() {
+      _savingWhatsapp = false;
+      if (error != null) _showWhatsapp = previous;
+    });
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || _savingWhatsapp) return;
     final deliveryEnabled = ref.read(AppFeatures.deliveryEnabled);
     final initialProfile = ref.read(storeProfileProvider);
     final wasProvisional = initialProfile.isProvisional;
@@ -466,6 +486,13 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
                 'Solo se muestra este punto público, nunca tu dirección de recogida.',
               ),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Mostrar mi WhatsApp'),
+              subtitle: const Text('Los compradores podrán escribirte a tu número de Jast'),
+              value: _showWhatsapp,
+              onChanged: _saving || _savingWhatsapp ? null : _setWhatsappVisibility,
+            ),
             if (_showOnMap) ...[
               const SizedBox(height: AppSpacing.md),
               Text('Dirección pública (opcional)', style: textTheme.labelLarge),
@@ -523,7 +550,7 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.margin),
-          child: PrimaryButton(text: 'Guardar', isLoading: _saving, onPressed: _uploadingBanner ? null : _save),
+          child: PrimaryButton(text: 'Guardar', isLoading: _saving, onPressed: _uploadingBanner || _savingWhatsapp ? null : _save),
         ),
       ),
     );

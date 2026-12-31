@@ -11,6 +11,7 @@ import '../../../../core/widgets/image_viewer.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../models/catalog_models.dart';
+import '../widgets/category_icon.dart';
 
 /// Árbol de categorías (ADMIN, diales 2/2/8): `POST/PATCH/DELETE /categories`
 /// y sus subcategorías (`POST /categories/:id/subcategories`,
@@ -100,13 +101,8 @@ class CategoryManagementScreen extends ConsumerWidget {
                 final images = [c.imageUrl, for (final s in c.subcategories) s.imageUrl]
                     .where((url) => url.isNotEmpty).toList();
                 return ExpansionTile(
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: ZoomImage(
-                      urls: c.imageUrl.isEmpty ? const [] : images,
-                      child: AppNetworkImage(url: c.imageUrl, width: 44, height: 44),
-                    ),
-                  ),
+                  // Tocar el ícono abre la edición; el resto de la fila despliega.
+                  leading: _EditableIcon(category: c, onTap: () => _editCategory(context, ref, c)),
                   title: Text(c.name, style: textTheme.titleMedium),
                   subtitle: Text(
                     [
@@ -116,23 +112,6 @@ class CategoryManagementScreen extends ConsumerWidget {
                     style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary),
                   ),
                   children: [
-                    for (final s in c.subcategories)
-                      ListTile(
-                        dense: true,
-                        leading: s.imageUrl.isEmpty ? null : ZoomImage(
-                          urls: images, index: images.indexOf(s.imageUrl),
-                          child: AppNetworkImage(url: s.imageUrl, width: 44, height: 44),
-                        ),
-                        contentPadding: const EdgeInsets.only(left: AppSpacing.xxl, right: AppSpacing.sm),
-                        title: Text(s.name),
-                        subtitle: s.measurementFields.isEmpty ? null : Text('Medidas: ${s.measurementFields.join(', ')}'),
-                        onTap: () => _editSubcategory(context, ref, c, s),
-                        trailing: IconButton(
-                          tooltip: 'Eliminar',
-                          icon: const Icon(Icons.delete_outline, size: 20),
-                          onPressed: () => _deleteSubcategory(context, ref, c, s),
-                        ),
-                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(AppSpacing.xxl, 0, AppSpacing.sm, AppSpacing.sm),
                       child: Row(
@@ -152,12 +131,62 @@ class CategoryManagementScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    for (final s in c.subcategories)
+                      ListTile(
+                        dense: true,
+                        leading: s.imageUrl.isEmpty ? null : ZoomImage(
+                          urls: images, index: images.indexOf(s.imageUrl),
+                          child: AppNetworkImage(url: s.imageUrl, width: 44, height: 44),
+                        ),
+                        contentPadding: const EdgeInsets.only(left: AppSpacing.xxl, right: AppSpacing.sm),
+                        title: Text(s.name),
+                        subtitle: s.measurementFields.isEmpty ? null : Text('Medidas: ${s.measurementFields.join(', ')}'),
+                        onTap: () => _editSubcategory(context, ref, c, s),
+                        trailing: IconButton(
+                          tooltip: 'Eliminar',
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: () => _deleteSubcategory(context, ref, c, s),
+                        ),
+                      ),
                   ],
                 );
               },
             ),
     );
   }
+}
+
+class _EditableIcon extends StatelessWidget {
+  const _EditableIcon({required this.category, required this.onTap});
+  final Category category;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Cambiar ícono de ${category.name}',
+    child: InkResponse(
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: 56,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: FittedBox(child: CategoryIcon(name: category.name, imageUrl: category.imageUrl)),
+            ),
+            const Positioned(
+              right: 0,
+              bottom: 0,
+              child: CircleAvatar(
+                radius: 10,
+                backgroundColor: AppColors.primary,
+                child: Icon(Icons.edit, size: 12, color: AppColors.textInverse),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _CategoryForm extends ConsumerStatefulWidget {
@@ -174,6 +203,7 @@ class _CategoryFormState extends ConsumerState<_CategoryForm> {
   late bool _measurements = widget.category?.requiresMeasurements ?? false;
   bool _uploading = false;
   String? _error;
+  static const _iconActionSize = Size(48, 48);
 
   @override
   void dispose() {
@@ -190,7 +220,10 @@ class _CategoryFormState extends ConsumerState<_CategoryForm> {
     try {
       final file = await pickPhoto();
       if (file == null || !mounted) return;
-      setState(() => _uploading = true);
+      setState(() {
+        _uploading = true;
+        _error = null;
+      });
       final url = await ref.read(storageRepositoryProvider).upload(file, UploadContext.categories);
       if (mounted) setState(() => _imageUrl = url);
     } catch (e) {
@@ -222,7 +255,7 @@ class _CategoryFormState extends ConsumerState<_CategoryForm> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.margin),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -230,18 +263,36 @@ class _CategoryFormState extends ConsumerState<_CategoryForm> {
             children: [
               Text(widget.category == null ? 'Nueva categoría' : 'Editar categoría', style: textTheme.headlineSmall),
               const SizedBox(height: AppSpacing.lg),
-              Row(
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    child: AppNetworkImage(url: _imageUrl.isEmpty ? null : _imageUrl, width: 64, height: 64),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _name,
+                    builder: (_, value, _) => CategoryIcon(name: value.text, imageUrl: _imageUrl),
                   ),
-                  const SizedBox(width: AppSpacing.md),
                   _uploading
                       ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                      : TextButton.icon(onPressed: _pickImage, icon: const Icon(Icons.photo_outlined), label: const Text('Cambiar imagen')),
+                      : TextButton.icon(
+                          onPressed: _pickImage,
+                          style: TextButton.styleFrom(minimumSize: _iconActionSize),
+                          icon: const Icon(Icons.photo_outlined),
+                          label: Text(_imageUrl.isEmpty ? 'Subir ícono' : 'Cambiar ícono'),
+                        ),
+                  if (!_uploading && _imageUrl.isNotEmpty)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _imageUrl = '';
+                        _error = null;
+                      }),
+                      style: TextButton.styleFrom(minimumSize: _iconActionSize),
+                      child: const Text('Quitar ícono'),
+                    ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.xs),
+              Text('Imagen cuadrada, de preferencia PNG con fondo transparente', style: textTheme.bodySmall),
               const SizedBox(height: AppSpacing.md),
               TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nombre')),
               SwitchListTile(

@@ -65,7 +65,11 @@ class OffersNotifier extends StateNotifier<List<Offer>> {
     ];
     products.update(
       product.copyWith(
-        activeOffer: OfferDetails(offerPrice: offer.applyTo(product.price), endDate: offer.endDate),
+        activeOffer: OfferDetails(
+          offerPrice: offer.applyTo(product.price),
+          endDate: offer.endDate,
+          isPercentage: offer.discountType == OfferDiscountType.percentage,
+        ),
       ),
     );
   }

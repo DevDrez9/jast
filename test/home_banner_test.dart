@@ -11,6 +11,7 @@ import 'package:jota_store/core/auth/auth_state.dart';
 import 'package:jota_store/core/config/app_env.dart';
 import 'package:jota_store/core/network/api_client.dart';
 import 'package:jota_store/core/network/dto/home_banner.dart';
+import 'package:jota_store/core/network/dto/store_discovery.dart';
 import 'package:jota_store/core/providers/catalog_provider.dart';
 import 'package:jota_store/core/providers/home_banner_provider.dart';
 import 'package:jota_store/core/providers/store_discovery_provider.dart';
@@ -19,6 +20,8 @@ import 'package:jota_store/core/storage/storage_provider.dart';
 import 'package:jota_store/core/theme/app_spacing.dart';
 import 'package:jota_store/features/admin/presentation/screens/admin_home_banner_screen.dart';
 import 'package:jota_store/features/catalog/presentation/home_catalog_refresh.dart';
+import 'package:jota_store/features/catalog/presentation/models/catalog_mock_data.dart';
+import 'package:jota_store/features/catalog/presentation/models/catalog_models.dart';
 import 'package:jota_store/features/catalog/presentation/screens/home_catalog_screen.dart';
 import 'package:jota_store/features/catalog/presentation/widgets/home_banner_view.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
@@ -56,15 +59,18 @@ void main() {
 
   Future<void> mountHome(
     WidgetTester tester,
-    Future<HomeBanner?> Function() load,
-  ) async {
+    Future<HomeBanner?> Function() load, {
+    List<Product> products = const [],
+    List<StoreWallItemDto> stores = const [],
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(prefs),
           authProvider.overrideWith(_Guest.new),
+          catalogProvider.overrideWithValue(products),
           filteredCatalogProvider.overrideWithValue(const AsyncData([])),
-          homeStoreWallProvider.overrideWith((ref) async => []),
+          homeStoreWallProvider.overrideWith((ref) async => stores),
           topRatedStoresProvider(null).overrideWith((ref) async => []),
           recommendedLiveCardsProvider('').overrideWith((ref) async => []),
           recommendedLiveCardsProvider('zapatos').overrideWith((ref) async => []),
@@ -80,7 +86,11 @@ void main() {
   final slot = find.byType(HomeBannerView, skipOffstage: false);
   Finder artwork() => find.bySemanticsLabel('Anuncio de Jast');
 
-  testWidgets('Inicio muestra el banner debajo de categorías, a 3:2', (tester) async {
+  testWidgets('Inicio ordena categorías, banner, ofertas, destacados y tiendas', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2600);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     final semantics = tester.ensureSemantics();
     final image = await tester.runAsync(() => createTestImage(width: 3, height: 2));
     PaintingBinding.instance.imageCache.evict(const NetworkImage(_url));
@@ -91,7 +101,21 @@ void main() {
     addTearDown(() => PaintingBinding.instance.imageCache.evict(const NetworkImage(_url)));
 
     final request = Completer<HomeBanner?>();
-    await mountHome(tester, () => request.future);
+    final product = CatalogMockData.mockProducts.first.copyWith(
+      price: 200,
+      publishedAt: DateTime.now(),
+      viewCount: 0,
+      purchasable: true,
+      stockAvailable: 5,
+      imageUrls: const [],
+      activeOffer: OfferDetails(offerPrice: 150),
+    );
+    await mountHome(
+      tester,
+      () => request.future,
+      products: [product],
+      stores: [StoreWallItemDto.fromJson({'id': 'store', 'storeName': 'Tejidos Illimani'})],
+    );
     expect(tester.getSize(slot).height, 0);
     request.complete(_banner());
     await tester.pumpAndSettle();
@@ -100,11 +124,19 @@ void main() {
     expect(rect.width, tester.getSize(slot).width - 2 * AppSpacing.margin);
     expect(rect.width / rect.height, closeTo(1.5, 0.001));
     expect(tester.getBottomLeft(find.text('Todos').first).dy, lessThan(rect.top));
+    double top(String label) => tester.getTopLeft(find.text(label)).dy;
+    expect(rect.bottom, lessThanOrEqualTo(top('Ofertas')));
+    expect(top('Ofertas'), lessThan(top('Destacados y más vistos')));
+    expect(top('Destacados y más vistos'), lessThan(top('Tiendas para ti')));
+    expect(top('Tiendas para ti'), lessThan(top('Ordenar')));
 
     await tester.enterText(find.byType(TextField).first, 'zapatos');
     await tester.pump(const Duration(milliseconds: 300));
     expect(slot, findsNothing);
     expect(artwork(), findsNothing);
+    expect(find.text('Ofertas'), findsNothing);
+    expect(find.text('Destacados y más vistos'), findsNothing);
+    expect(find.text('Tiendas para ti'), findsNothing);
     semantics.dispose();
   });
 

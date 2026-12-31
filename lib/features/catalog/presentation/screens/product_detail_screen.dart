@@ -31,6 +31,7 @@ import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
 import '../widgets/measurements_editor.dart';
 import '../../../chat/open_chat.dart';
+import '../widgets/purchase_coordination.dart';
 import '../../../../core/providers/reviews_provider.dart';
 import '../../../reviews/presentation/widgets/reviews_list_widget.dart';
 
@@ -200,7 +201,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Text(
-                        '${product.discountPercent}% menos',
+                        '${product.discountText} menos',
                         style: textTheme.labelMedium?.copyWith(color: AppColors.errorDark),
                       ),
                     ],
@@ -289,14 +290,30 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
         disabled: !product.canBuy,
         disabledText: product.isOutOfStock ? 'Producto agotado' : 'No disponible por ahora',
         openingChat: _openingChat,
+        showChatNotice: !product.hasWhatsapp,
         onBuyNow: () async {
           if (_openingChat || _isOwnProduct(product)) return;
           setState(() => _openingChat = true);
           try {
-            if (!await requireLogin(context, ref, reason: 'Inicia sesión para comprar por chat.') || !context.mounted) return;
+            if (!await requireLogin(context, ref, reason: 'Inicia sesión para comprar.') ||
+                !context.mounted || _isOwnProduct(product)) return;
+            final current = AppEnv.useApi
+                ? await ref.read(productDetailProvider(product.id).future)
+                : product;
+            if (!context.mounted || current == null || !current.canBuy) return;
+            final channel = await choosePurchaseChannel(context, hasWhatsapp: current.hasWhatsapp);
+            if (!context.mounted || channel == null) return;
+            if (channel == PurchaseChannel.whatsapp) {
+              await contactStoreOnWhatsapp(context, ref, sellerId: current.sellerId, product: current);
+              return;
+            }
             await openChat(context, ref, counterpartId: product.sellerId,
-              counterpartName: seller?.storeName ?? 'Tienda', productId: product.id,
-              productTitle: product.title);
+              counterpartName: seller?.storeName ?? 'Tienda', productId: current.id,
+              productTitle: current.title);
+          } catch (error) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMessage(error))));
+            }
           } finally {
             if (mounted) setState(() => _openingChat = false);
           }
@@ -514,12 +531,14 @@ class _BottomActions extends StatelessWidget {
     this.disabledText = 'Producto agotado',
     required this.onBuyNow,
     required this.openingChat,
+    required this.showChatNotice,
   });
 
   final bool disabled;
   final String disabledText;
   final VoidCallback onBuyNow;
   final bool openingChat;
+  final bool showChatNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -537,11 +556,13 @@ class _BottomActions extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(chatPurchaseNotice, style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: AppSpacing.sm),
+                  if (showChatNotice) ...[
+                    Text(chatPurchaseNotice, style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
                   PrimaryButton(
-                    text: 'Comprar por chat',
-                    icon: Icons.chat_bubble_outline,
+                    text: 'Comprar',
+                    icon: Icons.shopping_bag_outlined,
                     isLoading: openingChat,
                     onPressed: onBuyNow,
                   ),
@@ -564,17 +585,46 @@ class _AdminModeration extends ConsumerStatefulWidget {
   ConsumerState<_AdminModeration> createState() => _AdminModerationState();
 }
 
+enum _ModerationAction { ban, restore, delete }
+
 class _AdminModerationState extends ConsumerState<_AdminModeration> {
   bool _busy = false;
 
-  Future<void> _run(bool ban) async {
+  Future<void> _run(_ModerationAction action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => _ReasonDialog(ban: ban, title: widget.product.title),
+      builder: (ctx) => _ReasonDialog(action: action, title: widget.product.title),
     );
-    if (reason == null || !mounted) return;
-    setState(() => _busy = true);
-    final result = await ref.read(moderationProvider).setStatus(widget.product, ban: ban, reason: reason);
+    if (!mounted) return;
+    if (reason == null) {
+      setState(() => _busy = false);
+      return;
+    }
+    final moderation = ref.read(moderationProvider);
+    if (action == _ModerationAction.delete) {
+      final product = widget.product;
+      final error = await moderation.delete(product, reason: reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error ?? 'Publicación eliminada')),
+      );
+      if (error != null) {
+        setState(() => _busy = false);
+      } else if (GoRouter.maybeOf(context) case final router?) {
+        if (router.canPop()) {
+          router.pop();
+        } else {
+          router.go('/home');
+        }
+      } else {
+        Navigator.of(context).maybePop();
+      }
+      return;
+    }
+    final ban = action == _ModerationAction.ban;
+    final result = await moderation.setStatus(widget.product, ban: ban, reason: reason);
     if (!mounted) return;
     setState(() => _busy = false);
     final text = result.error ??
@@ -601,29 +651,45 @@ class _AdminModerationState extends ConsumerState<_AdminModeration> {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.sm,
         children: [
-          const Icon(Icons.admin_panel_settings_outlined, color: AppColors.textSecondary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Moderación', style: textTheme.labelLarge),
-                const SizedBox(height: 2),
-                StatusBadge.product(widget.product.status),
-              ],
-            ),
+          Row(
+            spacing: AppSpacing.sm,
+            children: [
+              const Icon(Icons.admin_panel_settings_outlined, color: AppColors.textSecondary),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: AppSpacing.xs,
+                  children: [
+                    Text('Moderación', style: textTheme.labelLarge),
+                    StatusBadge.product(widget.product.status),
+                  ],
+                ),
+              ),
+            ],
           ),
-          _busy
-              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-              : banned
-                  ? FilledButton.tonal(onPressed: () => _run(false), child: const Text('Restituir'))
-                  : OutlinedButton(
-                      onPressed: () => _run(true),
-                      style: OutlinedButton.styleFrom(foregroundColor: AppColors.errorDark),
-                      child: const Text('Bajar publicación'),
-                    ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              OutlinedButton(
+                onPressed: _busy ? null : () => _run(banned ? _ModerationAction.restore : _ModerationAction.ban),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.square(kMinInteractiveDimension)),
+                child: Text(banned ? 'Restituir' : 'Bajar publicación'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _run(_ModerationAction.delete),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.square(kMinInteractiveDimension),
+                  foregroundColor: AppColors.errorDark,
+                ),
+                child: const Text('Eliminar publicación'),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -631,8 +697,8 @@ class _AdminModerationState extends ConsumerState<_AdminModeration> {
 }
 
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog({required this.ban, required this.title});
-  final bool ban;
+  const _ReasonDialog({required this.action, required this.title});
+  final _ModerationAction action;
   final String title;
 
   @override
@@ -652,17 +718,31 @@ class _ReasonDialogState extends State<_ReasonDialog> {
   Widget build(BuildContext context) {
     final len = _reason.text.trim().length;
     final ok = len >= ProductModeration.minReason && len <= ProductModeration.maxReason;
+    final (title, description, button) = switch (widget.action) {
+      _ModerationAction.ban => (
+        'Bajar publicación',
+        '«${widget.title}» sale del catálogo, del buscador y de los carritos. La tienda no podrá reactivarla. Las órdenes ya pagadas siguen normal.',
+        'Bajar',
+      ),
+      _ModerationAction.restore => (
+        'Restituir publicación',
+        '«${widget.title}» vuelve a publicarse si la tienda cumple los requisitos. Si no, queda pausada.',
+        'Restituir',
+      ),
+      _ModerationAction.delete => (
+        'Eliminar publicación',
+        '«${widget.title}» se eliminará definitivamente del catálogo.',
+        'Eliminar',
+      ),
+    };
     return AlertDialog(
-      title: Text(widget.ban ? 'Bajar publicación' : 'Restituir publicación'),
+      scrollable: true,
+      title: Text(title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            widget.ban
-                ? '«${widget.title}» sale del catálogo, del buscador y de los carritos. La tienda no podrá reactivarla. Las órdenes ya pagadas siguen normal.'
-                : '«${widget.title}» vuelve a publicarse si la tienda cumple los requisitos; si no, queda pausada.',
-          ),
+          Text(description),
           const SizedBox(height: AppSpacing.md),
           TextField(
             controller: _reason,
@@ -673,7 +753,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Motivo (se le envía a la tienda)',
-              hintText: 'Ej. Las fotos muestran un número de contacto',
+              hintText: 'Ej. La publicación usa fotos sin permiso',
             ),
           ),
         ],
@@ -682,7 +762,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
         FilledButton(
           onPressed: ok ? () => Navigator.pop(context, _reason.text.trim()) : null,
-          child: Text(widget.ban ? 'Bajar' : 'Restituir'),
+          child: Text(button),
         ),
       ],
     );

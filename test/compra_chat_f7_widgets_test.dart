@@ -102,7 +102,8 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('Comprar por chat abre la conversación del producto', (tester) async {
+  testWidgets('Comprar sin WhatsApp abre la conversación del producto', (tester) async {
+    useTallViewport(tester);
     final router = GoRouter(
       initialLocation: '/product/p6',
       routes: [
@@ -111,8 +112,9 @@ void main() {
       ],
     );
     await pumpRouter(tester, router);
-    await tester.tap(find.text('Comprar por chat'));
+    await tester.tap(find.text('Comprar'));
     await tester.pumpAndSettle();
+    expect(find.text('¿Cómo quieres coordinar?'), findsNothing);
     expect(find.text('Conversación del producto'), findsOneWidget);
     await close(tester);
   });

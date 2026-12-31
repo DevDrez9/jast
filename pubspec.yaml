@@ -68,6 +68,7 @@ flutter:
     - assets/branding/app_icon.png
     - assets/lives/kantuta.png
     - assets/lives/kantuta_silhouette.png
+    - assets/lives/lives_button.png
 
 # Icono y pantalla de arranque con el logo de Jast. Regenerar con:
 #   dart run flutter_launcher_icons && dart run flutter_native_splash:create

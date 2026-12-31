@@ -304,7 +304,6 @@ class _LivesButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context).textTheme;
     final hasLive =
         ref.watch(livesFeedProvider).value?.any((live) => live.status == 'LIVE') ??
         false;
@@ -315,25 +314,19 @@ class _LivesButton extends ConsumerWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Material(
-              color: AppColors.primary,
-              shadowColor: AppColors.shadow,
-              elevation: 3,
-              shape: const CircleBorder(),
-              child: SizedBox.square(
-                dimension: 52,
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'J',
-                      style: theme.displayMedium?.copyWith(
-                        color: AppColors.textInverse,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
+            Container(
+              key: const ValueKey('lives-button'),
+              width: 52,
+              height: 52,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.primary,
+                boxShadow: AppColors.livesGlow,
+              ),
+              child: Image.asset(
+                'assets/lives/lives_button.png',
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
               ),
             ),
             if (hasLive)

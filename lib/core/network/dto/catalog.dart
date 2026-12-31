@@ -838,9 +838,11 @@ class ProductWithSubcategoryDto {
 
 class SellerLocationDto {
   final int? followersCount;
+  final bool hasWhatsapp;
 
   const SellerLocationDto({
     this.followersCount,
+    this.hasWhatsapp = false,
     required this.storeName,
     this.logoUrl,
     this.department,
@@ -848,6 +850,7 @@ class SellerLocationDto {
   });
 
   factory SellerLocationDto.fromJson(Json json) => SellerLocationDto(
+        hasWhatsapp: asBool(json['hasWhatsapp']),
         followersCount: asIntOrNull(json['followersCount']),
         storeName: asString(json['storeName']),
         logoUrl: asStringOrNull(json['logoUrl']),
@@ -864,6 +867,7 @@ class SellerLocationDto {
   final String? city;
 
   Json toJson() => {
+        'hasWhatsapp': hasWhatsapp,
         'storeName': storeName,
         'logoUrl': logoUrl,
         'department': department?.api,
@@ -1190,6 +1194,7 @@ class UpdateCategoryDto {
   const UpdateCategoryDto({
     this.name,
     this.imageUrl,
+    this.clearImageUrl = false,
     this.requiresMeasurements,
   });
 
@@ -1197,12 +1202,13 @@ class UpdateCategoryDto {
   final String? name;
   /// Ej.: `https://.../categories/uuid.webp`.
   final String? imageUrl;
+  final bool clearImageUrl;
   /// true para "Ropa": los productos de tiendas de esta categoría deben traer medidas por talla
   final bool? requiresMeasurements;
 
   Json toJson() => {
         if (name != null) 'name': name,
-        if (imageUrl != null) 'imageUrl': imageUrl,
+        if (clearImageUrl || imageUrl != null) 'imageUrl': clearImageUrl ? null : imageUrl,
         if (requiresMeasurements != null) 'requiresMeasurements': requiresMeasurements,
       };
 }

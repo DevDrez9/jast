@@ -14,6 +14,7 @@ import 'package:jota_store/core/mock/fixtures/live_programming_fixtures.dart';
 import 'package:jota_store/core/mock/mock_seeds.dart';
 import 'package:jota_store/core/network/dto/lives.dart';
 import 'package:jota_store/core/providers/chat_provider.dart';
+import 'package:jota_store/features/catalog/presentation/models/catalog_mock_data.dart';
 import 'package:jota_store/features/catalog/presentation/screens/public_store_profile_screen.dart';
 import 'package:jota_store/features/lives/application/feed_providers.dart';
 import 'package:jota_store/features/lives/application/live_discovery.dart';
@@ -175,6 +176,49 @@ void main() {
     await pump(tester);
     expect(find.byType(LiveBuyerRoom, skipOffstage: false), findsNothing);
     expect(find.text('Lives'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('WhatsApp desde el catálogo del live mantiene abierta la sala', (tester) async {
+    tester.view.physicalSize = const Size(420, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final launches = <Uri>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      launches.add(Uri.parse(call.arguments['url'] as String));
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({'buyer_live_gestures_seen': true});
+
+    final product = CatalogMockData.mockProducts.firstWhere((p) => p.sellerId == 'seller_2' && p.canBuy);
+    final detail = LiveDetailDto.fromJson({
+      ...live.toJson(),
+      'store': {'id': 'seller_2', 'storeName': 'MacCenter BO'},
+      'products': [LiveProductDto(
+        productId: product.id,
+        title: product.title,
+        price: product.price,
+        currentPrice: product.price,
+        stockAvailable: 3,
+        purchasable: true,
+        sizes: const [],
+        pinned: true,
+        sortOrder: 0,
+      ).toJson()],
+    });
+    await openFeed(tester, detail: detail, forYou: [detail]);
+    await tester.tap(find.text('¡Mío!').hitTestable());
+    await pump(tester);
+    final chats = ProviderScope.containerOf(tester.element(find.byType(LiveBuyerRoom))).read(chatSessionsProvider).length;
+    await tester.tap(find.text('Por WhatsApp'));
+    await pump(tester);
+    expect(launches.single.host, 'wa.me');
+    expect(roomId(tester), detail.id);
+    final container = ProviderScope.containerOf(tester.element(find.byType(LiveBuyerRoom)));
+    expect(container.read(chatSessionsProvider), hasLength(chats));
     await close(tester);
   });
 
@@ -637,6 +681,7 @@ void main() {
     tester,
   ) async {
     sizeStoreProfile(tester);
+    tester.view.physicalSize = const Size(440, 1200);
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(

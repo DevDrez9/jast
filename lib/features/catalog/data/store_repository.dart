@@ -18,6 +18,10 @@ class StoreRepository {
   /// GET /stores/:sellerId (público): perfil con rating y productos activos.
   Future<SellerData> publicStore(String sellerId) async => sellerFromPublicStore(asJson(await _api.get('/stores/$sellerId')));
 
+  Future<String?> whatsappPhone(String sellerId) async => asStringOrNull(
+    asJson(await _api.get('/stores/$sellerId/whatsapp'))['phone'],
+  );
+
   Future<({List<SellerData> data, String? nextCursor})> searchStores({
     required String q,
     String? categoryId,

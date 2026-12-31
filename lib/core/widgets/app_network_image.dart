@@ -13,6 +13,7 @@ class AppNetworkImage extends StatelessWidget {
     this.height,
     this.iconSize = 32,
     this.cacheWidth,
+    this.fallback,
   });
 
   final String? url;
@@ -21,10 +22,11 @@ class AppNetworkImage extends StatelessWidget {
   final double? height;
   final double iconSize;
   final int? cacheWidth;
+  final Widget? fallback;
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
+    final placeholder = fallback ?? Container(
       width: width,
       height: height,
       color: AppColors.surfaceContainerLow,

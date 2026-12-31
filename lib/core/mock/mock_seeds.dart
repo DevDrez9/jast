@@ -17,6 +17,7 @@ import '../providers/support_provider.dart';
 import 'fixtures/account_fixtures.dart';
 import 'fixtures/lives_fixtures.dart';
 import 'fixtures/catalog_fixtures.dart';
+import 'fixtures/store_discovery_fixtures.dart';
 import '../../features/catalog/data/catalog_mappers.dart' show productFromJson;
 import 'fixtures/delivery_fixtures.dart';
 import 'fixtures/orders_fixtures.dart';
@@ -71,7 +72,10 @@ abstract final class MockSeeds {
   static List<Product> products() => [
         for (final j in CatalogFixtures.products)
           // Mismo mapper que la API (lee tarjeta y producto completo).
-          productFromJson(j, registerSeller: false).copyWith(costPrice: _dbl(CatalogFixtures.costPrices[j['id']])),
+          productFromJson(j, registerSeller: false).copyWith(
+            costPrice: _dbl(CatalogFixtures.costPrices[j['id']]),
+            hasWhatsapp: StoreFixtures.whatsappPhone(j['sellerId'] as String) != null,
+          ),
       ];
 
   /// Ofertas de la tienda del usuario (`GET /offers/mine`).
@@ -93,7 +97,11 @@ abstract final class MockSeeds {
     final pickups = storePickups();
     return {
       for (final j in CatalogFixtures.stores)
-        j['id'] as String: PublicStoreDto.fromJson(j).toDomain(
+        j['id'] as String: PublicStoreDto.fromJson({
+          ...j,
+          ...?StoreDiscoveryFixtures.publicLocations[j['id']]?.toJson(),
+          'hasWhatsapp': StoreFixtures.whatsappPhone(j['id'] as String) != null,
+        }).toDomain(
           pickup: pickups[j['id']],
           businesses: j['id'] == 'seller_1' ? CatalogFixtures.businesses.map(StoreBusiness.fromJson).toList() : const [],
         ),

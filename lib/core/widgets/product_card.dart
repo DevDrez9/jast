@@ -15,6 +15,7 @@ import 'app_network_image.dart';
 import 'image_viewer.dart';
 import 'favorite_button.dart';
 import 'jota_pressable.dart';
+import 'offer_price.dart';
 
 /// Proporción ancho/alto de [ProductCard] en las grillas de 2 columnas.
 /// Deja lugar para título de 2 líneas, precio tachado, precio y tienda
@@ -93,14 +94,8 @@ class ProductCard extends ConsumerWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.shadow.withValues(alpha: 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          border: product.hasOffer ? const Border.fromBorderSide(offerBorder) : Border.all(color: AppColors.border),
+          boxShadow: AppColors.cardShadow,
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -174,7 +169,10 @@ class ProductCard extends ConsumerWidget {
                           decorationColor: AppColors.textDisabled,
                         ),
                       )),
-                    FittedBox(fit: BoxFit.scaleDown, child: Text(formatBs(product.finalPrice), style: AppTypography.price)),
+                    if (product.hasOffer)
+                      OfferPrice(product.finalPrice, style: AppTypography.price)
+                    else
+                      FittedBox(fit: BoxFit.scaleDown, child: Text(formatBs(product.finalPrice), style: AppTypography.price)),
                     const SizedBox(height: AppSpacing.xs),
                     Row(
                       children: [
@@ -220,7 +218,7 @@ class ProductCard extends ConsumerWidget {
     }
     if (product.hasOffer) {
       return _Badge(
-        text: '-${product.discountPercent}%',
+        text: '-${product.discountText}',
         background: AppColors.errorLight,
         foreground: AppColors.errorDark,
       );

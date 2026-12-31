@@ -115,6 +115,7 @@ class MeSeller {
     this.autoReplyTemplate,
     this.viewCount = 0,
     this.mapSettings = const StoreMapSettingsDto(),
+    this.showWhatsapp = true,
   });
 
   /// «Sobre la tienda».
@@ -132,6 +133,9 @@ class MeSeller {
 
   /// Punto público del mapa de tiendas, distinto del recojo.
   final StoreMapSettingsDto mapSettings;
+
+  /// «Mostrar mi WhatsApp» en la página pública de la tienda.
+  final bool showWhatsapp;
   final bool autoReplyEnabled;
   final String? autoReplyTemplate;
   final int viewCount;
@@ -168,6 +172,7 @@ class MeSeller {
     return MeSeller(
       id: asString(j['id']),
       storeName: asString(j['storeName']),
+      showWhatsapp: asBool(j['showWhatsapp'], true),
       logoUrl: asStringOrNull(j['logoUrl']),
       bannerUrl: asStringOrNull(j['bannerUrl']),
       department: enumFromApiOrNull(BolivianDepartment.values, j['department']),

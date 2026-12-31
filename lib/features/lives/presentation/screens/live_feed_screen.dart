@@ -16,6 +16,7 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../cart_checkout/presentation/screens/checkout_screen.dart';
+import '../../../videos/application/videos_providers.dart';
 import '../../../videos/data/video_models.dart';
 import '../../../videos/presentation/video_player_screen.dart';
 import '../../application/feed_pagination.dart';
@@ -196,6 +197,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
   Future<void>? _videoStopped;
   var _order = LiveFeedOrder();
   String? _currentKey;
+  Set<String> _seenDeletedVideos = const {};
   (String?, String?, int)? _neighbors;
   bool _checkout = false;
   bool _checkoutCovered = false;
@@ -421,7 +423,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
         : null;
     final legacyFeed = following ? privateLegacy : publicLegacy;
     final otherLegacy = following ? publicLegacy : privateLegacy;
-    final items = _legacy
+    final sourceItems = _legacy
         ? _order
               .update(legacyFeed?.asData?.value, initial: initial)
               .map(FeedLive.new)
@@ -431,6 +433,30 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
             for (final item in pagination?.items ?? const <FeedItem>[])
               if (item is! FeedLive || item.live.id != initial?.id) item,
           ];
+    final deleted = ref.watch(deletedVideoIdsProvider);
+    final items = [
+      for (final item in sourceItems)
+        if (item is! FeedVideo || !deleted.contains(item.video.id)) item,
+    ];
+    final previous = sourceItems.indexWhere((item) => item.key == _currentKey);
+    final current = items.indexWhere((item) => item.key == _currentKey);
+    final deletionChanged = !identical(_seenDeletedVideos, deleted);
+    _seenDeletedVideos = deleted;
+    if (deletionChanged && previous >= 0 && current != previous) {
+      final target = current >= 0
+          ? current
+          : sourceItems.take(previous).where((item) =>
+              item is! FeedVideo || !deleted.contains(item.video.id)).length;
+      final next = items.isEmpty ? 0 : target.clamp(0, items.length - 1);
+      _currentKey = items.elementAtOrNull(next)?.key;
+      final key = _currentKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _currentKey == key && _pages.hasClients &&
+            _pages.page?.round() != next) {
+          _pages.jumpToPage(next);
+        }
+      });
+    }
     _currentKey ??= items.firstOrNull?.key;
     final selectedPage = items.indexWhere((item) => item.key == _currentKey);
     final index = selectedPage < 0 ? 0 : selectedPage;
@@ -677,7 +703,7 @@ class _LiveFeedScreenState extends ConsumerState<_LiveRoomFeed>
                       child: IconButton(
                         tooltip: 'Subir video',
                         style: IconButton.styleFrom(
-                          backgroundColor: AppColors.scrim,
+                          backgroundColor: AppColors.primary,
                           foregroundColor: AppColors.textInverse,
                           minimumSize: const Size(48, 48),
                         ),

@@ -30,25 +30,36 @@ import 'store_provider.dart';
 
 const chatBlockedMessage = 'No puedes enviar mensajes a este usuario';
 
-/// Filtro de seguridad del chat (backend): enlaces, insultos o 8+ dígitos
-/// (también separados o escritos en palabras) → el mensaje se guarda
-/// censurado y el remitente suma un strike. Con 3 strikes se banea.
+/// Moderación del chat en el demo. Oculta insultos y enlaces ajenos a
+/// WhatsApp. Tres infracciones suspenden la cuenta.
 class ChatFilter {
   static const hiddenPrefix = '[MENSAJE OCULTO';
   static const maxStrikes = 3;
 
-  static final _link = RegExp(r'(https?://|www\.|\b[\w-]+\.(com|bo|net|org|me|ly)\b|wa\.me|t\.me)', caseSensitive: false);
-  static final _digits = RegExp(r'(\d[\s.\-()]*){8,}');
-  static const _numberWords = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+  static final _link = RegExp(
+    r'''(?:[a-z][a-z\d+.-]*://|//|www\.)[^\s<>"'(),;]+|(?:[\w-]+\.)+(?:[a-z]{2,63}(?=[:/?#@])|com|bo|net|org|me|ly|info|biz|dev|app|link|shop|store|site|online|xyz|io|co|tv|gg|gl)\b[^\s<>"'(),;]*''',
+    caseSensitive: false,
+  );
+
+  static bool _isWhatsappLink(String value) {
+    final link = value.replaceFirst(RegExp(r'\.+$'), '');
+    final uri = Uri.tryParse(
+      link.contains('://') ? link : 'https://${link.replaceFirst(RegExp(r'^//'), '')}',
+    );
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.userInfo.isNotEmpty || uri.hasPort) return false;
+    return uri.host == 'wa.me' || uri.host == 'whatsapp.com' ||
+        uri.host.endsWith('.whatsapp.com');
+  }
+
   static const _insults = ['idiota', 'estupido', 'estúpido', 'imbecil', 'imbécil', 'pendejo', 'cojudo', 'mierda'];
 
   /// Devuelve el motivo si el mensaje debe ocultarse, o null.
   static String? reason(String text) {
     final lower = text.toLowerCase();
-    if (_link.hasMatch(lower)) return 'enlaces externos';
-    if (_digits.hasMatch(lower)) return 'números de contacto';
-    final words = lower.split(RegExp(r'[^a-záéíóúñ]+'));
-    if (words.where(_numberWords.contains).length >= 8) return 'números de contacto';
+    if (_link.allMatches(lower).any((match) => !_isWhatsappLink(match.group(0)!))) {
+      return 'enlaces externos';
+    }
     if (_insults.any(lower.contains)) return 'lenguaje ofensivo';
     return null;
   }
@@ -63,7 +74,7 @@ class ChatFilter {
     if (!isHidden(text)) return text;
     final why = RegExp(r'contenía ([^\]]+)').firstMatch(text)?.group(1);
     return why == null
-        ? 'Mensaje oculto: no se permite compartir teléfonos, enlaces ni datos de pago.'
+        ? 'Mensaje oculto: tenía un dato que no se permite en el chat.'
         : 'Mensaje oculto: contenía $why.';
   }
 
@@ -345,7 +356,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
       '',
       '• ${product.title}',
       product.hasOffer
-          ? '• Precio: ${formatBs(product.finalPrice)} (antes ${formatBs(product.price)}, -${product.discountPercent} %)'
+          ? '• Precio: ${formatBs(product.finalPrice)} (antes ${formatBs(product.price)}, -${product.discountText})'
           : '• Precio: ${formatBs(product.price)}',
       '• Stock: ${product.stockAvailable > 0 ? '${product.stockAvailable} disponibles' : 'agotado'}',
       if (product.variants.isNotEmpty) '• Opciones: ${product.variants.join(', ')}',
@@ -687,7 +698,7 @@ class ChatSessionsNotifier extends StateNotifier<List<ChatSessionModel>> {
 
 /// Aviso cuando el filtro del chat ocultó un mensaje propio.
 const kHiddenMessageWarning =
-    'Tu mensaje se ocultó: no compartas teléfonos, enlaces ni insultos. A las 3 infracciones se suspende la cuenta.';
+    'Ocultamos parte de tu mensaje. Puedes compartir tu teléfono o WhatsApp, pero no correos ni enlaces de Telegram. A las 3 infracciones se suspende la cuenta.';
 
 final chatSessionsProvider = StateNotifierProvider<ChatSessionsNotifier, List<ChatSessionModel>>((ref) {
   final scope = ref.watch(sessionScopeProvider);

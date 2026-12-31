@@ -26,12 +26,7 @@ class _BuyerAuth extends AuthNotifier {
 
 void _expectFloatingLivesButton(WidgetTester tester) {
   final bar = find.byType(BottomNavigationBar);
-  final circle = find.ancestor(
-    of: find.text('J'),
-    matching: find.byWidgetPredicate(
-      (widget) => widget is Material && widget.shape is CircleBorder,
-    ),
-  );
+  final circle = find.byKey(const ValueKey('lives-button'));
   expect(bar, findsOneWidget);
   expect(circle, findsOneWidget);
   final barTop = tester.getTopLeft(bar);
@@ -83,11 +78,11 @@ void main() {
       ),
     );
     expect(find.text('Mis compras'), findsNothing);
-    expect(find.text('J'), findsOneWidget);
+    expect(find.byKey(const ValueKey('lives-button')), findsOneWidget);
     _expectFloatingLivesButton(tester);
 
     final barTop = tester.getTopLeft(find.byType(BottomNavigationBar)).dy;
-    await tester.tapAt(Offset(tester.getCenter(find.text('J')).dx, barTop - 8));
+    await tester.tapAt(Offset(tester.getCenter(find.byKey(const ValueKey('lives-button'))).dx, barTop - 8));
     await tester.pumpAndSettle();
     expect(find.text('Feed de lives'), findsOneWidget);
     expect(find.text('Mi perfil'), findsNothing);
@@ -139,8 +134,8 @@ void main() {
       orderedEquals(labels),
     );
     expect(find.text('Mis compras'), findsNothing);
-    expect(find.text('J'), findsOneWidget);
-    await tester.tap(find.text('J'));
+    expect(find.byKey(const ValueKey('lives-button')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('lives-button')));
     await tester.pumpAndSettle();
     expect(find.text('Feed de lives'), findsOneWidget);
 

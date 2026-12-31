@@ -54,6 +54,18 @@ class AppColors {
   static const Color shadowXs = Color(0x052B0710);
   static const Color shadowSm = Color(0x082B0710);
 
+  /// Resplandor rojo del botón de Lives.
+  static const List<BoxShadow> livesGlow = [
+    BoxShadow(color: Color(0x99E31445), blurRadius: 14, spreadRadius: 1),
+    BoxShadow(color: Color(0x40E31445), blurRadius: 6, offset: Offset(0, 3)),
+  ];
+
+  /// Relieve de tarjetas de producto y tienda y de los círculos de categoría.
+  static const List<BoxShadow> cardShadow = [
+    BoxShadow(color: Color(0x242B0710), blurRadius: 12, offset: Offset(0, 4)),
+    BoxShadow(color: Color(0x142B0710), blurRadius: 3, offset: Offset(0, 1)),
+  ];
+
   // Semantic
   static const Color success = Color(0xFF10B981);
   static const Color successLight = Color(0xFFD1FAE5);
@@ -81,6 +93,9 @@ class AppColors {
   // Lives del comprador
   static const Color liveGlass = Color(0x66000000);
   static const Color liveBackdrop = Color(0xFF15101D);
+
+  // Marca de WhatsApp: solo para su logo.
+  static const Color whatsapp = Color(0xFF25D366);
 
   // Rating
   static const Color star = Color(0xFFF59E0B);

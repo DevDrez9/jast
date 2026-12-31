@@ -7,6 +7,12 @@ import 'catalog_fixtures.dart';
 /// `FeaturedPlacementEntity` con su QR, producto y tienda) y encargados
 /// (`StoreStaffEntity` con `user.displayName`).
 abstract final class StoreFixtures {
+  static String? whatsappPhone(String sellerId) => switch (sellerId) {
+    'seller_1' => '+591 700 12 345',
+    'seller_2' => '+591 701 24 683',
+    _ => null,
+  };
+
   static Json _rate(String id, String target, String price, {String? dept, int? maxSlots, int minDays = 1, int maxDays = 30}) => {
         'id': id,
         'target': target,

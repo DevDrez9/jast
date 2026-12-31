@@ -1,4 +1,5 @@
 class AppSpacing {
+  static const double storeMapPreviewHeight = 180;
   static const double xs = 4.0;
   static const double sm = 8.0;
   static const double md = 12.0;

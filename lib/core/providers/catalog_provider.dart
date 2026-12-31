@@ -17,6 +17,8 @@ import '../../features/catalog/presentation/models/catalog_mock_data.dart';
 /// Mensaje para mostrar de cualquier error (el backend ya los manda en español).
 String errorMessage(Object e) => e is AppException ? e.message : 'Ocurrió un error inesperado';
 
+final deletedProductIdsProvider = StateProvider<Set<String>>((ref) => const {});
+
 /// Fuente única de productos. En mock arranca con los datos de ejemplo; en
 /// modo API se llena con `GET /products` (catálogo) y `GET /products/mine`
 /// (mis publicaciones). Lo que el vendedor crea, edita o pausa se refleja en
@@ -25,6 +27,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
   ProductsNotifier(this._ref) : super(AppEnv.useMock ? List.of(CatalogMockData.mockProducts) : const []);
 
   final Ref _ref;
+  Set<String> get _deletedIds => _ref.read(deletedProductIdsProvider);
 
   CatalogRepository get _repo => _ref.read(catalogRepositoryProvider);
 
@@ -32,7 +35,12 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
   void upsertAll(List<Product> products) {
     if (products.isEmpty) return;
     final current = {for (final p in state) p.id: p};
-    final byId = {for (final p in products) p.id: _keepDetail(p, current[p.id])};
+    final deleted = _deletedIds;
+    final byId = {
+      for (final p in products)
+        if (!deleted.contains(p.id)) p.id: _keepDetail(p, current[p.id]),
+    };
+    if (byId.isEmpty) return;
     final kept = [for (final p in state) if (!byId.containsKey(p.id)) p];
     state = [...byId.values, ...kept];
   }
@@ -44,6 +52,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     if (old == null || !incoming.isSummary || old.isSummary) return incoming;
     return incoming.copyWith(
       description: old.description,
+      hasWhatsapp: old.hasWhatsapp,
       audience: incoming.audience ?? old.audience,
       chatGreeting: old.chatGreeting,
       productVariants: incoming.productVariants.isEmpty ? old.productVariants : null,
@@ -78,9 +87,11 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
 
   /// GET /products/:id (detalle; trae stock y oferta al día).
   Future<Product?> fetch(String id) async {
+    if (_deletedIds.contains(id)) return null;
     try {
       final product = await _repo.product(id);
-      if (mounted) upsertAll([product]);
+      if (!mounted || _deletedIds.contains(id)) return null;
+      upsertAll([product]);
       return product;
     } on AppException catch (error) {
       if (mounted && AppEnv.useApi && error.isStorePausedNotFound) {
@@ -111,7 +122,8 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
   /// pisa un producto completo ya cargado.
   void putIfAbsent(List<Product> products) {
     final known = {for (final p in state) p.id};
-    final fresh = [for (final p in products) if (!known.contains(p.id) && p.id.isNotEmpty) p];
+    final deleted = _deletedIds;
+    final fresh = [for (final p in products) if (!known.contains(p.id) && !deleted.contains(p.id) && p.id.isNotEmpty) p];
     if (fresh.isNotEmpty) state = [...state, ...fresh];
   }
 
@@ -129,6 +141,7 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
     if (_ref.read(homeScrollProvider).offset > 0) return;
     _ref.invalidate(catalogFeedProvider);
     _ref.invalidate(homeFeaturedProductsProvider);
+    _ref.invalidate(homeOffersProvider);
   }
 
   /// POST /products. Devuelve el error del backend o null.
@@ -208,9 +221,22 @@ class ProductsNotifier extends StateNotifier<List<Product>> {
         return errorMessage(e);
       }
     }
-    remove(productId);
-    _refreshHomeProducts();
+    markDeleted(productId);
+    if (AppEnv.useApi && _ref.read(homeScrollProvider).offset <= 0) {
+      _ref.invalidate(catalogFeedProvider);
+    }
     return null;
+  }
+
+  void markDeleted(String productId) {
+    final deleted = _ref.read(deletedProductIdsProvider.notifier);
+    deleted.state = {...deleted.state, productId};
+    remove(productId);
+    _ref.invalidate(productDetailProvider(productId));
+    if (AppEnv.useApi) {
+      _ref.invalidate(homeFeaturedProductsProvider);
+      _ref.invalidate(homeOffersProvider);
+    }
   }
 
   void remove(String productId) => removeWhere((p) => p.id == productId);
@@ -279,23 +305,26 @@ class CategoriesNotifier extends StateNotifier<List<Category>> {
   /// red al despertar el teléfono). Antes quedaba solo «Todos» hasta
   /// reiniciar la app.
   static const _retryDelays = [Duration(seconds: 3), Duration(seconds: 10), Duration(seconds: 30)];
-  bool _loading = false;
+  Future<void>? _loading;
 
-  Future<void> load({int attempt = 0}) async {
-    if (_loading) return;
-    _loading = true;
+  Future<void> load({int attempt = 0}) => _loading ??= _load(attempt).whenComplete(() {
+    _loading = null;
+  });
+
+  Future<void> _load(int attempt) async {
     try {
-      state = await _repo.categories();
-      CatalogMockData.registerCategories(state);
+      final categories = await _repo.categories();
+      if (mounted) {
+        state = categories;
+        CatalogMockData.registerCategories(categories);
+      }
     } catch (_) {
       // El catálogo muestra su propio estado de error; aquí no bloquea.
-      if (state.isEmpty && attempt < _retryDelays.length) {
+      if (mounted && state.isEmpty && attempt < _retryDelays.length) {
         Future<void>.delayed(_retryDelays[attempt], () {
           if (mounted && state.isEmpty) load(attempt: attempt + 1);
         });
       }
-    } finally {
-      _loading = false;
     }
   }
 
@@ -308,25 +337,44 @@ class CategoriesNotifier extends StateNotifier<List<Category>> {
 
   /// POST/PATCH /categories (ADMIN). Devuelve el error o null.
   Future<String?> save(Category category) async {
-    final exists = state.any((c) => c.id == category.id);
+    final loading = _loading;
+    if (loading != null) await loading;
+    if (!mounted) return null;
+    final previous = state.where((c) => c.id == category.id).firstOrNull;
+    var saved = category;
     if (AppEnv.useApi) {
       final image = category.imageUrl.trim().isEmpty ? null : category.imageUrl.trim();
       final error = await apiTry(() async {
-        if (exists) {
-          await _api.updateCategory(
-            category.id,
-            UpdateCategoryDto(name: category.name, imageUrl: image, requiresMeasurements: category.requiresMeasurements),
-          );
-        } else {
-          await _api.createCategory(
-            CreateCategoryDto(name: category.name, imageUrl: image, requiresMeasurements: category.requiresMeasurements),
-          );
-        }
+        final entity = previous != null
+            ? await _api.updateCategory(
+                category.id,
+                UpdateCategoryDto(
+                  name: category.name,
+                  imageUrl: image,
+                  clearImageUrl: image == null && previous.imageUrl.isNotEmpty,
+                  requiresMeasurements: category.requiresMeasurements,
+                ),
+              )
+            : await _api.createCategory(
+                CreateCategoryDto(name: category.name, imageUrl: image, requiresMeasurements: category.requiresMeasurements),
+              );
+        saved = Category(
+          id: entity.id,
+          name: entity.name,
+          imageUrl: entity.imageUrl ?? '',
+          requiresMeasurements: entity.requiresMeasurements,
+          subcategories: mounted
+              ? state.where((c) => c.id == entity.id).firstOrNull?.subcategories ?? category.subcategories
+              : category.subcategories,
+        );
       });
-      if (error == null) await load();
-      return error;
+      if (error != null || !mounted) return error;
     }
-    state = exists ? [for (final c in state) c.id == category.id ? category : c] : [...state, category];
+    final current = state;
+    state = current.any((c) => c.id == saved.id)
+        ? [for (final c in current) c.id == saved.id ? saved : c]
+        : [...current, saved];
+    if (AppEnv.useApi) CatalogMockData.registerCategories(state);
     return null;
   }
 

@@ -22,6 +22,12 @@ import '../../../../core/providers/share_provider.dart';
 import '../../../../core/widgets/share_store_sheet.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/auth/auth_state.dart';
+import '../../../../core/utils/launchers.dart';
+import '../../../../core/widgets/secondary_button.dart';
+import '../../../../core/widgets/v4/jota_map.dart';
+import '../models/catalog_mock_data.dart';
+import '../widgets/purchase_coordination.dart';
 import '../../../../core/widgets/report_sheet.dart';
 import '../../../../core/widgets/user_block_actions.dart';
 import '../../../../core/error/app_exception.dart';
@@ -30,6 +36,7 @@ import '../../../../core/providers/analytics_provider.dart';
 import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/whatsapp_logo.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/product_card.dart';
@@ -59,6 +66,7 @@ class _PublicStoreProfileScreenState
   late int tab = widget.initialTab.clamp(0, 3);
   String? businessId;
   bool savingPreference = false;
+  bool _openingWhatsapp = false;
   int version = 0, reviewPage = 1;
   final tabsKey = GlobalKey();
   void select(int index) {
@@ -244,6 +252,9 @@ class _PublicStoreProfileScreenState
     final following = follow?.isFollowing == true;
     final enabled = following && (follow?.notifyLives ?? true);
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final auth = ref.watch(authProvider);
+    final ownStore = auth is AuthAuthenticated && auth.isSeller &&
+        sellerId == CatalogMockData.currentSellerId;
     final actions = <Widget>[
       FollowButton(sellerId: sellerId, filled: true),
       OutlinedButton(
@@ -259,6 +270,27 @@ class _PublicStoreProfileScreenState
         child: const Text('Mensajes'),
       ),
     ];
+    final staffStore = auth is AuthAuthenticated && auth.isStoreManager && sellerId == Session.staffSellerId;
+    final whatsapp = seller.hasWhatsapp && !ownStore && !staffStore
+        ? OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              foregroundColor: AppColors.textPrimary,
+              textStyle: textTheme.labelMedium,
+            ),
+            icon: const WhatsappLogo(size: 18),
+            label: const Text('WhatsApp'),
+            onPressed: _openingWhatsapp ? null : () async {
+              setState(() => _openingWhatsapp = true);
+              try {
+                await contactStoreOnWhatsapp(context, ref, sellerId: sellerId);
+              } finally {
+                if (mounted) setState(() => _openingWhatsapp = false);
+              }
+            },
+          )
+        : null;
     Widget pair(Widget left, Widget right) => Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -513,6 +545,10 @@ class _PublicStoreProfileScreenState
                               Expanded(child: actions.last),
                             ],
                           ),
+                        if (whatsapp != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Align(alignment: Alignment.centerLeft, child: whatsapp),
+                        ],
                         if (seller.businesses.isNotEmpty) ...[
                           const SizedBox(height: AppSpacing.lg),
                           pair(
@@ -719,7 +755,6 @@ class _PublicStoreProfileScreenState
                       if (seller.about.isNotEmpty) Text(seller.about),
                       if (seller.city.isNotEmpty)
                         Text('${seller.city}, Bolivia'),
-                      if (seller.address.isNotEmpty) Text(seller.address),
                       if (seller.categories.isNotEmpty)
                         Text(
                           'Rubros · ${seller.categories.map((c) => c.name).join(', ')}',
@@ -728,6 +763,35 @@ class _PublicStoreProfileScreenState
                         Text('En Jast desde ${formatDate(seller.createdAt!)}'),
                       if (AppFeatures.livesEnabled)
                         StoreLiveSections(sellerId: sellerId),
+                      if (seller.publicPoint case final point?) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          child: SizedBox(
+                            height: AppSpacing.storeMapPreviewHeight,
+                            child: IgnorePointer(
+                              child: JotaMap(
+                                key: ValueKey(point),
+                                center: point,
+                                marks: [MapMark(point)],
+                                interactive: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (seller.publicAddress case final address? when address.trim().isNotEmpty)
+                          Text(address),
+                        SecondaryButton(
+                          text: 'Cómo llegar',
+                          icon: Icons.directions_outlined,
+                          onPressed: () => openDirections(context, point.lat, point.lng),
+                        ),
+                      ] else if (ownStore) ...[
+                        const Text('Agrega tu ubicación para que te encuentren'),
+                        SecondaryButton(
+                          text: 'Configurar ubicación',
+                          onPressed: () => context.push('/store/profile'),
+                        ),
+                      ],
                     ],
                   ),
                   _ => Column(

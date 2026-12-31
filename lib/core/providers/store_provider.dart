@@ -81,6 +81,7 @@ class StoreProfileState {
     this.storeCategoryId,
     this.categories = const [],
     this.mapSettings = const StoreMapSettingsDto(),
+    this.showWhatsapp = true,
   });
 
   /// «Sobre la tienda» (`description`, v3): en `PATCH /stores/profile`,
@@ -95,6 +96,7 @@ class StoreProfileState {
   final String? logoUrl;
   final String? bannerUrl;
   final StoreMapSettingsDto mapSettings;
+  final bool showWhatsapp;
 
   /// Respuesta automática del chat: al abrir una conversación nueva llega un
   /// mensaje AUTO_REPLY con precio, oferta, stock, tallas, medidas y envío.
@@ -114,6 +116,7 @@ class StoreProfileState {
     String? autoReplyTemplate,
     String? description,
     StoreMapSettingsDto? mapSettings,
+    bool? showWhatsapp,
   }) =>
       StoreProfileState(
         description: description ?? this.description,
@@ -127,6 +130,7 @@ class StoreProfileState {
         autoReplyEnabled: autoReplyEnabled ?? this.autoReplyEnabled,
         autoReplyTemplate: autoReplyTemplate ?? this.autoReplyTemplate,
         mapSettings: mapSettings ?? this.mapSettings,
+        showWhatsapp: showWhatsapp ?? this.showWhatsapp,
       );
 }
 
@@ -165,6 +169,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     String? autoReplyTemplate,
     StorePickup? pickup,
     StoreMapSettingsDto mapSettings = const StoreMapSettingsDto(),
+    bool showWhatsapp = true,
   }) {
     state = StoreProfileState(
       storeName: storeName,
@@ -178,6 +183,7 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
       autoReplyEnabled: autoReplyEnabled,
       autoReplyTemplate: autoReplyTemplate,
       mapSettings: mapSettings,
+      showWhatsapp: showWhatsapp,
     );
     if (pickup != null) _ref.read(storePickupsProvider.notifier).set(CatalogMockData.currentSellerId, pickup);
   }
@@ -240,6 +246,23 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
     return null;
   }
 
+  Future<String?> setWhatsappVisibility(bool showWhatsapp) async {
+    if (AppEnv.useApi) {
+      try {
+        await _ref.read(storesApiProvider).updateStoreProfile(
+          UpdateStoreProfileDto(showWhatsapp: showWhatsapp),
+        );
+      } catch (error) {
+        return errorMessage(error);
+      }
+    }
+    if (!mounted) return null;
+    state = state.copyWith(showWhatsapp: showWhatsapp);
+    if (AppEnv.useMock) _syncMockSeller();
+    _ref.invalidate(publicStoreProvider(CatalogMockData.currentSellerId));
+    return null;
+  }
+
   void _syncMockSeller([StorePickup? pickup]) {
     final seller = CatalogMockData.sellerOf(CatalogMockData.currentSellerId);
     if (seller == null) return;
@@ -254,6 +277,14 @@ class StoreProfileNotifier extends StateNotifier<StoreProfileState> {
       city: state.city,
       about: state.description ?? seller.about,
       address: pickup?.oneLine ?? seller.address,
+      publicPoint: state.mapSettings.showOnMap ? state.mapSettings.point : null,
+      publicAddress: state.mapSettings.showOnMap ? state.mapSettings.publicAddress : null,
+      hasWhatsapp: state.showWhatsapp,
+      userId: seller.userId,
+      businesses: seller.businesses,
+      productsCount: seller.productsCount,
+      followersCount: seller.followersCount,
+      createdAt: seller.createdAt,
       isOfficial: seller.isOfficial,
       viewCount: seller.viewCount,
     ));

@@ -33,6 +33,7 @@ class StoreDiscoveryCard extends StatelessWidget {
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: AppColors.border),
+          boxShadow: AppColors.cardShadow,
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppRadius.lg),

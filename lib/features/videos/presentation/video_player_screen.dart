@@ -9,9 +9,11 @@ import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/auth/auth_provider.dart';
+import '../../../core/auth/auth_state.dart';
 import '../../../core/auth/require_login.dart';
 import '../../../core/constants/app_enums.dart';
 import '../../../core/network/dto/live_programming.dart';
+import '../../../core/network/api_call.dart';
 import '../../../core/providers/share_provider.dart';
 import '../../../core/router/video_links.dart';
 import '../../../core/theme/app_colors.dart';
@@ -116,6 +118,7 @@ class _VideoPages extends StatefulWidget {
 
 class _VideoPagesState extends State<_VideoPages> {
   late int _index = widget.playlist.initialIndex;
+  late List<StoreVideo> _videos = widget.playlist.videos;
   late final _pages = PageController(initialPage: _index);
 
   @override
@@ -124,16 +127,46 @@ class _VideoPagesState extends State<_VideoPages> {
     super.dispose();
   }
 
+  void _removeVideo(String id) {
+    final removed = _videos.indexWhere((video) => video.id == id);
+    if (removed < 0) return;
+    final remaining = [..._videos]..removeAt(removed);
+    if (remaining.isEmpty) {
+      final router = GoRouter.maybeOf(context);
+      if (router == null) {
+        Navigator.of(context).maybePop();
+      } else if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go('/home');
+      }
+    }
+    final next = remaining.isEmpty
+        ? 0
+        : (_index > removed ? _index - 1 : _index).clamp(0, remaining.length - 1);
+    final move = next != _index;
+    setState(() {
+      _videos = remaining;
+      _index = next;
+    });
+    if (move) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pages.hasClients) _pages.jumpToPage(_index);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final videos = widget.playlist.videos;
+    final videos = _videos;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: AppColors.liveBackdrop,
         body: VideoPlaybackDeck(
           videos: videos,
-          index: _index,
+          index: videos.isEmpty ? null : _index,
+          onVideoDeleted: _removeVideo,
           builder: (context, page) => Stack(
             fit: StackFit.expand,
             children: [
@@ -197,6 +230,7 @@ class VideoPlaybackDeck extends ConsumerStatefulWidget {
     required this.builder,
     this.beforePlay,
     this.onStop,
+    this.onVideoDeleted,
   });
 
   final List<StoreVideo> videos;
@@ -204,6 +238,7 @@ class VideoPlaybackDeck extends ConsumerStatefulWidget {
   final Widget Function(BuildContext, Widget Function(int)) builder;
   final Future<void> Function()? beforePlay;
   final ValueChanged<Future<void>>? onStop;
+  final ValueChanged<String>? onVideoDeleted;
 
   @override
   ConsumerState<VideoPlaybackDeck> createState() => _VideoPlaybackDeckState();
@@ -252,9 +287,13 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
   void didUpdateWidget(VideoPlaybackDeck oldWidget) {
     super.didUpdateWidget(oldWidget);
     final resized = oldWidget.videos.length != _videos.length;
+    final previous = oldWidget.videos;
+    final replaced = previous.length > _videos.length ||
+        previous.indexed.any((entry) => entry.$2.id != _videos[entry.$1].id);
+    if (replaced) _window.clear().ignore();
     if (resized) _window.resize(_videos.length).ignore();
     final index = widget.index;
-    if (index != oldWidget.index) {
+    if (replaced || index != oldWidget.index) {
       _changePage();
     } else if (resized && index != null) {
       // A newly appended video may now be the next one to preload.
@@ -340,16 +379,27 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
     }
   }
 
-  void _stopActive() {
+  Future<void> _stopActive() {
     _flushView();
     final player = _active?.controller;
+    Future<void> stopped = Future.value();
     if (_ready && player != null) {
       player.removeListener(_trackPlayback);
-      final stopped = player.pause().then<void>((_) {}, onError: (Object _) {});
+      stopped = player.pause().then<void>((_) {}, onError: (Object _) {});
       widget.onStop?.call(stopped);
     }
     _ready = false;
     _active = null;
+    return stopped;
+  }
+
+  Future<void> _deleteVideo(StoreVideo video) async {
+    final deleted = await ref.read(deleteVideoAsAdminProvider)(video, () async {
+      if (!mounted || _activeVideo?.id != video.id) return;
+      ++_selection;
+      await _stopActive();
+    });
+    if (mounted && deleted) widget.onVideoDeleted?.call(video.id);
   }
 
   Future<void> _syncPlayback() async {
@@ -458,6 +508,7 @@ class _VideoPlaybackDeckState extends ConsumerState<VideoPlaybackDeck>
         onTap: _togglePlayback,
         onRetry: _retry,
         openComments: _openComments,
+        onDelete: () => _deleteVideo(video),
       );
     });
   }
@@ -474,6 +525,7 @@ class VideoPlaybackPage extends ConsumerStatefulWidget {
     required this.onTap,
     required this.onRetry,
     this.openComments,
+    this.onDelete,
   });
 
   final StoreVideo video;
@@ -484,6 +536,7 @@ class VideoPlaybackPage extends ConsumerStatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onRetry;
   final Future<String?> Function(BuildContext, StoreVideo)? openComments;
+  final Future<void> Function()? onDelete;
 
   @override
   ConsumerState<VideoPlaybackPage> createState() => _VideoPlaybackPageState();
@@ -593,7 +646,7 @@ class _VideoSurface extends StatelessWidget {
   }
 }
 
-enum _VideoOption { report, block }
+enum _VideoOption { report, block, delete }
 
 class _VideoPlaybackPageState extends ConsumerState<VideoPlaybackPage> {
   bool _prompting = false;
@@ -749,8 +802,43 @@ class _VideoPlaybackPageState extends ConsumerState<VideoPlaybackPage> {
     ],
   );
 
+  bool _deleting = false;
+
+  Future<void> _delete() async {
+    final delete = widget.onDelete;
+    final auth = ref.read(authProvider);
+    if (_deleting || delete == null || auth is! AuthAuthenticated || !auth.isAdmin) return;
+    setState(() => _deleting = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Eliminar video'),
+          content: const Text('Este video se eliminará definitivamente.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && mounted) await delete();
+    } catch (error) {
+      if (mounted) _notice(apiErrorText(error));
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   Future<void> _moderate(_VideoOption option) async {
     switch (option) {
+      case _VideoOption.delete:
+        await _delete();
       case _VideoOption.report:
         await showReportSheet(
           context, ref, entityType: SupportEntityType.video, relatedEntityId: _video.id,
@@ -774,6 +862,8 @@ class _VideoPlaybackPageState extends ConsumerState<VideoPlaybackPage> {
     final commentsCount = ref.watch(videoCommentCountsProvider.select((counts) => counts[_video.id])) ?? _video.commentsCount;
     final authorId = _video.author.userId;
     final viewerId = ref.watch(sessionScopeProvider);
+    final auth = ref.watch(authProvider);
+    final canDelete = auth is AuthAuthenticated && auth.isAdmin && widget.onDelete != null;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.all(AppSpacing.sm),
@@ -859,11 +949,14 @@ class _VideoPlaybackPageState extends ConsumerState<VideoPlaybackPage> {
               ),
               PopupMenuButton<_VideoOption>(
                 tooltip: 'Más opciones',
+                enabled: !_deleting,
                 iconSize: 28,
                 icon: const Icon(Icons.more_horiz, color: AppColors.textInverse, shadows: _onVideoShadows),
                 onSelected: _moderate,
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: _VideoOption.report, child: Text('Reportar')),
+                  if (canDelete)
+                    const PopupMenuItem(value: _VideoOption.delete, child: Text('Eliminar video')),
                   if (authorId != null && authorId.isNotEmpty && !_video.isOwner && authorId != viewerId)
                     const PopupMenuItem(value: _VideoOption.block, child: Text('Bloquear usuario')),
                 ],

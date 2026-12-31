@@ -52,6 +52,28 @@ final videoDetailProvider = FutureProvider.autoDispose
       (ref, id) => ref.watch(publicVideosRepositoryProvider).detail(id),
     );
 
+final deletedVideoIdsProvider = StateProvider<Set<String>>((ref) => const {});
+
+final deleteVideoAsAdminProvider = Provider((ref) {
+  return (StoreVideo video, Future<void> Function() stopPlayback) async {
+    final auth = ref.read(authProvider);
+    if (auth is! AuthAuthenticated || !auth.isAdmin) return false;
+    await ref.read(videosRepositoryProvider).adminDelete(video.id);
+    await stopPlayback();
+    if (!ref.mounted) return false;
+    final deleted = ref.read(deletedVideoIdsProvider.notifier);
+    deleted.state = {...deleted.state, video.id};
+    ref.invalidate(adminVideoPageProvider);
+    ref.invalidate(storeVideoPaginationProvider);
+    ref.invalidate(myVideosProvider);
+    if (video.author.userId case final authorId?) {
+      ref.invalidate(videoAuthorPaginationProvider(authorId));
+      ref.invalidate(videoAuthorProfileProvider(authorId));
+    }
+    return true;
+  };
+});
+
 final videoMutedProvider = StateProvider<bool>((ref) {
   ref.watch(sessionScopeProvider);
   return false;

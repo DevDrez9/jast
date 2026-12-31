@@ -1,6 +1,7 @@
 import '../../../core/constants/app_enums.dart';
 import '../../../core/constants/enum_codec.dart';
 import '../../../core/network/json_utils.dart';
+import '../../../core/network/dto/store_discovery.dart';
 import '../../../core/network/dto/dto.dart' show ProductVariantDto, storeCategoriesFromJson;
 import '../../../core/network/mappers/catalog_dto_mappers.dart'
     show ProductVariantMapper, productVariantDtoFrom, measurementsFromJson, measurementsToJson;
@@ -44,7 +45,11 @@ OfferDetails? _offerFrom(double price, List<Json> offers) {
     var finalPrice = type == OfferDiscountType.percentage ? price * (1 - value / 100) : price - value;
     if (finalPrice < 1) finalPrice = 1;
     finalPrice = (finalPrice * 100).roundToDouble() / 100;
-    return OfferDetails(offerPrice: finalPrice, endDate: asDate(o['endsAt']));
+    return OfferDetails(
+      offerPrice: finalPrice,
+      endDate: asDate(o['endsAt']),
+      isPercentage: type == OfferDiscountType.percentage,
+    );
   }
   return null;
 }
@@ -79,6 +84,16 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
       city: asString(seller['city'], known?.city ?? ''),
       about: known?.about ?? '',
       address: known?.address ?? '',
+      publicPoint: known?.publicPoint,
+      publicAddress: known?.publicAddress,
+      hasWhatsapp: seller.containsKey('hasWhatsapp')
+          ? asBool(seller['hasWhatsapp'])
+          : (known?.hasWhatsapp ?? false),
+      userId: known?.userId,
+      businesses: known?.businesses ?? const [],
+      productsCount: known?.productsCount,
+      createdAt: known?.createdAt,
+      followersCount: asIntOrNull(seller['followersCount']) ?? known?.followersCount,
       isOfficial: seller.containsKey('isVerified') ? asBool(seller['isVerified']) : (known?.isOfficial ?? false),
       viewCount: known?.viewCount ?? 0,
     ));
@@ -93,6 +108,7 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
   final cardOffer = asJsonOrNull(j['offer']);
   final business = asJsonOrNull(j['business']);
   return Product(
+    hasWhatsapp: asBool(seller?['hasWhatsapp']),
     business: business == null ? null : StoreBusiness.fromJson(business),
     businessId: asStringOrNull(j['businessId'] ?? business?['id']),
     id: asString(j['id']),
@@ -130,7 +146,14 @@ Product productFromJson(Json j, {bool registerSeller = true}) {
 /// cuenta del checkout. Si faltara, se calcula con `discountType`/`discountValue`.
 OfferDetails? _offerFromCard(double price, Json o) {
   final discount = o['discountPrice'];
-  if (discount != null) return OfferDetails(offerPrice: asDouble(discount), endDate: asDate(o['endsAt']));
+  if (discount != null) {
+    return OfferDetails(
+      offerPrice: asDouble(discount),
+      endDate: asDate(o['endsAt']),
+      isPercentage: enumFromApi(OfferDiscountType.values, o['discountType'], OfferDiscountType.percentage) ==
+          OfferDiscountType.percentage,
+    );
+  }
   return _offerFrom(price, [o]);
 }
 
@@ -166,6 +189,7 @@ Json productToJson(
 
 /// PublicStoreDto → directorio de tiendas.
 SellerData sellerFromPublicStore(Json j) => SellerData(
+      hasWhatsapp: asBool(j['hasWhatsapp']),
       sellerId: asString(j['id']),
       userId: asStringOrNull(j['userId']),
       storeName: asString(j['storeName']),
@@ -181,6 +205,8 @@ SellerData sellerFromPublicStore(Json j) => SellerData(
       followersCount: asIntOrNull(j['followersCount']),
       createdAt: asDate(j['createdAt']),
       address: asString(j['publicAddress']),
+      publicPoint: StoreMapSettingsDto.fromJson(j).point,
+      publicAddress: asStringOrNull(j['publicAddress']),
       isOfficial: asBool(j['isVerified']),
       viewCount: asInt(j['viewCount']),
     );

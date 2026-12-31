@@ -38,6 +38,10 @@ class AdminOrdersApi {
   /// Respuesta: `MessageResponseDto`.
   Future<MessageResponseDto> retryPayout(String id, {Options? options}) async => MessageResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.adminOrdersRetryPayout(id), options: options)));
 
+  Future<void> deleteProduct(String id, String reason) async {
+    await _api.delete('/admin/products/$id', data: {'reason': reason});
+  }
+
   /// Moderar una publicación: bajarla (BANNED) o restituirla (ACTIVE)
   ///
   /// `PATCH /admin/products/{id}/status` — acceso: requiere `Authorization: Bearer <accessToken>` y rol `ADMIN`.

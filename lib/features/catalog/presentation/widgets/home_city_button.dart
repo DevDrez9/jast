@@ -90,9 +90,13 @@ class HomeCityButton extends ConsumerWidget {
               color: AppColors.primaryDark,
             ),
             const SizedBox(width: AppSpacing.xs),
-            Text(
-              'Mostrando ${location.label}',
-              style: textTheme.labelMedium?.copyWith(color: AppColors.primaryDark),
+            Flexible(
+              child: Text(
+                'Mostrando ${location.label}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelMedium?.copyWith(color: AppColors.primaryDark),
+              ),
             ),
             if (detecting) ...[
               const SizedBox(width: AppSpacing.xs),

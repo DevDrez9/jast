@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_features.dart';
+
+export '../../../core/utils/launchers.dart' show openSupportWhatsapp;
 
 final supportWhatsappUriProvider = Provider<Uri?>((ref) {
   final raw = ref.watch(appConfigProvider).value?.supportWhatsapp;
@@ -12,15 +12,3 @@ final supportWhatsappUriProvider = Provider<Uri?>((ref) {
 });
 
 const supportWhatsappLabel = 'Escribir por WhatsApp';
-
-Future<void> openSupportWhatsapp(BuildContext context, Uri uri) async {
-  try {
-    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-  } on Exception {
-    // El dispositivo puede no tener una aplicación para abrir el enlace.
-  }
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('No pudimos abrir WhatsApp. Inténtalo de nuevo.')),
-  );
-}

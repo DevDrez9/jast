@@ -254,6 +254,7 @@ class AuthNotifier extends StateNotifier<AuthState> with WidgetsBindingObserver 
           autoReplyEnabled: seller.autoReplyEnabled,
           autoReplyTemplate: seller.autoReplyTemplate,
           mapSettings: seller.mapSettings,
+          showWhatsapp: seller.showWhatsapp,
           // v4: recojo = zona + pin (sin dirección escrita).
           pickup: seller.pickupZone == null && seller.pickupLat == null
               ? null

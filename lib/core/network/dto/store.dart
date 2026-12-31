@@ -624,9 +624,13 @@ class PublicStoreDto {
     required this.activeProducts,
     required this.viewCount,
     this.followersCount,
+    this.hasWhatsapp = false,
+    this.mapSettings = const StoreMapSettingsDto(),
   });
 
   factory PublicStoreDto.fromJson(Json json) => PublicStoreDto(
+        hasWhatsapp: asBool(json['hasWhatsapp']),
+        mapSettings: StoreMapSettingsDto.fromJson(json),
         id: asString(json['id']),
         storeName: asString(json['storeName']),
         logoUrl: asStringOrNull(json['logoUrl']),
@@ -674,8 +678,12 @@ class PublicStoreDto {
   /// Vistas acumuladas de la tienda. Ej.: `340`.
   final int viewCount;
   final int? followersCount;
+  final bool hasWhatsapp;
+  final StoreMapSettingsDto mapSettings;
 
   Json toJson() => {
+        'hasWhatsapp': hasWhatsapp,
+        ...mapSettings.toJson(),
         'followersCount': followersCount,
         'id': id,
         'storeName': storeName,
@@ -1006,6 +1014,7 @@ class StoreProfileDto {
     this.pickupLat,
     this.pickupLng,
     this.mapSettings = const StoreMapSettingsDto(),
+    this.showWhatsapp = true,
     required this.autoReplyEnabled,
     this.autoReplyTemplate,
   });
@@ -1032,6 +1041,7 @@ class StoreProfileDto {
         pickupLat: _dblN(json['pickupLat']),
         pickupLng: _dblN(json['pickupLng']),
         mapSettings: StoreMapSettingsDto.fromJson(json),
+        showWhatsapp: asBool(json['showWhatsapp'], true),
         autoReplyEnabled: asBool(json['autoReplyEnabled']),
         autoReplyTemplate: asStringOrNull(json['autoReplyTemplate']),
       );
@@ -1070,6 +1080,7 @@ class StoreProfileDto {
   /// Decimal como string (Decimal: llega como string.) Ej.: `-68.133600`.
   final double? pickupLng;
   final StoreMapSettingsDto mapSettings;
+  final bool showWhatsapp;
   /// Ej.: `True`.
   final bool autoReplyEnabled;
   final String? autoReplyTemplate;
@@ -1096,6 +1107,7 @@ class StoreProfileDto {
         'pickupLat': _money(pickupLat),
         'pickupLng': _money(pickupLng),
         ...mapSettings.toJson(),
+        'showWhatsapp': showWhatsapp,
         'autoReplyEnabled': autoReplyEnabled,
         'autoReplyTemplate': autoReplyTemplate,
       };
@@ -1335,6 +1347,7 @@ class UpdateStoreProfileDto {
     this.autoReplyEnabled,
     this.autoReplyTemplate,
     this.mapSettings,
+    this.showWhatsapp,
   });
 
   /// Nombre público de la tienda (único) Ej.: `Tienda Don Pepe`.
@@ -1371,9 +1384,11 @@ class UpdateStoreProfileDto {
   /// Texto extra del mensaje automático. Variables: {tienda}, {producto}, {precio}. Ej.: `¡Hola! Gracias por escribir a {tienda}. Un encargado te responderá pronto.`.
   final String? autoReplyTemplate;
   final StoreMapSettingsDto? mapSettings;
+  final bool? showWhatsapp;
 
   Json toJson() => {
         if (mapSettings != null) ...mapSettings!.toJson(),
+        if (showWhatsapp != null) 'showWhatsapp': showWhatsapp,
         if (storeName != null) 'storeName': storeName,
         if (logoUrl != null) 'logoUrl': logoUrl,
         if (bannerUrl != null) 'bannerUrl': bannerUrl,

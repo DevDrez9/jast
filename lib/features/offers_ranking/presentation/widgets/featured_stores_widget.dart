@@ -145,7 +145,7 @@ class FeaturedStoresWidget extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       if (sponsoredIds.contains(store.sellerId))
-                        Text('Destacada', style: textTheme.bodySmall?.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.w700))
+                        Text('Destacada', maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.bodySmall?.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.w700))
                       else
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,

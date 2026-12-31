@@ -628,7 +628,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.xl),
                       child: Text(
-                        'Escribe tu consulta a $name. No compartas teléfonos, enlaces ni datos bancarios: esos mensajes se ocultan y suman una infracción (con 3 se suspende la cuenta). '
+                        'Escribe tu consulta a $name. Puedes compartir tu teléfono o WhatsApp. Los correos y enlaces de Telegram se ocultan y suman una infracción (con 3 se suspende la cuenta). No compartas contraseñas ni códigos. '
                         '${AppFeatures.paymentsEnabled ? 'Paga siempre con QR dentro de Jast.' : ''}',
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium?.copyWith(color: AppColors.textTertiary),

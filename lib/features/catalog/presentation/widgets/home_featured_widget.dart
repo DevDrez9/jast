@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_env.dart';
 import '../../../../core/network/mappers/catalog_dto_mappers.dart';
 import '../../../../core/providers/analytics_provider.dart';
@@ -8,23 +7,19 @@ import '../../../../core/providers/catalog_provider.dart';
 import '../../../../core/providers/featured_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/app_typography.dart';
-import '../../../../core/utils/formatters.dart';
-import '../../../../core/widgets/app_network_image.dart';
-import '../../../../core/widgets/jota_pressable.dart';
-import '../../../../core/widgets/status_badge.dart';
-import '../models/catalog_mock_data.dart';
 import '../models/catalog_models.dart';
+import 'home_product_carousel.dart';
 
 final homeFeaturedApiItemsProvider =
     Provider<List<({Product product, bool sponsored})>>((ref) {
   final items = ref.watch(homeFeaturedProductsProvider).value ?? [];
+  final deleted = ref.watch(deletedProductIdsProvider);
   return [
     for (final item in items)
-      if (!item.isStore && item.sponsored)
+      if (!item.isStore && item.sponsored && !deleted.contains(item.id))
         (product: item.toProduct(), sponsored: true),
     for (final item in items)
-      if (!item.isStore && !item.sponsored)
+      if (!item.isStore && !item.sponsored && !deleted.contains(item.id))
         (product: item.toProduct(), sponsored: false),
   ];
 });
@@ -39,33 +34,9 @@ class HomeFeaturedProducts extends ConsumerWidget {
     final items = AppEnv.useMock
         ? _mockItems(ref)
         : ref.watch(homeFeaturedApiItemsProvider);
-    if (items.isEmpty) return const SizedBox.shrink();
-    final textTheme = Theme.of(context).textTheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.margin, 0, AppSpacing.margin, AppSpacing.sm),
-            child: Text('Destacados y más vistos', style: textTheme.headlineSmall),
-          ),
-          SizedBox(
-            height: 120 + 120 * MediaQuery.textScalerOf(context).scale(1),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-              itemBuilder: (context, i) => _MiniCard(
-                product: items[i].product,
-                sponsored: items[i].sponsored,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return HomeProductCarousel(
+      title: 'Destacados y más vistos',
+      items: items,
     );
   }
 
@@ -89,61 +60,21 @@ class HomeFeaturedProducts extends ConsumerWidget {
   }
 }
 
-class _MiniCard extends StatelessWidget {
-  const _MiniCard({required this.product, required this.sponsored});
-  final Product product;
-  final bool sponsored;
+class HomeOffers extends ConsumerWidget {
+  const HomeOffers({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return JotaPressable(
-      onTap: () => context.push('/product/${product.id}', extra: 'featured'),
-      semanticLabel: product.title,
-      child: Container(
-        width: 140,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              children: [
-                Opacity(
-                  opacity: product.purchasable ? 1 : 0.5,
-                  child: AppNetworkImage(url: product.coverImage, width: 140, height: 120, iconSize: 24),
-                ),
-                if (!product.purchasable)
-                  const Positioned(left: AppSpacing.xs, top: AppSpacing.xs, child: StatusBadge(text: 'No disponible', type: BadgeType.neutral))
-                else if (sponsored)
-                  const Positioned(left: AppSpacing.xs, top: AppSpacing.xs, child: StatusBadge(text: 'Destacado', type: BadgeType.info)),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${product.viewCount} vistas', maxLines: 1, overflow: TextOverflow.ellipsis, style: textTheme.bodySmall),
-                  Text(product.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: textTheme.bodySmall),
-                  const SizedBox(height: 2),
-                  Text(formatBs(product.finalPrice), style: AppTypography.priceSm.copyWith(color: AppColors.textPrimary)),
-                  Text(
-                    CatalogMockData.sellerOf(product.sellerId)?.storeName ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(color: AppColors.textTertiary, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deleted = ref.watch(deletedProductIdsProvider);
+    final products = ref.watch(homeOffersProvider).asData?.value
+        .where((product) => !deleted.contains(product.id)).toList();
+    if (products == null || products.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return HomeProductCarousel(
+      title: 'Ofertas',
+      items: [for (final product in products) (product: product, sponsored: false)],
+      showOffer: true,
     );
   }
 }

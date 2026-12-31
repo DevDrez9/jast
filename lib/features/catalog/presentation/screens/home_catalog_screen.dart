@@ -25,13 +25,13 @@ import '../../../../core/widgets/bump_on_increase.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/error_state.dart';
 import '../../../../core/widgets/fade_slide_in.dart';
+import '../../../../core/widgets/jota_pressable.dart';
 import '../../../../core/widgets/product_card.dart';
 import '../../../../core/widgets/skeleton.dart';
 import '../../../offers_ranking/presentation/widgets/featured_stores_widget.dart';
+import '../widgets/category_icon.dart';
 import '../widgets/home_featured_widget.dart';
 import '../widgets/home_store_wall.dart';
-import '../../../../core/widgets/image_viewer.dart';
-import '../../../../core/widgets/app_network_image.dart';
 import '../models/catalog_models.dart';
 import '../../../../core/widgets/app_drawer.dart';
 import '../../../../core/widgets/sell_on_jast.dart';
@@ -69,6 +69,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
             ModalRoute.isCurrentOf(context) != true ||
             WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
         ref.invalidate(homeFeaturedProductsProvider);
+        ref.invalidate(homeOffersProvider);
         if (ref.read(catalogSortProvider) == CatalogSort.popular &&
             ref.read(catalogPagerProvider).page == 1 &&
             !ref.read(catalogFeedProvider).isLoading) {
@@ -89,6 +90,7 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
       await Future.wait<void>([
         ref.read(catalogFeedProvider.future),
         if (AppEnv.useApi) ref.read(homeFeaturedProductsProvider.future),
+        ref.read(homeOffersProvider.future),
       ]);
     } catch (_) {
       // El proveedor muestra el error con reintento.
@@ -241,6 +243,12 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
             const SliverToBoxAdapter(child: _CategoryFilters()),
             if (isBrowsing)
               const SliverToBoxAdapter(child: HomeBannerView()),
+            if (isBrowsing)
+              const SliverToBoxAdapter(child: HomeOffers()),
+            if (isBrowsing && catalog.hasValue)
+              const SliverToBoxAdapter(child: HomeFeaturedProducts()),
+            if (isBrowsing)
+              const SliverToBoxAdapter(child: HomeStoreWall()),
             if (canShowSellerInvitation(auth))
               const SliverToBoxAdapter(child: SellOnJastBanner()),
             if (AppFeatures.livesEnabled && isBrowsing)
@@ -250,10 +258,6 @@ class _HomeCatalogScreenState extends ConsumerState<HomeCatalogScreen> {
                 title: 'En vivo sobre "$query"', term: query,
               )),
             if (AppFeatures.livesEnabled && sellerMode) const SliverToBoxAdapter(child: SellerLiveAccess()),
-            if (isBrowsing && catalog.hasValue)
-              const SliverToBoxAdapter(child: HomeFeaturedProducts()),
-            if (isBrowsing)
-              const SliverToBoxAdapter(child: HomeStoreWall()),
             if (isBrowsing && catalog.hasValue)
               const SliverToBoxAdapter(child: FeaturedStoresWidget()),
             if (query.isNotEmpty)
@@ -373,12 +377,7 @@ class _CategoryFilters extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final audience = ref.watch(catalogAudienceProvider);
     final tree = ref.watch(categoriesProvider);
-    final categories = [
-      'Todos',
-      ...tree.map((c) => c.name),
-    ];
     final selected = ref.watch(selectedCategoryProvider);
-    final textTheme = Theme.of(context).textTheme;
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.md, bottom: AppSpacing.md),
@@ -408,44 +407,98 @@ class _CategoryFilters extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: AppSpacing.md),
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
-              itemCount: categories.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.sm),
-              itemBuilder: (context, index) {
-                final category = categories[index];
-                final isSelected = category == selected;
-                final c = index == 0 ? null : tree[index - 1];
-                final images = [
-                  if (c != null && c.imageUrl.isNotEmpty) c.imageUrl,
-                  if (c != null) for (final s in c.subcategories) if (s.imageUrl.isNotEmpty) s.imageUrl,
-                ];
-                return ChoiceChip(
-                  avatar: images.isEmpty ? null : ZoomImage(
-                    urls: images,
-                    child: ClipOval(child: AppNetworkImage(url: images.first, width: 24, height: 24)),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none, // no recorta la sombra
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.margin),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _CategoryFilter(name: 'Todos', selected: selected == 'Todos'),
+                for (final category in tree) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  _CategoryFilter(
+                    key: ValueKey(category.id),
+                    name: category.name,
+                    imageUrl: category.imageUrl,
+                    selected: selected == category.name,
                   ),
-                  label: Text(category),
-                  selected: isSelected,
-                  showCheckmark: false,
-                  onSelected: (_) {
-                    if (isSelected) return;
-                    HapticFeedback.selectionClick();
-                    ref.read(selectedCategoryProvider.notifier).state = category;
-                  },
-                  selectedColor: AppColors.primary,
-                  side: BorderSide(color: isSelected ? AppColors.primary : AppColors.border),
-                  labelStyle: textTheme.labelMedium?.copyWith(
-                    color: isSelected ? AppColors.textInverse : AppColors.textSecondary,
-                  ),
-                );
-              },
+                ],
+              ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CategoryFilter extends ConsumerWidget {
+  const _CategoryFilter({super.key, required this.name, this.imageUrl, required this.selected});
+
+  final String name;
+  final String? imageUrl;
+  final bool selected;
+
+  /// Crece con el tamaño de letra del teléfono.
+  static double _widthOf(BuildContext context) =>
+      84 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+
+  /// Achica la letra solo si la palabra más larga no entra ("Electrodomésticos"),
+  /// para no partirla a la mitad.
+  TextStyle _fit(BuildContext context, TextStyle style) {
+    final width = _widthOf(context);
+    final painter = TextPainter(textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context));
+    var widest = 0.0;
+    for (final word in name.split(' ')) {
+      painter
+        ..text = TextSpan(text: word, style: style)
+        ..layout();
+      if (painter.width > widest) widest = painter.width;
+    }
+    painter.dispose();
+    if (widest <= width) return style;
+    return style.copyWith(fontSize: style.fontSize! * (width - 1) / widest, letterSpacing: 0);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final label = Theme.of(context).textTheme.labelMedium!.copyWith(
+      color: selected ? AppColors.primary : AppColors.textSecondary,
+      fontWeight: selected ? FontWeight.w700 : null,
+    );
+    void select() {
+      if (selected) return;
+      HapticFeedback.selectionClick();
+      ref.read(selectedCategoryProvider.notifier).state = name;
+    }
+
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: name,
+      onTap: select,
+      excludeSemantics: true,
+      child: JotaPressable(
+        onTap: select,
+        child: SizedBox(
+          width: _widthOf(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CategoryIcon(name: name, imageUrl: imageUrl, selected: selected),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: _fit(context, label),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import '../../../../core/constants/app_enums.dart';
+import '../../../../core/models/zone_models.dart';
 import '../../../../core/network/dto/dto.dart' show IdNameDto;
+import '../../../../core/utils/formatters.dart';
 
 const audienceLabels = {
   'WOMEN': 'Mujer',
@@ -12,9 +14,13 @@ class OfferDetails {
   final double offerPrice;
   final DateTime? endDate;
 
+  /// La tienda cargó un porcentaje; si no, un monto fijo en Bs.
+  final bool isPercentage;
+
   OfferDetails({
     required this.offerPrice,
     this.endDate,
+    this.isPercentage = true,
   });
 }
 
@@ -46,6 +52,9 @@ class SellerData {
   final String city;
   final String about;
   final String address;
+  final GeoPoint? publicPoint;
+  final String? publicAddress;
+  final bool hasWhatsapp;
   final bool isOfficial;
 
   /// Visitas a la tienda (`viewCount` de `GET /stores/:sellerId`).
@@ -67,6 +76,9 @@ class SellerData {
     this.city = '',
     this.about = '',
     this.address = '',
+    this.publicPoint,
+    this.publicAddress,
+    this.hasWhatsapp = false,
     this.isOfficial = false,
     this.viewCount = 0,
   });
@@ -137,6 +149,7 @@ class Product {
   final String? businessId;
   final bool clearBusiness;
   final int? sellerFollowersCount;
+  final bool hasWhatsapp;
   final String id;
   final String title;
   final double price;
@@ -197,6 +210,7 @@ class Product {
   Product({
     this.business, this.businessId, this.clearBusiness = false,
     this.sellerFollowersCount,
+    this.hasWhatsapp = false,
     required this.id,
     required this.title,
     required this.price,
@@ -236,6 +250,13 @@ class Product {
   double get finalPrice => activeOffer?.offerPrice ?? price;
 
   bool get hasOffer => activeOffer != null && activeOffer!.offerPrice < price;
+
+  /// Descuento como lo cargó la tienda: `20%` o `Bs 5`. Vacío sin oferta.
+  String get discountText => !hasOffer
+      ? ''
+      : activeOffer!.isPercentage
+          ? '$discountPercent%'
+          : formatBs(price - activeOffer!.offerPrice);
 
   /// Porcentaje de descuento redondeado (ej. 8 para 8%).
   int get discountPercent =>
@@ -289,10 +310,12 @@ class Product {
     double? commissionPercentage,
     bool? purchasable,
     String? unavailableReason,
+    bool? hasWhatsapp,
   }) {
     return Product(
       business: business, businessId: businessId, clearBusiness: clearBusiness,
       sellerFollowersCount: sellerFollowersCount,
+      hasWhatsapp: hasWhatsapp ?? this.hasWhatsapp,
       id: id ?? this.id,
       title: title ?? this.title,
       price: price ?? this.price,

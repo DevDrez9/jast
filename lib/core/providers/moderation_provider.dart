@@ -31,6 +31,21 @@ class ProductModeration {
   static const minReason = 5;
   static const maxReason = 500;
 
+  Future<String?> delete(Product product, {required String reason}) async {
+    final text = reason.trim();
+    if (text.length < minReason || text.length > maxReason) {
+      return 'El motivo debe tener entre $minReason y $maxReason caracteres';
+    }
+    if (AppEnv.useApi) {
+      final error = await apiTry(
+        () => _ref.read(adminOrdersApiProvider).deleteProduct(product.id, text),
+      );
+      if (error != null) return error;
+    }
+    if (_ref.mounted) _ref.read(productsProvider.notifier).markDeleted(product.id);
+    return null;
+  }
+
   Future<ModerationResult> setStatus(Product product, {required bool ban, required String reason}) async {
     final text = reason.trim();
     if (text.length < minReason || text.length > maxReason) {

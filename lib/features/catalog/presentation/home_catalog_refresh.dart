@@ -14,6 +14,7 @@ void refreshHomeCatalog(WidgetRef ref) {
   ref.read(homeScrollProvider).userRefresh = true;
   ref.invalidate(catalogFeedProvider);
   ref.invalidate(homeBannerProvider);
+  ref.invalidate(homeOffersProvider);
   if (AppEnv.useApi) {
     ref.invalidate(homeFeaturedProductsProvider);
     ref.invalidate(homeFeaturedStoresProvider);

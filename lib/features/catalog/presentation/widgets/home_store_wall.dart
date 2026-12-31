@@ -42,6 +42,7 @@ class HomeStoreWall extends ConsumerWidget {
             height: storeDiscoveryCardHeight(context),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none, // no recorta la sombra
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.margin,
               ),

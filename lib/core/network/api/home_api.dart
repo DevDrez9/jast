@@ -25,4 +25,17 @@ class HomeApi {
   /// `GET /home/featured` — acceso: público (sin token).
   /// Respuesta: `HomeFeaturedResponseDto`.
   Future<HomeFeaturedResponseDto> featured({String? type, BolivianDepartment? department, String? city, int? limit, Options? options}) async => HomeFeaturedResponseDto.fromJson(asJson(await _api.send(ApiEndpoints.homeFeatured, query: {'type': type, 'department': department?.api, 'city': city, 'limit': limit}, options: options)));
+
+  /// Productos en oferta para la ubicación del inicio.
+  Future<HomeFeaturedResponseDto> offers({
+    BolivianDepartment? department,
+    String? city,
+    int limit = 50,
+  }) async {
+    final json = await _api.send(
+      ApiEndpoints.homeOffers,
+      query: {'department': department?.api, 'city': city, 'limit': limit},
+    );
+    return HomeFeaturedResponseDto.fromJson(asJson(json));
+  }
 }

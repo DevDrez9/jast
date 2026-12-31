@@ -431,6 +431,30 @@ final homeFeaturedStoresProvider = FutureProvider<List<HomeFeaturedItemDto>>((re
   return dto.items;
 });
 
+final homeOffersProvider = FutureProvider<List<Product>>((ref) async {
+  const limit = 50;
+  final (department, city) = ref.watch(homeLocationProvider.select(
+    (location) => (location.department, location.national ? null : location.city.trim()),
+  ));
+  if (AppEnv.useMock) {
+    final area = HomeCatalogPhase('', department: department, city: city);
+    final now = DateTime.now();
+    return ref.watch(catalogProvider).where((product) {
+      final expires = product.activeOffer?.endDate;
+      return product.canBuy && product.hasOffer && area.matches(product) &&
+          (expires == null || expires.isAfter(now));
+    }).take(limit).toList();
+  }
+
+  final dto = await ref.read(homeApiProvider).offers(department: department, city: city, limit: limit);
+  final products = [
+    for (final item in dto.items)
+      if (!item.isStore) item.toProduct(),
+  ].where((product) => product.hasOffer).toList();
+  if (ref.mounted) ref.read(productsProvider.notifier).putIfAbsent(products);
+  return products;
+}, retry: (_, _) => null);
+
 /// GET /featured/placements/mine.
 final myPlacementsProvider = Provider<List<FeaturedPlacement>>((ref) {
   return ref.watch(featuredPlacementsProvider).where((p) => p.sellerId == CatalogMockData.currentSellerId).toList();

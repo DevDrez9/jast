@@ -1,6 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+Future<void> openSupportWhatsapp(BuildContext context, Uri uri) =>
+    openWhatsapp(context, uri);
+
+Future<void> openWhatsapp(BuildContext context, Uri uri) async {
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+  } on Exception {
+    // El dispositivo puede no tener una aplicación para abrir el enlace.
+  }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('No pudimos abrir WhatsApp. Inténtalo de nuevo.')),
+  );
+}
+
 /// Abre Google Maps (o el navegador) con la ruta hasta el punto.
 Future<void> openDirections(BuildContext context, double lat, double lng) async {
   final uri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');

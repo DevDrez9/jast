@@ -88,7 +88,7 @@ class _ReportIssueScreenState extends ConsumerState<ReportIssueScreen> {
   static const _reviewReasons = [
     ('offensive', 'Reseña ofensiva', 'Insultos o lenguaje inapropiado.', Icons.gavel),
     ('fake', 'Reseña falsa o engañosa', 'No refleja la compra real.', Icons.report_gmailerrorred_outlined),
-    ('contact', 'Datos de contacto o spam', 'Teléfonos, enlaces o publicidad.', Icons.block),
+    ('contact', 'Enlaces prohibidos o spam', 'Enlaces ajenos a WhatsApp o publicidad.', Icons.block),
   ];
 
   List<(String, String, String, IconData)> get _generalReasons => [

@@ -35,6 +35,7 @@ import '../widgets/live_comment_actions.dart';
 import '../widgets/live_glass.dart';
 import '../widgets/live_keep_awake.dart';
 import '../widgets/live_product_sheet.dart';
+import '../../../catalog/presentation/widgets/purchase_coordination.dart';
 import '../widgets/live_room_header.dart';
 import '../widgets/live_room_status.dart';
 import '../widgets/live_video_view.dart';
@@ -193,7 +194,7 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
           LiveCommentError.duplicate =>
             'Ya enviaste este comentario en el último minuto.',
           LiveCommentError.filtered =>
-            'Por seguridad no se permiten teléfonos, enlaces ni pagos por fuera',
+            'Puedes compartir teléfonos y enlaces de WhatsApp. Los demás enlaces y los insultos están prohibidos. Jast no se hace responsable por compras realizadas fuera de la app.',
           _ => 'No se pudo enviar el comentario. Intenta de nuevo.',
         });
       }
@@ -314,15 +315,13 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
         if (!mounted) return;
       }
       if (_room.isOwner || _room.detail?.isOwner == true) return;
+      var details = ref.read(productByIdProvider(item.productId));
+      if (AppEnv.useApi) {
+        details = await ref.read(productDetailProvider(item.productId).future);
+        if (!mounted) return;
+      }
       BuyNowRequest? request;
       if (buy && item.sizes.isEmpty) {
-        var details = ref.read(productByIdProvider(item.productId));
-        if (!AppFeatures.paymentsEnabled && AppEnv.useApi) {
-          details = await ref.read(
-            productDetailProvider(item.productId).future,
-          );
-          if (!mounted) return;
-        }
         if (details?.requiresSize != true &&
             (AppFeatures.paymentsEnabled ||
                 !AppEnv.useApi ||
@@ -338,12 +337,18 @@ class _LiveBuyerRoomState extends ConsumerState<LiveBuyerRoom> {
         return;
       }
 
-      final current = _availableProduct(request);
-      if (current == null) return;
-      if (AppFeatures.paymentsEnabled) {
+      if (_availableProduct(request) == null) return;
+      final hasWhatsapp = details?.hasWhatsapp ?? false;
+      final channel = await choosePurchaseChannel(context, hasWhatsapp: hasWhatsapp);
+      if (!mounted || channel == null) return;
+      final available = _availableProduct(request);
+      if (available == null) return;
+      if (channel == PurchaseChannel.whatsapp) {
+        await contactStoreOnWhatsapp(context, ref, sellerId: live.store.id, product: request.product);
+      } else if (AppFeatures.paymentsEnabled && !hasWhatsapp) {
         await widget.checkout(request);
       } else {
-        await _requestByChat(live, current, request);
+        await _requestByChat(live, available, request);
       }
     } catch (error) {
       if (AppFeatures.paymentsEnabled) rethrow;

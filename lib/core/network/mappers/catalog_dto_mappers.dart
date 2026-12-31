@@ -87,13 +87,18 @@ OfferDetails? activeOfferFrom(double price, List<OfferEntity> offers) {
     if (o.status != OfferStatus.active) continue;
     var finalPrice = o.discountType == OfferDiscountType.percentage ? price * (1 - o.discountValue / 100) : price - o.discountValue;
     if (finalPrice < 1) finalPrice = 1;
-    return OfferDetails(offerPrice: (finalPrice * 100).roundToDouble() / 100, endDate: o.endsAt);
+    return OfferDetails(
+      offerPrice: (finalPrice * 100).roundToDouble() / 100,
+      endDate: o.endsAt,
+      isPercentage: o.discountType == OfferDiscountType.percentage,
+    );
   }
   return null;
 }
 
 Product _product({
   int? sellerFollowersCount,
+  bool hasWhatsapp = false,
   required String id,
   required String title,
   required String description,
@@ -120,6 +125,7 @@ Product _product({
   final created = createdAt ?? publishedAt;
   return Product(
     sellerFollowersCount: sellerFollowersCount,
+    hasWhatsapp: hasWhatsapp,
     id: id,
     title: title,
     description: description,
@@ -203,6 +209,7 @@ extension HomeFeaturedItemDtoMapper on HomeFeaturedItemDto {
 extension ProductDetailDtoMapper on ProductDetailDto {
   Product toDomain() => _product(
         sellerFollowersCount: seller.followersCount,
+        hasWhatsapp: seller.hasWhatsapp,
         audience: audience,
         id: id, title: title, description: description, chatGreeting: chatGreeting, price: price, stockAvailable: stockAvailable, imageUrls: imageUrls,
         measurements: measurements, publishedAt: publishedAt, createdAt: createdAt, viewCount: viewCount, department: department,
@@ -345,6 +352,9 @@ extension PublicStoreDtoMapper on PublicStoreDto {
         city: city ?? '',
         about: description ?? '',
         address: pickup?.oneLine ?? '',
+        publicPoint: mapSettings.point,
+        publicAddress: mapSettings.publicAddress,
+        hasWhatsapp: hasWhatsapp,
         isOfficial: isVerified,
         viewCount: viewCount,
       );
